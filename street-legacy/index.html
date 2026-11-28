@@ -126,6 +126,19 @@
     border: 3px solid rgba(0,0,0,.65); box-shadow: 0 0 0 2px rgba(255,255,255,.25), 0 4px 16px rgba(0,0,0,.5); overflow: hidden; background: #222; }
   #minimap { width: 100%; height: 100%; display: block; }
   #mapWrap { pointer-events: auto; cursor: pointer; }
+  #phoneBtn { position: absolute; pointer-events: auto; top: max(8px, env(safe-area-inset-top)); right: 66px; width: 50px; height: 44px; border-radius: 12px; border: 1px solid rgba(255,255,255,.25); background: rgba(0,0,0,.4); color: #fff; display: flex; align-items: center; justify-content: center; }
+  #cash { right: 126px !important; }
+  #busPill { position: absolute; left: 50%; top: max(10px, env(safe-area-inset-top)); transform: translateX(-50%); padding: 7px 14px; border-radius: 999px; background: rgba(28,90,200,.9); color: #fff; font: 900 .8rem system-ui, sans-serif; letter-spacing: .08em; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+  .phone { width: min(300px, 86vw); max-height: 92vh; overflow: auto; border-radius: 34px; padding: 12px 14px 16px; background: linear-gradient(180deg, #1b1430, #0d0a18); border: 3px solid #3a3050; box-shadow: 0 20px 60px rgba(0,0,0,.6), inset 0 0 0 2px #000; }
+  .pbar { display: flex; justify-content: space-between; color: #cfc6e0; font: 800 .75rem system-ui, sans-serif; padding: 2px 10px 10px; }
+  .phone .apps { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 10px 4px 14px; }
+  .btn.app { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 4px; background: transparent; border-color: transparent; font-size: .72rem; }
+  .btn.app svg { width: 58px; height: 58px; }
+  .busapp { display: grid; gap: 8px; padding: 4px; color: #fff; }
+  .busapp .bh { font: 900 1.1rem system-ui, sans-serif; letter-spacing: .14em; color: #6aa8ff; text-align: center; padding: 4px 0 6px; }
+  .busapp .bs { background: rgba(255,255,255,.07); border-radius: 12px; padding: 8px 12px; font: 600 .72rem system-ui, sans-serif; color: #b8b0d0; display: grid; gap: 2px; }
+  .busapp .bs b { color: #fff; font-size: .9rem; } .busapp .note { color: #9a90b8; text-align: center; font-size: .68rem; }
+  .btn.phclose { margin-top: 10px; width: 100%; }
   #scope { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .12s; background: radial-gradient(circle at 50% 50%, transparent 0, transparent min(34vw, 40vh), #000 calc(min(34vw, 40vh) + 2px)); }
   #scope.on { opacity: 1; }
   #scope::before, #scope::after { content: ''; position: absolute; left: 50%; top: 50%; background: rgba(0,0,0,.85); }
@@ -333,7 +346,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.28-2125</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.28-2211</div>
   </div>
 </div>
 
@@ -368,6 +381,10 @@
 </div>
 
 <!-- ================= PAUSE ================= -->
+<div id="phonePanel" class="panel hidden">
+  <div class="phone"><div class="pbar"><span id="phoneTime">9:41</span><span>5G ▮▮▮</span></div><div id="phoneScreen"></div>
+    <button class="btn phclose" data-act="phClose" data-back>Close</button></div>
+</div>
 <div id="shopPanel" class="panel hidden">
   <div class="card" style="max-height:92vh;overflow:auto;max-width:520px">
     <h2 class="display">GUN SHOP</h2>
@@ -448,6 +465,8 @@
 <!-- ================= HUD ================= -->
 <div id="hud">
   <div id="scope"><i></i></div>
+  <div id="busPill" class="hidden"></div>
+  <button id="phoneBtn" aria-label="Phone"><svg viewBox="0 0 32 32" aria-hidden="true" class="ic"><rect x="9" y="3" width="14" height="26" rx="3" fill="none" stroke="currentColor" stroke-width="2.4"/><rect x="14" y="24" width="4" height="2" rx="1" fill="currentColor"/></svg></button>
   <div id="mapWrap"><canvas id="minimap" width="256" height="256"></canvas></div>
   <div id="hpb"><div id="hpF"></div></div>
   <div id="ammo" class="hidden"><svg viewBox="0 0 32 32" aria-hidden="true" class="ic"><path fill="currentColor" d="M4 9h20l2 2h2v4H17l-1 2h-3l-2 7H5l2.5-8.5L4 15z"/><rect x="12" y="15" width="3" height="3" fill="rgba(0,0,0,.4)"/></svg><span id="ammoT">15 / 60</span></div>
@@ -1053,7 +1072,10 @@ const PIERS = []; // walkable decks over water [x1,z1,x2,z2]
 // > 0 where you can stand; mountains block at their foot, water about 6 m out from the shore
 function terrSDF(x, z) { return Math.min(sampleGrid(SDF_M, x, z), sampleGrid(SDF_W, x, z) + 6, riverSDF(x, z) + 3); }
 // what actually stops you: you can wade ~20 m into the sea before it gets too deep
-function walkSDF(x, z) { return Math.min(sampleGrid(SDF_M, x, z), sampleGrid(SDF_W, x, z) + 22, riverSDF(x, z) + 3); }
+let SWIM_OK = false; // set while moving the on-foot player: then water never blocks (you swim instead)
+function walkSDF(x, z) { if (SWIM_OK) return sampleGrid(SDF_M, x, z); return Math.min(sampleGrid(SDF_M, x, z), sampleGrid(SDF_W, x, z) + 22, riverSDF(x, z) + 3); }
+// water surface height if (x,z) is deep enough to swim, else null
+function swimSurface(x, z) { if (sampleGrid(SDF_W, x, z) < -9) return WATER_Y + 0.04; if (riverSDF(x, z) < -2.5) return -1.5; return null; }
 function terrPush(p, r) {
   const f = walkSDF(p.x, p.z); if (f >= r) return null;
   if (onRoad(p.x, p.z)) return null; // roads (and their bridges) are always passable
@@ -3698,7 +3720,7 @@ function makePerson(o) {
       st.lean = damp(st.lean, clamp(-(c.turn || 0) * c.spd * 0.045, -0.32, 0.32), 8, dt);
       st.flinch = Math.max(0, st.flinch - dt * 3.2);
       const s = c.spd, run = clamp((s - 3) / 2.6, 0, 1), mv = clamp(s / 1.1, 0, 1), cr = st.crouch, fs = st.fight * (1 - st.down) * (c.gun ? 0 : 1);
-      st.phase += dt * TAU * (0.92 + s * 0.17) * (s > 0.06 ? 1 : 0);
+      st.phase += dt * TAU * (c.swim ? 0.5 + s * 0.22 : (0.92 + s * 0.17) * (s > 0.06 ? 1 : 0));
       const p = st.phase;
       const A = (0.4 + run * 0.52) * mv * (1 - cr * 0.3);
       // ---- legs (walk/run + crouch + stance)
@@ -3790,10 +3812,21 @@ function makePerson(o) {
         torsoX = lerp(torsoX, -0.05, dn); torsoY *= 1 - dn; hipY = lerp(hipY, 0.97, dn);
       }
       if (torch && dn < 0.5 && !st.act) { pose.R.x = -0.95; pose.R.el = -0.3; pose.R.z = -0.05; }
+      // ---- swimming: front crawl when moving (body flat, arms windmill, flutter kick), treading water when still
+      let swimP = 0;
+      if (c.swim) {
+        const k = clamp(s / 1.3, 0, 1), sp = st.phase, w = (a) => ((a % TAU) + TAU) % TAU;
+        lL[0] = Math.sin(sp * 2) * 0.32 * k + (1 - k) * (Math.sin(sp) * 0.55 - 0.2); lL[1] = 0.2 + (1 - k) * 0.7 * Math.max(0, Math.sin(sp)); lL[2] = 0.7 * k + 0.2;
+        lR[0] = -Math.sin(sp * 2) * 0.32 * k + (1 - k) * (-Math.sin(sp) * 0.55 - 0.2); lR[1] = 0.2 + (1 - k) * 0.7 * Math.max(0, -Math.sin(sp)); lR[2] = 0.7 * k + 0.2;
+        pose.L.x = k * -w(sp) + (1 - k) * (-0.7 + Math.sin(sp * 1.4) * 0.45); pose.L.y = 0; pose.L.z = 0.12 + (1 - k) * 0.5; pose.L.el = -0.25 - (1 - k) * 0.4;
+        pose.R.x = k * -w(sp + Math.PI) + (1 - k) * (-0.7 - Math.sin(sp * 1.4) * 0.45); pose.R.y = 0; pose.R.z = -0.12 - (1 - k) * 0.5; pose.R.el = -0.25 - (1 - k) * 0.4;
+        torsoX = 0; torsoY = Math.sin(sp) * 0.3 * k; hipsYaw = 0; hipY = 0.97; swimP = 0.12 + k * 1.33;
+      }
       // ---- apply
-      hips.position.y = hipY; hips.rotation.set(0, hipsYaw, st.lean * 0.4);
+      hips.position.y = hipY; hips.rotation.set(swimP, hipsYaw, st.lean * 0.4);
       torso.rotation.set(torsoX, torsoY - hipsYaw, st.lean * 0.6);
       head.rotation.set(-torsoX * 0.55 - st.flinch * 0.5 * (st.fx || 1), -torsoY * 0.75 + st.flinch * st.fy * 0.6, -st.lean * 0.5);
+      if (swimP) head.rotation.x -= swimP * 0.85;
       for (const side of ['L', 'R']) { const a = arms[side], q = pose[side]; a.sh.rotation.set(q.x, q.y, q.z); a.el.rotation.set(q.el, 0, 0); a.fist.rotation.set(c.gun ? 0 : st.fight > 0.3 ? -0.3 : 0, 0, 0); }
       if (c.gun && c.aim > 0.5) head.rotation.x = -(c.aimPitch || 0) * 0.8 + head.rotation.x * 0.3;
       legs.L.hip.rotation.set(lL[0], 0, 0.03 + dn * 0.12); legs.L.kn.rotation.x = lL[1]; legs.L.foot.rotation.x = lL[2];
@@ -4979,9 +5012,10 @@ function pushFromCars(p, r) {
     let nx = lx, nz = lz; if (hw - Math.abs(lx) < hl - Math.abs(lz)) nx = Math.sign(lx || 1) * hw; else nz = Math.sign(lz || 1) * hl;
     const [wx, wz] = v.toWorld(nx, nz); p.x = wx; p.z = wz; hit = true;
   };
-  test(car); for (const a of traffic) test(a.v); if (owner) test(owner.v);
+  test(car); for (const a of traffic) test(a.v); if (owner) test(owner.v); if (BUS && BUS.stage !== 'gone') test(BUS.v);
   return hit;
 }
+function pushFromCarsOne(p, v, r) { const hl = v.m.L / 2 + r, hw = v.m.W / 2 + r, [lx, lz] = v.toLocal(p.x, p.z); if (Math.abs(lx) >= hw || Math.abs(lz) >= hl) return; let nx = lx, nz = lz; if (hw - Math.abs(lx) < hl - Math.abs(lz)) nx = Math.sign(lx || 1) * hw; else nz = Math.sign(lz || 1) * hl; const [wx, wz] = v.toWorld(nx, nz); p.x = wx; p.z = wz; }
 // how many walkers the area deserves: lots in cities, a few in neighbourhoods and the country
 let npcBudget = 12, budgetT = 0;
 function updateNpcBudget(dt) {
@@ -5260,9 +5294,9 @@ function updateNPCs(dt) {
 // ============================================================================
 const keys = {};
 // ---- rebindable computer controls: one main key per action (changeable in Settings), plus fixed extras
-const KB_DEF = { forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', sprint: 'ShiftLeft', walk: 'CapsLock', jump: 'Space', crouch: 'KeyC', action: 'KeyE', attack: 'KeyF', aim: 'KeyZ', fire: 'KeyK', reload: 'KeyR', weapon: 'KeyQ', fists: 'Digit1', gun: 'Digit2', stomp: 'KeyG', horn: 'KeyH', lights: 'KeyL', flip: 'KeyX', camera: 'KeyV', lookBack: 'KeyB', map: 'KeyM', save: 'F5', pause: 'Escape' };
+const KB_DEF = { forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', sprint: 'ShiftLeft', walk: 'CapsLock', jump: 'Space', crouch: 'KeyC', action: 'KeyE', attack: 'KeyF', aim: 'KeyZ', fire: 'KeyK', reload: 'KeyR', weapon: 'KeyQ', fists: 'Digit1', gun: 'Digit2', stomp: 'KeyG', horn: 'KeyH', lights: 'KeyL', flip: 'KeyX', camera: 'KeyV', lookBack: 'KeyB', map: 'KeyM', phone: 'KeyT', save: 'F5', pause: 'Escape' };
 const KB_ALT = { forward: ['ArrowUp'], back: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], sprint: ['ShiftRight'], action: ['Enter'], attack: ['KeyJ'], map: ['Tab'], pause: ['KeyP'] };
-const KB_NAMES = { forward: 'Move forward / gas', back: 'Move back / brake / reverse', left: 'Left / steer left', right: 'Right / steer right', sprint: 'Run (hold)', walk: 'Walk slowly (toggle)', jump: 'Jump / handbrake', crouch: 'Crouch', action: 'Action / enter & exit car', attack: 'Punch / fire', aim: 'Aim (hold)', fire: 'Fire', reload: 'Reload', weapon: 'Switch weapon', fists: 'Fists', gun: 'Gun', stomp: 'Stomp', horn: 'Horn', lights: 'Headlights on/off', flip: 'Flip car upright', camera: 'Change camera view', lookBack: 'Look behind (hold)', map: 'Map', save: 'Quick save (free roam)', pause: 'Pause' };
+const KB_NAMES = { forward: 'Move forward / gas', back: 'Move back / brake / reverse', left: 'Left / steer left', right: 'Right / steer right', sprint: 'Run (hold)', walk: 'Walk slowly (toggle)', jump: 'Jump / handbrake', crouch: 'Crouch', action: 'Action / enter & exit car', attack: 'Punch / fire', aim: 'Aim (hold)', fire: 'Fire', reload: 'Reload', weapon: 'Switch weapon', fists: 'Fists', gun: 'Gun', stomp: 'Stomp', horn: 'Horn', lights: 'Headlights on/off', flip: 'Flip car upright', camera: 'Change camera view', lookBack: 'Look behind (hold)', map: 'Map', phone: 'Phone', save: 'Quick save (free roam)', pause: 'Pause' };
 const kbKey = a => (settings.keys && settings.keys[a]) || KB_DEF[a];
 const kbDown = a => !!(keys[kbKey(a)] || (KB_ALT[a] || []).some(c => keys[c]));
 const kbIs = (a, code) => code === kbKey(a) || (KB_ALT[a] || []).includes(code);
@@ -5282,7 +5316,7 @@ addEventListener('pointerdown', e => {
   AU.init();
   if (state === 'cine') { skipCine(); return; }
   if (state !== 'play') return;
-  if (e.target.closest && e.target.closest('.tb, #pauseBtn, #mapWrap')) return;
+  if (e.target.closest && e.target.closest('.tb, #pauseBtn, #phoneBtn, #mapWrap')) return;
   if (e.pointerType === 'mouse') {
     if (ctrlMode() !== 'mobile' && document.pointerLockElement !== canvas && canvas.requestPointerLock && !(e.target.closest && e.target.closest('#hud button, #mapWrap'))) { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => { }); } catch (_) { } }
     if (e.button === 1) { e.preventDefault && e.preventDefault(); mouseBack = true; return; }
@@ -5328,6 +5362,7 @@ for (const [id, k] of [['tAct', 'act'], ['tSprint', 'sprint'], ['tGas', 'gas'], 
   b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
 }
 $('pauseBtn').addEventListener('click', () => pauseGame());
+$('phoneBtn').addEventListener('click', e => { e.stopPropagation(); AU.init(); openPhone(); });
 addEventListener('contextmenu', e => e.preventDefault());
 
 // gamepad
@@ -5371,6 +5406,7 @@ function pollInput(dt) {
   if (pad && bv(7) < 0.05 && bv(6) < 0.05) { if (bt(12)) inp.thr = 1; if (bt(13)) inp.brk = 1; }
   inp.hand = (bt(1) || kbDown('jump') || touch.hand) ? 1 : 0;
   if (pad && state === 'map') { pollMapPad(pad, bt, edge, dt); padPrev = pad.buttons.map(b => b.pressed || b.value > 0.5); return; }
+  if (pad && edge(11) && (state === 'play' || state === 'phone')) { if (state === 'phone') show('play'); else openPhone(); padPrev = pad.buttons.map(b => b.pressed || b.value > 0.5); return; }
   if (pad && edge(8) && state === 'play') { openMap(); padPrev = pad.buttons.map(b => b.pressed || b.value > 0.5); return; }
   if (pad) {
     if (edge(9)) { if (state === 'play') pauseGame(); else if (state === 'pause') resumeGame(); else if (state === 'cine') skipCine(); }
@@ -5390,6 +5426,7 @@ function onKeyEdge(code) {
   AU.init();
   if (state === 'map') { mapKey(code); return; }
   if (kbIs('map', code) && state === 'play') { openMap(); return; }
+  if (kbIs('phone', code) && (state === 'play' || state === 'phone')) { if (state === 'phone') show('play'); else openPhone(); return; }
   if (code === 'Escape' || kbIs('pause', code)) { if (state === 'play') pauseGame(); else if (state === 'pause') resumeGame(); else menuBack(); return; }
   if (state === 'cine' && (code === 'Space' || code === 'Enter' || code === 'KeyE')) { skipCine(); return; }
   if (state !== 'play') {
@@ -5415,7 +5452,7 @@ function onKeyEdge(code) {
 //  MENUS
 // ============================================================================
 let state = 'loading', prevState = null, menuSel = 0, settingsFrom = 'menu';
-const overlays = { shop: 'shopPanel', keys: 'keysPanel', howto: 'howto', menu: 'mainMenu', settings: 'settings', brief: 'brief', pause: 'pause', passed: 'passed', failed: 'failed', missions: 'missions' };
+const overlays = { phone: 'phonePanel', shop: 'shopPanel', keys: 'keysPanel', howto: 'howto', menu: 'mainMenu', settings: 'settings', brief: 'brief', pause: 'pause', passed: 'passed', failed: 'failed', missions: 'missions' };
 function menuItems() { const id = overlays[state]; if (!id) return []; return [...$(id).querySelectorAll('.btn')].filter(b => b.offsetParent !== null); }
 function menuShowSel() { const it = menuItems(); it.forEach((b, i) => b.classList.toggle('sel', i === menuSel)); }
 function menuMove(d) { const it = menuItems(); if (!it.length) return; menuSel = (menuSel + d + it.length) % it.length; menuShowSel(); AU.beep(660, 0.05, 'square', 0.04); }
@@ -5485,6 +5522,14 @@ document.addEventListener('click', e => {
   else if (a === 'save') { if (MS.free) { saveGame(); resumeGame(); } else toast('SAVE IN FREE ROAM', 1.6); }
   else if (a === 'freeroam') startFreeRoam();
   else if (a === 'buyGun') buyGun(b.dataset.g);
+  else if (a === 'phBus') { phoneView = 'bus'; fillPhone(); }
+  else if (a === 'phHome') { phoneView = 'home'; fillPhone(); }
+  else if (a === 'phCall') { show('play'); callBus(); }
+  else if (a === 'phCancel') { cancelBus(); fillPhone(); }
+  else if (a === 'phMap') { show('play'); openMap(); }
+  else if (a === 'phSave') { if (MS.free) saveGame(); else toast('SAVE IN FREE ROAM', 1.4); }
+  else if (a === 'phSettings') { settingsFrom = 'pause'; show('settings'); }
+  else if (a === 'phClose') show('play');
   else if (a === 'shopClose') show('play');
   else if (a === 'keys') { fillKeys(); show('keys'); }
   else if (a === 'keysBack') { rebinding = null; show('settings'); }
@@ -5689,6 +5734,7 @@ function skipCine() { if (cine && !cine.outro) { cine = null; show('play'); } }
 function currentInteraction() {
   if (seq) return null;
   { const tk = takedownTarget(); if (tk) return { label: 'Silent takedown', tap: true, go: () => takedown(tk) }; }
+  if (!P.inCar && nearBusDoor()) return { label: 'Get on the bus', tap: true, go: boardBus };
   if (!P.inCar && nearGunCounter()) return { label: 'Buy guns', tap: true, go: openShop };
   if (!P.inCar) { const d = nearestDoor(P.x, P.z); if (d) return { label: d.open ? 'Close door' : 'Open door', tap: true, go: () => toggleDoor(d) }; }
   if (car.flipped && car.speed < 1.5 && (P.inCar || Math.hypot(P.x - car.x, P.z - car.z) < 4)) return { label: 'Flip the car back over', hold: 1.5, go: () => { car.flipUpright(); AU.hit(0.5, 200, 0.3); } };
@@ -5933,7 +5979,7 @@ function updateCamera(dt) {
     }
   } else {
     const ins = insideWH(P.x, P.z, 0.5);
-    tx = P.x; ty = (P.sprint ? 1.55 : 1.5 - sneakAmt * 0.3) + (P.y || 0) * 0.6; tz = P.z; dist = lerp(ins || INTERIORS.some(I => P.x > I.x1 && P.x < I.x2 && P.z > I.z1 && P.z < I.z2) ? 3.0 : combat.fightT > 0 ? 3.4 : 4.0, 1.7, W ? W.aim : 0);
+    tx = P.x; ty = (P.sprint ? 1.55 : 1.5 - sneakAmt * 0.3) + (P.y || 0) * 0.6 + (P.swimY || 0) * 0.85; tz = P.z; dist = lerp(ins || INTERIORS.some(I => P.x > I.x1 && P.x < I.x2 && P.z > I.z1 && P.z < I.z2) ? 3.0 : combat.fightT > 0 ? 3.4 : 4.0, 1.7, W ? W.aim : 0);
     if (camIdle > 2.5 && P.spd > 1) { camYaw += wrapA(P.h + Math.PI - camYaw) * Math.min(1, dt * 0.8); }
   }
   dist *= [1, 1.6, 0.62][camView] * camZoom;
@@ -5963,6 +6009,7 @@ function updateCamera(dt) {
     camera.position.copy(cine.outro ? cpos : cpos.lerp(camPos, Math.pow(e, 3)));
   } else camera.position.copy(camPos);
   camera.lookAt(camLook);
+  busCamera();
   const shake = (P.inCar ? Math.min(car.speed, 45) * 0.00012 : 0) + shakeAmt * 0.12;
   camera.rotation.z += (Math.random() - 0.5) * shake; camera.rotation.x += (Math.random() - 0.5) * shakeAmt * 0.1;
   camera.position.x += (Math.random() - 0.5) * shakeAmt * 0.3; camera.position.y += (Math.random() - 0.5) * shakeAmt * 0.3;
@@ -6055,11 +6102,13 @@ function updatePlayer(dt) {
   let mx = f.x * inp.my + r.x * inp.mx, mz = f.z * inp.my + r.z * inp.mx;
   const mag = Math.min(1, Math.hypot(mx, mz));
   if (mag > 0.01) { const l = Math.hypot(mx, mz); mx /= l; mz /= l; }
-  if (inp.crouch) { P.crouch = !P.crouch; AU.hit(0.05, 400, 0.05); }
-  if (inp.punch) startPunch();
-  if (inp.stomp) startStomp();
+  const surf = swimSurface(P.x, P.z), swim = surf !== null && P.y <= 0.05;
+  if (swim !== !!P.swim) { P.swim = swim; if (swim) { P.crouch = false; splash(P.x, P.z, 1); if (W.cur !== 'fists') equipGun('fists'); toast('SWIMMING', 1); } }
+  if (inp.crouch && !swim) { P.crouch = !P.crouch; AU.hit(0.05, 400, 0.05); }
+  if (inp.punch && !swim) startPunch();
+  if (inp.stomp && !swim) startStomp();
   // ---- jumping (gravity arc, air control, landing squash + dust)
-  if (inp.jump && P.y <= 0 && !player.busy() && (W.aim < 0.5) && !seq) {
+  if (inp.jump && !swim && P.y <= 0 && !player.busy() && (W.aim < 0.5) && !seq) {
     if (P.crouch) P.crouch = false;
     P.vy = 3.7 + Math.min(Math.hypot(P.vx, P.vz), 6.5) * 0.08; P.y = 0.001; AU.hit(0.07, 500, 0.05);
   }
@@ -6081,7 +6130,7 @@ function updatePlayer(dt) {
   if (P.sprint) P.crouch = false;
   const fighting = combat.fightT > 0;
   const inside = insideWH(P.x, P.z, 2);
-  const top = player.busy() ? 0.6 : W.aim > 0.5 ? 2.0 : P.sprint ? 6.3 : P.crouch ? 1.55 : fighting ? 1.7 : P.walk ? 1.3 : (!MS.free && MS.stage <= 2 && inside ? 2.2 : 2.8);
+  const top = swim ? (P.sprint ? 2.7 : 1.6) : player.busy() ? 0.6 : W.aim > 0.5 ? 2.0 : P.sprint ? 6.3 : P.crouch ? 1.55 : fighting ? 1.7 : P.walk ? 1.3 : (!MS.free && MS.stage <= 2 && inside ? 2.2 : 2.8);
   const tvx = mx * mag * top, tvz = mz * mag * top;
   const dvx = tvx - P.vx, dvz = tvz - P.vz, dl = Math.hypot(dvx, dvz);
   const accel = (Math.hypot(tvx, tvz) > P.spd ? (P.sprint ? 7.5 : 6) : 11) * dt * (P.y > 0 ? 0.22 : 1);
@@ -6106,21 +6155,30 @@ function updatePlayer(dt) {
   if (P.sprint && P.spd > 4) { const d = nearestDoor(P.x + Math.sin(P.h) * 0.6, P.z + Math.cos(P.h) * 0.6, 0.7); if (d && !d.open) toggleDoor(d, true); }
   // hard wall stop
   const before = { x: P.x, z: P.z };
-  if (pushCircle(P, 0.33, P.y + 0.3)) { const lost = Math.hypot(P.x - before.x, P.z - before.z) / Math.max(dt, 1e-3); if (lost > 0.5) { const k = Math.max(0, 1 - lost / Math.max(spd, 0.1)); P.vx *= k; P.vz *= k; } }
+  SWIM_OK = true; const hitW = pushCircle(P, 0.33, P.y + 0.3); SWIM_OK = false; P.x = clamp(P.x, WB.x1 + 20, WB.x2 - 20); P.z = clamp(P.z, WB.z1 + 20, WB.z2 - 20);
+  if (hitW) { const lost = Math.hypot(P.x - before.x, P.z - before.z) / Math.max(dt, 1e-3); if (lost > 0.5) { const k = Math.max(0, 1 - lost / Math.max(spd, 0.1)); P.vx *= k; P.vz *= k; } }
+  if (BUS && BUS.stage !== 'gone') pushFromCarsOne(P, BUS.v, 0.35);
   for (const a of traffic) { const dx = P.x - a.v.x, dz = P.z - a.v.z, d = Math.hypot(dx, dz); if (d < 2.2 && d > 0) { P.x += dx / d * (2.2 - d); P.z += dz / d * (2.2 - d); } }
   for (const n of npcs) { if (n.rag || n.state === 'down') continue; const dx = P.x - n.x, dz = P.z - n.z, d = Math.hypot(dx, dz); if (d < 0.6 && d > 0) { P.x += dx / d * (0.6 - d) * 0.5; P.z += dz / d * (0.6 - d) * 0.5; n.x -= dx / d * (0.6 - d) * 0.5; n.z -= dz / d * (0.6 - d) * 0.5; } }
   if (!guard.ko && !guard.rag) { const dx = P.x - guard.x, dz = P.z - guard.z, d = Math.hypot(dx, dz); if (d < 0.6 && d > 0) { P.x += dx / d * (0.6 - d); P.z += dz / d * (0.6 - d); } }
   { const [lx, lz] = car.toLocal(P.x, P.z); const hw = car.m.W / 2 + 0.3, hl = car.m.L / 2 + 0.3; if (Math.abs(lx) < hw && Math.abs(lz) < hl) { const px = hw - Math.abs(lx), pz = hl - Math.abs(lz); const [wx, wz] = px < pz ? car.toWorld(Math.sign(lx) * hw, lz) : car.toWorld(lx, Math.sign(lz) * hl); P.x = wx; P.z = wz; } }
   P.spd = spd;
   P.noise = damp(P.noise, P.sprint ? 1 : P.crouch ? 0.01 : spd > 0.3 ? 0.16 : 0.03, 4, dt);
-  const ev = player.update(dt, { air: P.y > 0.02, vy: P.vy, land: P.land, spd: P.y > 0.02 ? 0 : spd, crouch: P.crouch, fight: fighting && !armed, turn: P.turn, accel: P.acc, t: gameT, gun: armed, aim: W.aim, aimPitch: -camPitch * 0.9, recoil: W.recoil, reload: W.reloadT });
+  P.swimY = damp(P.swimY || 0, swim ? surf - 1.1 + clamp(spd / 1.3, 0, 1) * 0.34 + Math.sin(gameT * 2.2) * 0.04 : 0, 5, dt);
+  if (swim && spd > 0.3 && Math.random() < dt * (P.sprint ? 9 : 5)) splash(P.x + Math.sin(P.h) * 0.6, P.z + Math.cos(P.h) * 0.6, 0.25, surf);
+  const ev = player.update(dt, { swim, air: P.y > 0.02, vy: P.vy, land: P.land, spd: P.y > 0.02 ? 0 : spd, crouch: P.crouch, fight: fighting && !armed, turn: P.turn, accel: P.acc, t: gameT, gun: armed, aim: W.aim, aimPitch: -camPitch * 0.9, recoil: W.recoil, reload: W.reloadT });
   if (ev === 'impact') { if (player.st.act && player.st.act.def.leg) resolveStomp(); else if (!armed) resolvePunch(); }
-  player.root.position.set(P.x, P.y, P.z); player.root.rotation.set(0, P.h, 0);
+  player.root.position.set(P.x, P.y + (P.swimY || 0), P.z); player.root.rotation.set(0, P.h, 0); player.shadow.visible = !swim;
   sneakAmt = P.crouch ? 1 : 0;
-  P.stepT += (P.y > 0 ? 0 : spd) * dt; if (P.stepT > (P.sprint ? 1.7 : 1.25)) { P.stepT = 0; P.footL = !P.footL;
+  P.stepT += (P.y > 0 || swim ? 0 : spd) * dt; if (P.stepT > (P.sprint ? 1.7 : 1.25)) { P.stepT = 0; P.footL = !P.footL;
     if (DEC && inBlood(P.x, P.z)) P.bloodSteps = 14; if (P.bloodSteps > 0) { footprint(P.x, P.z, P.h, P.footL, P.bloodSteps / 14); P.bloodSteps--; } AU.step(INTERIORS.some(I => P.x > I.x1 && P.x < I.x2 && P.z > I.z1 && P.z < I.z2) ? 'wood' : insideWH(P.x, P.z) ? 'hard' : onRoad(P.x, P.z) ? (PAVED.some(r => r && P.x >= r[0] && P.x <= r[2] && P.z >= r[1] && P.z <= r[3]) && !ROADS.some(r => P.x >= r.minx && P.x <= r.maxx && P.z >= r.minz && P.z <= r.maxz) && insideWH(P.x, P.z, 50) ? 'gravel' : 'hard') : 'grass', P.sprint ? 1 : P.crouch ? 0.25 : 0.55); if (P.sprint && !onRoad(P.x, P.z) && !inside) FX.dust(P.x, P.z, 2); }
 }
 
+function splash(x, z, big = 1, y = WATER_Y) {
+  const n = Math.round(6 + big * 18);
+  for (let i = 0; i < n; i++) FXS.norm.spawn(x + (Math.random() - .5) * 0.6 * big, y + 0.1, z + (Math.random() - .5) * 0.6 * big, (Math.random() - .5) * 2 * big, 1 + Math.random() * 2.5 * big, (Math.random() - .5) * 2 * big, 0.6 + Math.random() * 0.4, 0.12 + big * 0.1, 0xe8f4f8, 0.7, 9.8, 1, 0.6);
+  if (AU.ctx && AU.burst) { const t = AU.ctx.currentTime; AU.burst(t, 0.18 + big * 0.25, 'bandpass', 700 + Math.random() * 500, 0.9, 0.12 + big * 0.25, 0.25); AU.burst(t + 0.03, 0.1 + big * 0.2, 'highpass', 2500, 0.6, 0.05 + big * 0.1, 0.2); }
+}
 function updateMission(dt) {
   if (car.health > 0) car.wreckSaid = false;
   if (MS.free) return;
@@ -6282,7 +6340,7 @@ function update(dt) {
   }
   processHits(car, true); for (const a of all) processHits(a.v, false);
   tyreFX(car, dt); for (const a of all) if (a.mode === 'phys') tyreFX(a.v, dt);
-  updateSkyLife(dt);
+  updateSkyLife(dt); updateBus(dt);
   updateWaterLife(dt);
   updateNPCs(dt); updateDebris(dt); updateTargets(dt); updateBodies(dt); updateDoorsHH(dt); updateGore(dt);
   if (W.eFlashT > 0) { W.eFlashT -= dt; if (W.eFlashT <= 0) { W.eflash.visible = false; W.elight.intensity = 0; } }
@@ -6388,7 +6446,7 @@ async function boot() {
   const steps = [
     ['Mixing paint', buildTextures], ['Preparing materials', buildMaterials], ['Painting the Texas sky', buildSky], ['Grading the land', buildGround],
     ['Paving FM 427', () => { buildRoadGraph(); buildRoads(); }], ['Building Ritter Feed & Supply', buildWarehouse],
-    ['Raising the water tower', buildLandmarks], ['Building San Felipe, Westlake and the Port of Galveston', buildTowns], ['Filling the rivers and the Gulf', buildWaterLife], ['Setting up the beaches', buildBeaches], ['Building houses', placeHouses], ['Planting mesquite trees', buildTrees], ['Growing brush and wildflowers', buildScrub], ['Growing grass', buildGrass],
+    ['Raising the water tower', buildLandmarks], ['Building San Felipe, Westlake and the Port of Galveston', buildTowns], ['Filling the rivers and the Gulf', buildWaterLife], ['Setting up the beaches', buildBeaches], ['Building houses', placeHouses], ['Putting up bus stops', buildBusStops], ['Planting mesquite trees', buildTrees], ['Growing brush and wildflowers', buildScrub], ['Growing grass', buildGrass],
     ['Assembling the state', flushBatches], ['Drawing the map', renderMapCanvas], ['Fueling the Corolla', () => { initSkyLife(); spawnActors(); buildMarker(); initCombat(); }],
     ['Photographing the state from above', renderSatMap], ['Loading the world into the graphics chip', uploadWorld], ['Warming up', () => { applyQuality(); camera.position.set(-830, 20, -200); camera.lookAt(-860, 0, -250); renderer.compile(scene, camera); renderer.render(scene, camera); }],
   ];
@@ -7472,7 +7530,7 @@ function openMap() {
   for (const k in keys) keys[k] = false;
   drawBigMap(0);
 }
-function closeMap() { $('bigMap').classList.add('hidden'); MAPCLOSE_T = performance.now(); BM.ptrs.clear(); BM.drag = BM.pinch = null; show('play'); }
+function closeMap() { if (BM.busMode) { BM.busMode = false; $('bigMap').classList.add('hidden'); show('play'); getOffBus(); return; } $('bigMap').classList.add('hidden'); MAPCLOSE_T = performance.now(); BM.ptrs.clear(); BM.drag = BM.pinch = null; show('play'); }
 function bmClampView() {
   const f = bmFit(); BM.z = clamp(BM.z, f, f * 7);
   const hw = BM.W / 2 / BM.z, hh = BM.H / 2 / BM.z;
@@ -7482,6 +7540,7 @@ const bmToScreen = (mx, my) => [(mx - BM.cx) * BM.z + BM.W / 2, (my - BM.cy) * B
 const bmToMap = (sx, sy) => [(sx - BM.W / 2) / BM.z + BM.cx, (sy - BM.H / 2) / BM.z + BM.cy];
 function bmZoomAt(f, sx, sy) { const [mx, my] = bmToMap(sx, sy); BM.z *= f; bmClampView(); const [nx, ny] = bmToMap(sx, sy); BM.cx += mx - nx; BM.cy += my - ny; bmClampView(); }
 function bmTapAt(sx, sy) {
+  if (BM.busMode) { let best = null, bd = 34; for (const s of BUS_STOPS) { const [a, b] = bmToScreen(...toMapPx(s.x, s.z)); const d = Math.hypot(a - sx, b - sy); if (d < bd) { bd = d; best = s; } } if (best) rideTo(best); else toast('TAP A BUS STOP', 1.2); return; }
   if (WAYPT) { const [wx, wy] = bmToScreen(...toMapPx(WAYPT.x, WAYPT.z)); if (Math.hypot(sx - wx, sy - wy - 14) < 22) { clearWaypoint(); return; } }
   const [mx, my] = bmToMap(sx, sy); if (mx < 0 || my < 0 || mx > 1376 || my > 768) return;
   setWaypoint(...PX(mx, my));
@@ -7557,6 +7616,7 @@ function drawBigMap(dt) {
     for (const [c, w] of [['rgba(0,0,0,.7)', 7], [WAYPT ? '#c86bff' : '#ff4fb0', 4]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); MS.route.forEach((p, i) => { const [sx, sy] = S(p.x, p.z); i ? g.lineTo(sx, sy) : g.moveTo(sx, sy); }); g.stroke(); }
   }
   drawMapPOIs(g);
+  if (BM.busMode) for (const s of BUS_STOPS) { const [a, b] = bmToScreen(...toMapPx(s.x, s.z)); if (a < -20 || b < -20 || a > BM.W + 20 || b > BM.H + 20) continue; const here = BUS && s === BUS.stop; g.fillStyle = here ? '#ffd23f' : '#1c5ac8'; g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.arc(a, b, 12, 0, TAU); g.fill(); g.stroke(); g.save(); g.translate(a, b); poiGlyph(g, 'bus', 12); g.restore(); if (BM.z / bmFit() > 2.2 || here) { g.font = '800 11px system-ui, sans-serif'; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.8)'; g.strokeText(here ? 'YOU ARE HERE' : s.name, a, b + 22); g.fillStyle = '#fff'; g.fillText(here ? 'YOU ARE HERE' : s.name, a, b + 22); } }
   // safehouse
   { const [sx, sy] = S(HOME.x, HOME.z); g.fillStyle = '#3ad16a'; g.strokeStyle = '#000'; g.lineWidth = 2; g.beginPath(); g.moveTo(sx, sy - 11); g.lineTo(sx + 10, sy - 2); g.lineTo(sx + 7, sy - 2); g.lineTo(sx + 7, sy + 8); g.lineTo(sx - 7, sy + 8); g.lineTo(sx - 7, sy - 2); g.lineTo(sx - 10, sy - 2); g.closePath(); g.fill(); g.stroke(); }
   // mission target
@@ -7669,7 +7729,7 @@ function drawScaleBar(g, x, y) {
 }
 function drawLegend(g, x, y) {
   const items = [['#3ad16a', 'Safehouse'], ['#ffd23f', 'Mission'], ['#c86bff', 'Waypoint'], ['#ffffff', 'You']];
-  const pk = ['gas', 'police', 'fire', 'hospital', 'gun', 'market', 'food'];
+  const pk = ['gas', 'police', 'fire', 'hospital', 'gun', 'market', 'food', 'bus'];
   g.fillStyle = 'rgba(12,18,30,0.6)'; g.fillRect(x, y, 122, 20 + (items.length + pk.length) * 17);
   pk.forEach((k, i) => { drawPOI(g, x + 15, y + 28 + (items.length + i) * 17, k, 6.5); g.fillStyle = '#fff'; g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(POI_STYLE[k][1].replace('STATION', '').trim().toLowerCase().replace(/^./, c => c.toUpperCase()), x + 27, y + 28 + (items.length + i) * 17); });
   g.font = '900 10px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = '#ffd23f'; g.fillText('MAP KEY', x + 10, y + 11);
@@ -7882,6 +7942,7 @@ window.__SKYLIFE = SKYLIFE;
 window.__BEACH = BEACH_PTS;
 window.__WX = WATERX;
 window.__pushCircle = pushCircle; window.__RIVERS = RIVERS;
+window.__sw = (x,z)=>[sampleGrid(SDF_W,x,z), walkSDF(x,z), swimSurface(x,z)];
 
 // ============================================================================
 //  GUNS — Glock 19, Desert Eagle .50, pump shotgun, bolt-action sniper rifle
@@ -8024,7 +8085,7 @@ window.__equip = equipGun;
 // ============================================================================
 const POI_STYLE = {
   gas: ['#1c4aa8', 'GAS STATION'], police: ['#123a8a', 'POLICE'], fire: ['#c8102e', 'FIRE STATION'], hospital: ['#ffffff', 'HOSPITAL'],
-  gun: ['#1c1c1e', 'GUN STORE'], market: ['#1e7a3a', 'MARKET'], food: ['#e8a020', 'FAST FOOD'], store: ['#6a6e78', 'STORE'],
+  gun: ['#1c1c1e', 'GUN STORE'], bus: ['#1c5ac8', 'BUS STOP'], market: ['#1e7a3a', 'MARKET'], food: ['#e8a020', 'FAST FOOD'], store: ['#6a6e78', 'STORE'],
 };
 let POIS = null, BEACH_LABELS = null;
 function buildPOIs() {
@@ -8033,6 +8094,7 @@ function buildPOIs() {
     const k = s.sp === 'gas' ? 'gas' : s.sp === 'police' ? 'police' : s.sp === 'fire' ? 'fire' : s.sp === 'hospital' ? 'hospital' : s.sp === 'gun' ? 'gun' : s.sp === 'market' ? 'market' : s.sp.startsWith('food:') ? 'food' : (s.sp === 'pear' || s.sp === 'pear2' || s.sp === 'skyware') ? 'store' : null;
     if (k) POIS.push({ k, x: s.x, z: s.z, name: s.sp.startsWith('food:') ? s.sp.slice(5) : s.sp === 'skyware' ? 'SKYWARE' : s.sp.startsWith('pear') ? 'PEAR STORE' : POI_STYLE[k][1] });
   }
+  for (const s of (typeof BUS_STOPS !== 'undefined' ? BUS_STOPS : [])) POIS.push({ k: 'bus', x: s.x, z: s.z, name: s.name.toUpperCase() });
   // beaches: group the sandy coast into stretches and label each one
   const cells = new Map();
   for (const [x, z] of (typeof BEACH_PTS !== 'undefined' ? BEACH_PTS : [])) { const key = Math.floor(x / 1500) + ',' + Math.floor(z / 1500); if (!cells.has(key)) cells.set(key, []); cells.get(key).push([x, z]); }
@@ -8049,6 +8111,7 @@ function poiGlyph(g, k, r) {
   else if (k === 'hospital') { g.fillRect(-s * 0.25, -s * 0.85, s * 0.5, s * 1.7); g.fillRect(-s * 0.85, -s * 0.25, s * 1.7, s * 0.5); }
   else if (k === 'gun') { g.beginPath(); g.arc(0, 0, s * 0.62, 0, TAU); g.moveTo(0, -s); g.lineTo(0, s); g.moveTo(-s, 0); g.lineTo(s, 0); g.stroke(); }
   else if (k === 'market') { g.beginPath(); g.moveTo(-s, -s * 0.6); g.lineTo(-s * 0.6, -s * 0.6); g.lineTo(-s * 0.35, s * 0.35); g.lineTo(s * 0.75, s * 0.35); g.lineTo(s * 0.9, -s * 0.35); g.lineTo(-s * 0.5, -s * 0.35); g.stroke(); g.beginPath(); g.arc(-s * 0.2, s * 0.7, s * 0.16, 0, TAU); g.arc(s * 0.55, s * 0.7, s * 0.16, 0, TAU); g.fill(); }
+  else if (k === 'bus') { g.fillRect(-s * 0.7, -s * 0.75, s * 1.4, s * 1.25); g.fillStyle = POI_STYLE.bus[0]; g.fillRect(-s * 0.55, -s * 0.6, s * 1.1, s * 0.5); g.fillStyle = '#fff'; g.beginPath(); g.arc(-s * 0.38, s * 0.62, s * 0.18, 0, TAU); g.arc(s * 0.38, s * 0.62, s * 0.18, 0, TAU); g.fill(); }
   else if (k === 'food') { g.beginPath(); g.ellipse(0, -s * 0.25, s * 0.85, s * 0.45, 0, Math.PI, 0); g.fill(); g.fillRect(-s * 0.85, -s * 0.05, s * 1.7, s * 0.22); g.fillRect(-s * 0.8, s * 0.3, s * 1.6, s * 0.3); }
   else { g.fillRect(-s * 0.7, -s * 0.4, s * 1.4, s); g.beginPath(); g.moveTo(-s * 0.4, -s * 0.4); g.arc(0, -s * 0.4, s * 0.4, Math.PI, 0); g.stroke(); }
 }
@@ -8079,6 +8142,227 @@ function drawMiniPOIs(g, px, pz, k, rad) {
     g.save(); g.translate(dx, dz); g.rotate(-camYaw); g.scale(1 / k, 1 / k); drawPOI(g, 0, 0, p.k, 11); g.restore();
   }
 }
+
+// ============================================================================
+//  BUSES — bus stops all over the state, a phone app to call a bus, ride it to
+//  any stop you pick on the map (with a departure cutscene)
+// ============================================================================
+const BUS_STOPS = [];
+let BUS_SIGN = null;
+function busStopSignMat() {
+  if (BUS_SIGN) return BUS_SIGN;
+  BUS_SIGN = signMat('busstop', 256, 320, (g, w, h) => {
+    g.fillStyle = '#1c5ac8'; g.fillRect(0, 0, w, h); g.strokeStyle = '#fff'; g.lineWidth = 8; g.strokeRect(10, 10, w - 20, h - 20);
+    g.fillStyle = '#fff'; g.font = '900 64px Arial Black, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('BUS', w / 2, 62);
+    // bus pictogram
+    g.fillRect(60, 110, 136, 92); g.fillStyle = '#1c5ac8'; g.fillRect(72, 122, 50, 36); g.fillRect(134, 122, 50, 36); g.fillRect(72, 168, 112, 8);
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(90, 208, 13, 0, TAU); g.arc(166, 208, 13, 0, TAU); g.fill();
+    g.font = '800 30px Arial, sans-serif'; g.fillText('STOP', w / 2, 262);
+  }, 1.2);
+  return BUS_SIGN;
+}
+function buildBusStop(r, t, side, R) {
+  const D = r.w / 2 + 3.8, n = [r.uz * side, -r.ux * side];
+  const cx0 = r.x1 + r.ux * t, cz0 = r.z1 + r.uz * t, x = cx0 + n[0] * D, z = cz0 + n[1] * D, rot = Math.atan2(-n[0], -n[1]);
+  const L = localPlacer(x, z, rot), { P, col, W } = L;
+  P('concrete', planeG(7, 3.6, 7 / 3, 1.2), 0, 0.045, 0.3, 0xd8d4cc);
+  for (const [px, pz] of [[-2.3, -1.1], [2.3, -1.1], [-2.3, 0.9], [2.3, 0.9]]) { P('steel', boxG(0.09, 2.6, 0.09), px, 1.3, pz, 0x3a3e44); col(px - 0.06, pz - 0.06, px + 0.06, pz + 0.06, 2.6); }
+  P('glass', boxG(4.6, 2.1, 0.04), 0, 1.25, -1.1, 0xbfe4f0); col(-2.3, -1.15, 2.3, -1.05, 2.4);
+  for (const s of [-1, 1]) { P('glass', boxG(0.04, 1.8, 1.6), s * 2.3, 1.3, -0.25, 0xbfe4f0); col(s * 2.3 - 0.03, -1.1, s * 2.3 + 0.03, 0.55, 2.2); }
+  P('paint', boxG(5.3, 0.14, 2.7), 0, 2.66, -0.1, 0x2a2e34); P('emit', boxG(4.4, 0.03, 0.18), 0, 2.58, 0.3, 0xfff4e0);
+  P('paint', boxG(5.32, 0.25, 0.06), 0, 2.62, 1.23, 0x1c5ac8);
+  // bench and lit ad panel
+  P('wood', boxG(3.4, 0.07, 0.42), 0, 0.48, -0.75, 0x8a6a4a); P('steel', boxG(3.4, 0.05, 0.05), 0, 0.82, -1.0, 0x555555); for (const s of [-1.4, 0, 1.4]) P('steel', boxG(0.05, 0.46, 0.38), s, 0.23, -0.75, 0x555555);
+  const ad = (R() * 8) | 0; P('adScreen', signQuad(1.5, 1.8, ad, 2, 4), 2.34, 1.3, -0.25, 0xffffff, Math.PI / 2); P('adScreen', signQuad(1.5, 1.8, (ad + 3) % 8, 2, 4), -2.34, 1.3, -0.25, 0xffffff, -Math.PI / 2);
+  P('emit', boxG(0.8, 0.3, 0.04), -1.4, 2.15, -1.06, 0xffb040); // next-bus LED board
+  // bus stop pole sign at the curb, trash can, painted curb and bus box on the road
+  P('steel', new THREE.CylinderGeometry(0.05, 0.05, 2.9, 8), -3.2, 1.45, 1.9, 0x6a6e74); col(-3.26, 1.84, -3.14, 1.96, 2.9);
+  const sm = busStopSignMat(); signPlane(sm, 0.55, 0.69, ...[W(-3.2, 1.96)].flat().flatMap((v, i) => i ? [v] : [v, 2.55]), rot); signPlane(sm, 0.55, 0.69, ...[W(-3.2, 1.84)].flat().flatMap((v, i) => i ? [v] : [v, 2.55]), rot + Math.PI);
+  P('paint', new THREE.CylinderGeometry(0.22, 0.2, 0.7, 10), 3.0, 0.35, 0.9, 0x2a4a3a); col(2.8, 0.7, 3.2, 1.1, 0.75);
+  P('paint', planeG(14, 0.22, 1, 1), 0, 0.05, D - r.w / 2 - 0.15, 0xf2c21a);
+  for (const s of [-1, 1]) P('paint', planeG(0.15, 2.6, 1, 1), s * 6.5, 0.05, D - r.w / 2 + 1.5, 0xffffff); P('paint', planeG(13, 0.15, 1, 1), 0, 0.05, D - r.w / 2 + 2.8, 0xffffff);
+  const pa = W(-3.5, -1.5), pb = W(3.5, 2.1); PAVED.push([Math.min(pa[0], pb[0]), Math.min(pa[1], pb[1]), Math.max(pa[0], pb[0]), Math.max(pa[1], pb[1])]);
+  reserve(Math.min(pa[0], pb[0]) - 1, Math.min(pa[1], pb[1]) - 1, Math.max(pa[0], pb[0]) + 1, Math.max(pa[1], pb[1]) + 1); GRASS_BLOCK.push([x, z]);
+  const lane = [cx0 + n[0] * r.w / 4, cz0 + n[1] * r.w / 4], f = [n[1], -n[0]];
+  const name = (r.town || regionName(x, z)) + ' · ' + (r.name || ('Stop ' + (BUS_STOPS.length + 1)));
+  BUS_STOPS.push({ x, z, rot, lane, f, name, wait: W(0, 0.2) });
+}
+function buildBusStops() {
+  const R = rng(2121), cands = [];
+  for (const r of ROADS) {
+    if (r.type === 'hwy') continue;
+    for (let t = 30; t < r.len - 30; t += 45) for (const side of [-1, 1]) cands.push({ r, t, side, k: R(), town: !!r.town || r.zone === 'res' || r.old });
+  }
+  cands.sort((a, b) => (b.town - a.town) || (a.k - b.k));
+  const placed = [];
+  for (const c of cands) {
+    if (placed.length >= (LITE ? 36 : 56)) break;
+    const { r, t, side } = c, D = r.w / 2 + 3.8, x = r.x1 + r.ux * t + r.uz * side * D, z = r.z1 + r.uz * t - r.ux * side * D;
+    const minD = c.town ? 420 : 1400; if (placed.some(p => Math.hypot(p[0] - x, p[1] - z) < minD)) continue;
+    const cls = mapCls(x, z); if ((cls !== 1 && cls !== 3 && cls !== 5) || terrSDF(x, z) < 10) continue;
+    if (reserved(x - 4, z - 4, x + 4, z + 4) || pointBlocked(x, z, 0.5) || pointBlocked(x + 2, z, 0.5) || pointBlocked(x - 2, z, 0.5)) continue;
+    let bad = false; for (const o of roadsNear(x - 16, z - 16, x + 16, z + 16)) if (o !== r && roadDist(o, x, z) < o.w / 2 + 10) { bad = true; break; }
+    if (bad) continue;
+    buildBusStop(r, t, side, R); placed.push([x, z]);
+  }
+  // always one right by Travis's house
+  const hp = nearestRoadPoint(HOME.x, HOME.z, rr => rr.type !== 'hwy');
+  if (hp && !placed.some(p => Math.hypot(p[0] - HOME.x, p[1] - HOME.z) < 160)) { const r = hp.r, t = clamp((hp.x - r.x1) * r.ux + (hp.z - r.z1) * r.uz + 40, 20, r.len - 20); buildBusStop(r, t, 1, R); }
+}
+
+// ---------------------------------------------------------------- the bus itself
+let BUS = null;
+function buildBusModel() {
+  const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
+  const white = std({ color: 0xf2f2ee, roughness: 0.35, metalness: 0.2 }), blue = std({ color: 0x1c5ac8, roughness: 0.4, metalness: 0.2 }), glass = std({ color: 0x14202a, roughness: 0.05, metalness: 0.6 }), dark = std({ color: 0x1a1a1c, roughness: 0.6 });
+  const add = (geo, m, x, y, z, p = body) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; p.add(o); return o; };
+  const L = 12, Wd = 2.55, H = 3.1;
+  add(new THREE.BoxGeometry(Wd, 2.5, L), white, 0, 1.75, 0);
+  add(new THREE.BoxGeometry(Wd + 0.02, 0.35, L), blue, 0, 0.75, 0);
+  add(new THREE.BoxGeometry(Wd + 0.03, 0.9, L - 1.2), glass, 0, 2.25, -0.3);
+  add(new THREE.BoxGeometry(Wd + 0.03, 0.12, L), blue, 0, 1.75, 0);
+  add(new THREE.BoxGeometry(Wd - 0.1, 1.5, 0.06), glass, 0, 2.15, L / 2 + 0.01);
+  add(new THREE.BoxGeometry(Wd - 0.3, 0.32, 0.05), new THREE.MeshBasicMaterial({ color: 0xffb040 }), 0, 3.05, L / 2 + 0.03);
+  add(new THREE.BoxGeometry(1.8, 0.35, 3), std({ color: 0xd8dade, roughness: 0.5 }), 0, 3.2, -1);
+  const door = add(new THREE.BoxGeometry(0.05, 2.3, 1.1), glass, -Wd / 2 - 0.01, 1.65, L / 2 - 1.4);
+  add(new THREE.BoxGeometry(0.05, 2.3, 1.1), glass, -Wd / 2 - 0.01, 1.65, 0.2);
+  for (const s of [-1, 1]) { add(new THREE.BoxGeometry(0.4, 0.2, 0.05), new THREE.MeshBasicMaterial({ color: 0xfff4d0 }), s * 0.9, 0.85, L / 2 + 0.02); add(new THREE.BoxGeometry(0.35, 0.3, 0.05), new THREE.MeshBasicMaterial({ color: 0xc01010 }), s * 0.95, 0.9, -L / 2 - 0.02); }
+  add(new THREE.BoxGeometry(Wd, 0.3, 0.2), dark, 0, 0.45, L / 2 + 0.05); add(new THREE.BoxGeometry(Wd, 0.3, 0.2), dark, 0, 0.45, -L / 2 - 0.05);
+  const wheels = [];
+  for (const wz of [L / 2 - 2.4, -L / 2 + 2.6]) for (const s of [-1, 1]) { const w = add(new THREE.CylinderGeometry(0.52, 0.52, 0.34, 16).rotateZ(Math.PI / 2), dark, s * (Wd / 2 - 0.12), 0.52, wz, g); wheels.push(w); }
+  scene.add(g); g.visible = false;
+  return { g, door, wheels, L, W: Wd };
+}
+function busObj() {
+  if (BUS && BUS.v) return BUS.v;
+  const m = buildBusModel();
+  const v = { x: 0, z: 0, h: 0, sp: 0, m: { L: m.L, W: m.W, kind: 'bus' }, model: m, toLocal(wx, wz) { const c = Math.cos(this.h), s = Math.sin(this.h), dx = wx - this.x, dz = wz - this.z; return [dx * c - dz * s, dx * s + dz * c]; }, toWorld(lx, lz) { const c = Math.cos(this.h), s = Math.sin(this.h); return [this.x + lx * c + lz * s, this.z - lx * s + lz * c]; } };
+  return v;
+}
+function nearestStop(x, z) { let b = null, bd = 1e18; for (const s of BUS_STOPS) { const d = Math.hypot(s.x - x, s.z - z); if (d < bd) { bd = d; b = s; } } return b; }
+function offsetPath(pts, off) {
+  return pts.map((p, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1; return { x: p.x - dz / l * off, z: p.z + dx / l * off }; });
+}
+function setBusPath(path) { BUS.path = path; BUS.seg = 0; BUS.d = 0; BUS.lens = []; let tot = 0; for (let i = 1; i < path.length; i++) { const l = Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z); BUS.lens.push(l); tot += l; } BUS.total = tot; BUS.s = 0; }
+function routeTo(x, z, tx, tz) { const p = gpsRoute(x, z, tx, tz).map(q => ({ x: q.x, z: q.z })); return offsetPath(p, 2.0); }
+function callBus() {
+  if (!BUS_STOPS.length) return;
+  if (BUS && BUS.stage !== 'gone') { toast('A BUS IS ALREADY ON ITS WAY', 1.6); return; }
+  const px = P.inCar ? car.x : P.x, pz = P.inCar ? car.z : P.z, stop = nearestStop(px, pz);
+  // start somewhere on the road network a few hundred metres away
+  let start = null, bd = 1e9; for (const n of NODES.values()) { const d = Math.hypot(n.x - stop.lane[0], n.z - stop.lane[1]); if (d > 260 && d < 900 && Math.abs(d - 450) < bd) { bd = Math.abs(d - 450); start = n; } }
+  if (!start) start = { x: stop.lane[0] - stop.f[0] * 400, z: stop.lane[1] - stop.f[1] * 400 };
+  const ax = stop.lane[0] - stop.f[0] * 45, az = stop.lane[1] - stop.f[1] * 45;
+  const path = routeTo(start.x, start.z, ax, az); path.push({ x: ax, z: az }, { x: stop.lane[0], z: stop.lane[1] });
+  const v = busObj(); BUS = { v, stage: 'coming', stop, wait: 60, t: 0 };
+  setBusPath(path); v.x = path[0].x; v.z = path[0].z; v.h = Math.atan2(path[1].x - path[0].x, path[1].z - path[0].z); v.sp = 9; v.model.g.visible = true;
+  setWaypoint(stop.x, stop.z);
+  toast('BUS ON ITS WAY TO ' + stop.name.toUpperCase(), 2.4); AU.beep(880, 0.08, 'sine', 0.1); AU.beep(1320, 0.1, 'sine', 0.1, 0.1);
+}
+function cancelBus(msg = 'BUS CANCELLED') {
+  if (!BUS || BUS.stage === 'gone') { toast('NO BUS CALLED', 1.2); return; }
+  busLeave(); toast(msg, 1.6); if (WAYPT) clearWaypoint();
+}
+function busLeave() {
+  const v = BUS.v; if (BUS.col) { BUS.col.on = false; BUS.col = null; }
+  const fx = Math.sin(v.h), fz = Math.cos(v.h), ax = v.x + fx * 40, az = v.z + fz * 40;
+  let far = null; for (const n of NODES.values()) { const d = Math.hypot(n.x - v.x, n.z - v.z); if (d > 500 && d < 1100 && (n.x - v.x) * fx + (n.z - v.z) * fz > 0) { far = n; break; } }
+  const path = [{ x: v.x, z: v.z }, { x: ax, z: az }]; if (far) path.push(...routeTo(ax, az, far.x, far.z).slice(1));
+  setBusPath(path); BUS.stage = 'leaving'; BUS.t = 0;
+}
+function busDoor() { const v = BUS.v; return v.toWorld(-v.m.W / 2 - 0.6, v.m.L / 2 - 1.4); }
+function nearBusDoor() { if (!BUS || BUS.stage !== 'waiting' || P.inCar) return false; const [x, z] = busDoor(); return Math.hypot(P.x - x, P.z - z) < 4.5 || Math.hypot(P.x - BUS.v.x, P.z - BUS.v.z) < 8 || Math.hypot(P.x - BUS.stop.x, P.z - BUS.stop.z) < 6; }
+function boardBus() {
+  BUS.stage = 'boarded'; player.root.visible = false; P.onBus = true; AU.burst && AU.burst(AU.ctx.currentTime, 0.4, 'highpass', 3000, 0.5, 0.15, 0.1);
+  BM.busMode = true; openMap(); $('bmHint').textContent = 'Pick a bus stop to ride to · close the map to get off';
+}
+function getOffBus() { if (!BUS || BUS.stage !== 'boarded') return; BM.busMode = false; P.onBus = false; player.root.visible = true; const [x, z] = busDoor(); P.x = x; P.z = z; BUS.stage = 'waiting'; BUS.wait = Math.max(BUS.wait, 10); }
+function rideTo(dest) {
+  BM.busMode = false; closeMap(); clearWaypoint();
+  if (dest === BUS.stop) { getOffBus(); return; }
+  BUS.dest = dest; busLeave(); BUS.stage = 'riding'; BUS.t = 0; state = 'cine'; $('busPill').classList.add('hidden');
+  toast('NEXT STOP: ' + dest.name.toUpperCase(), 3);
+}
+function finishRide() {
+  const d = BUS.dest; fadeOut(() => {
+    const v = BUS.v; v.x = d.lane[0]; v.z = d.lane[1]; v.h = Math.atan2(d.f[0], d.f[1]); v.sp = 0;
+    P.x = d.wait[0]; P.z = d.wait[1]; P.h = d.rot + Math.PI; P.onBus = false; player.root.visible = true; P.vx = P.vz = 0;
+    camYaw = d.rot; camPitch = 0.25; BUS.stop = d; BUS.ride = null; busLeave(); BUS.t = -2;
+    show('play'); fadeIn(); toast('ARRIVED: ' + d.name.toUpperCase(), 2.6);
+  });
+  BUS.stage = 'arriving';
+}
+function updateBus(dt) {
+  const pill = $('busPill');
+  if (!BUS || BUS.stage === 'gone') { if (pill && !pill.classList.contains('hidden')) pill.classList.add('hidden'); return; }
+  const v = BUS.v; BUS.t += dt;
+  if (BUS.stage === 'coming' || BUS.stage === 'leaving' || BUS.stage === 'riding') {
+    const rem = BUS.total - BUS.s, maxV = BUS.stage === 'coming' ? Math.min(13, Math.sqrt(2 * 1.8 * Math.max(0, rem - 1)) + 0.3) : (BUS.t < 0 ? 0 : 13);
+    v.sp = lerp(v.sp, maxV, Math.min(1, dt * (maxV < v.sp ? 2.5 : 0.7)));
+    // give way to the player's car and to traffic right in front
+    const fx = Math.sin(v.h), fz = Math.cos(v.h);
+    for (const o of [car, ...traffic.map(a => a.v)]) { const dx = o.x - v.x, dz = o.z - v.z, ah = dx * fx + dz * fz, sd = Math.abs(dx * fz - dz * fx); if (ah > 0 && ah < 16 && sd < 2.6) v.sp = Math.min(v.sp, Math.max(0, (ah - 8) * 0.8)); }
+    BUS.s += v.sp * dt;
+    while (BUS.seg < BUS.lens.length && BUS.d + BUS.lens[BUS.seg] < BUS.s) { BUS.d += BUS.lens[BUS.seg]; BUS.seg++; }
+    if (BUS.seg >= BUS.lens.length) { const e = BUS.path[BUS.path.length - 1]; v.x = e.x; v.z = e.z;
+      if (BUS.stage === 'coming') { BUS.stage = 'waiting'; BUS.wait = 60; v.sp = 0; v.h = Math.atan2(BUS.stop.f[0], BUS.stop.f[1]); AU.beep(330, 0.35, 'sawtooth', 0.07); AU.beep(262, 0.45, 'sawtooth', 0.07, 0.35); toast('YOUR BUS IS HERE', 2);
+        const c = Math.abs(Math.cos(v.h)), s = Math.abs(Math.sin(v.h)), ex = v.m.W / 2 * c + v.m.L / 2 * s, ez = v.m.W / 2 * s + v.m.L / 2 * c; BUS.col = addCol(v.x - ex, v.z - ez, v.x + ex, v.z + ez, 3, 'bus'); }
+      else BUS.stage = BUS.stage === 'riding' ? 'riding' : 'gone';
+    } else {
+      const a = BUS.path[BUS.seg], b = BUS.path[BUS.seg + 1], k = (BUS.s - BUS.d) / BUS.lens[BUS.seg];
+      v.x = lerp(a.x, b.x, k); v.z = lerp(a.z, b.z, k);
+      const th = Math.atan2(b.x - a.x, b.z - a.z); v.h += wrapA(th - v.h) * Math.min(1, dt * 3);
+    }
+  }
+  if (BUS.stage === 'leaving' && (BUS.t > 40 || (BUS.t > 6 && Math.hypot(v.x - camera.position.x, v.z - camera.position.z) > 260))) BUS.stage = 'gone';
+  if (BUS.stage === 'riding' && BUS.t > 5.5) finishRide();
+  if (BUS.stage === 'waiting') {
+    BUS.wait -= dt;
+    if (BUS.wait <= 0) { busLeave(); toast('THE BUS LEFT WITHOUT YOU', 2.2); if (WAYPT) clearWaypoint(); }
+  }
+  // draw
+  const m = v.model; m.g.visible = BUS.stage !== 'gone'; m.g.position.set(v.x, 0, v.z); m.g.rotation.y = v.h;
+  for (const w of m.wheels) w.rotation.x += v.sp * dt / 0.52;
+  m.door.position.x = BUS.stage === 'waiting' || BUS.stage === 'boarded' ? -m.W / 2 - 0.25 : -m.W / 2 - 0.01;
+  // HUD pill
+  if (pill) {
+    const txt = BUS.stage === 'coming' ? 'BUS ARRIVING · ' + Math.round(Math.max(0, BUS.total - BUS.s)) + ' m' : BUS.stage === 'waiting' ? 'BUS LEAVES IN 0:' + String(Math.max(0, Math.ceil(BUS.wait))).padStart(2, '0') : '';
+    pill.classList.toggle('hidden', !txt); if (txt) pill.textContent = txt;
+  }
+  if (BUS.stage === 'gone') m.g.visible = false;
+}
+// cutscene: watch the bus pull away from the stop
+function busCamera() {
+  if (!BUS || BUS.stage !== 'riding' && BUS.stage !== 'arriving') return;
+  const v = BUS.v, t = BUS.t, a = v.h + 2.4 - t * 0.12, r = 14 + t * 1.5;
+  camera.position.set(BUS.stop.x + Math.sin(a) * 4, 3 + t * 0.4, BUS.stop.z + Math.cos(a) * 4);
+  camera.lookAt(v.x, 1.6, v.z);
+}
+
+// ---------------------------------------------------------------- phone
+let phoneView = 'home';
+function openPhone() { if (state !== 'play' || P.onBus) return; if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock(); phoneView = 'home'; fillPhone(); show('phone'); AU.beep(1200, 0.04, 'sine', 0.05); }
+function fillPhone() {
+  const el = $('phoneScreen'); const now = new Date(); $('phoneTime').textContent = now.getHours() + ':' + String(now.getMinutes()).padStart(2, '0');
+  const ic = (d, c) => `<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="2" y="2" width="44" height="44" rx="12" fill="${c}"/>${d}</svg>`;
+  if (phoneView === 'home') {
+    el.innerHTML = `<div class="apps">
+      <button class="btn app" data-act="phBus">${ic('<rect x="12" y="11" width="24" height="22" rx="4" fill="#fff"/><rect x="15" y="14" width="18" height="8" rx="1.5" fill="#1c5ac8"/><circle cx="17" cy="35" r="3" fill="#fff"/><circle cx="31" cy="35" r="3" fill="#fff"/>', '#1c5ac8')}<span>Bus</span></button>
+      <button class="btn app" data-act="phMap">${ic('<path d="M12 14l8-3 8 3 8-3v23l-8 3-8-3-8 3z" fill="#fff"/><path d="M20 11v23M28 14v23" stroke="#2ac87a" stroke-width="2"/>', '#2ac87a')}<span>Map</span></button>
+      <button class="btn app" data-act="phSave">${ic('<path d="M14 12h16l6 6v18H14z" fill="#fff"/><rect x="18" y="12" width="10" height="7" fill="#e8a020"/><rect x="18" y="26" width="14" height="8" rx="1" fill="#e8a020"/>', '#e8a020')}<span>Save</span></button>
+      <button class="btn app" data-act="phSettings">${ic('<circle cx="24" cy="24" r="7" fill="none" stroke="#fff" stroke-width="4"/><path d="M24 10v5M24 33v5M10 24h5M33 24h5M14 14l3.5 3.5M30.5 30.5L34 34M34 14l-3.5 3.5M17.5 30.5L14 34" stroke="#fff" stroke-width="4" stroke-linecap="round"/>', '#5a5e6a')}<span>Settings</span></button>
+    </div>`;
+  } else {
+    const px = P.inCar ? car.x : P.x, pz = P.inCar ? car.z : P.z, s = nearestStop(px, pz), d = s ? Math.hypot(s.x - px, s.z - pz) : 0;
+    const st = !BUS || BUS.stage === 'gone' ? 'No bus called' : BUS.stage === 'coming' ? 'On its way — ' + Math.round(BUS.total - BUS.s) + ' m away' : BUS.stage === 'waiting' ? 'Waiting at the stop — leaves in ' + Math.ceil(BUS.wait) + ' s' : 'Departed';
+    el.innerHTML = `<div class="busapp"><div class="bh">CITY BUS</div><div class="bs">Nearest stop<b>${s ? s.name : '—'}</b><small>${(d / 1609).toFixed(2)} mi away</small></div>
+      <div class="bs">Status<b>${st}</b></div>
+      <button class="btn primary" data-act="phCall">Call Bus</button><button class="btn" data-act="phCancel">Cancel Bus</button><button class="btn" data-act="phHome">Back</button>
+      <small class="note">The bus waits 1 minute at the stop. Get on, then pick any bus stop on the map.</small></div>`;
+  }
+  menuShowSel();
+}
+window.__BUS = () => BUS; window.__STOPS = BUS_STOPS; window.__rideTo = rideTo;
 
 </script>
 <!-- Three.js r170 (MIT License, Copyright 2010-2024 three.js authors) -->
