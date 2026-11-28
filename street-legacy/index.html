@@ -333,7 +333,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.28-0212</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.28-2125</div>
   </div>
 </div>
 
@@ -412,7 +412,7 @@
   <div class="endCard">
     <h1 class="big display">MISSION PASSED</h1>
     <div class="sub display">You've passed your first mission!</div>
-    <div class="money display">+$48,500</div>
+    <div class="money display">+$2,000</div>
     <div class="note">Mission 1 — The Quiet Job · More missions coming soon</div>
     <button class="btn primary" data-act="freeroam">Free Roam</button>
     <button class="btn" data-act="replay">Replay Mission</button>
@@ -5599,9 +5599,9 @@ function resetWorld() {
 }
 function fillBrief(id) {
   const B = $('brief'), M = MISSIONS[id];
-  if (id === 1) { B.querySelector('.mtitle').textContent = 'MISSION 1 — THE QUIET JOB'; B.querySelector('p').textContent = "Dale Ritter runs Ritter Feed & Supply out on Ritter Road, and he keeps his cash in the office safe. He's at the stock show tonight — but he's coming home."; B.querySelector('ul').innerHTML = '<li>Sneak into the warehouse. Don\'t let the night watchman see you.</li><li>Crack the safe and take the money.</li><li>Get back to your Toyota Corolla before Ritter gets home.</li><li>Drive home to Westlake County.</li>'; return; }
+  if (id === 1) { B.querySelector('.mtitle').textContent = 'MISSION 1 — THE QUIET JOB'; B.querySelector('p').textContent = "Dale Ritter runs Ritter Feed & Supply out on Ritter Road, and he keeps his cash in the office safe. He's at the stock show tonight — but he's coming home."; B.querySelector('ul').innerHTML = '<li>Sneak into the warehouse. Don\'t let the night watchman see you.</li><li>Crack the safe and take the money.</li><li>Get back to your Toyota Corolla before Ritter gets home.</li><li>Drive home to Westlake County.</li>'; { const ul = B.querySelector('ul'), old = ul.querySelector('.pay'); if (old) old.remove(); const li = document.createElement('li'); li.className = 'pay'; li.textContent = 'Pay: $2,000' + ((save.missions || {})[1] ? ' (already paid — replays give no money)' : ''); ul.appendChild(li); } return; }
   B.querySelector('.mtitle').textContent = 'MISSION ' + id + ' — ' + M.title; B.querySelector('p').textContent = M.brief;
-  B.querySelector('ul').innerHTML = M.obj.map(o => '<li>' + o + '</li>').join('') + '<li>Pay: $' + M.pay.toLocaleString('en-US') + '</li>';
+  B.querySelector('ul').innerHTML = M.obj.map(o => '<li>' + o + '</li>').join('') + '<li>Pay: $' + M.pay.toLocaleString('en-US') + ((save.missions || {})[id] ? ' (already paid — replays give no money)' : '') + '</li>';
 }
 function refreshMissionList() {
   const ms = save.missions || {};
@@ -5666,11 +5666,12 @@ function failMission(why) {
 }
 function passMission() {
   const id = MS.id || 1, M = MISSIONS[id];
-  MS.stage = 5; save.cash += M.pay; save.passed = true; save.missions = save.missions || {}; save.missions[id] = true; 
+  save.missions = save.missions || {}; const replay = !!save.missions[id], earned = replay ? 0 : M.pay;
+  MS.stage = 5; save.cash += earned; save.passed = true; save.missions[id] = true; 
   save.pos = { x: HOME.x - 2.4, z: HOME.z + 2, h: Math.PI, inCar: false, cx: HOME.x, cz: HOME.z + 3, ch: Math.PI, carHp: 1000 };
   store.set('sl.save', save);
   $('passed').querySelector('.sub').textContent = id === 1 ? "You've passed your first mission!" : 'Contract complete. Vance paid in full.';
-  $('passed').querySelector('.money').textContent = '+$' + M.pay.toLocaleString('en-US');
+  $('passed').querySelector('.money').textContent = replay ? 'REPLAY · NO REWARD' : '+$' + M.pay.toLocaleString('en-US');
   $('passed').querySelector('.note').textContent = 'Mission ' + id + ' — ' + M.title + ' · More missions coming soon' + ' · Game saved';
   setObjective(''); $('timer').classList.add('hidden');
   state = 'cine'; cine = { t: 0, dur: 3.2, outro: true };
@@ -5700,9 +5701,9 @@ function currentInteraction() {
   const m1 = (MS.id || 1) === 1 && !MS.free;
   if (m1 && MS.stage === 0 && Math.hypot(P.x - (WH.x2 + 0.9), P.z - SIDE_DOOR.z) < 1.8) return { label: 'Pick the lock', hold: 2.0, go: () => { MS.stage = 1; whDoorCol.on = false; setObjective('Find the <b>safe</b> in the back office'); AU.hit(0.4, 600, 0.2); } };
   if (m1 && MS.stage === 1 && Math.hypot(P.x - SAFE.x, P.z - (SAFE.z + 0.6)) < 1.5) return { label: 'Crack the safe', hold: 3.5, go: () => {
-    MS.stage = 2; player.bag.visible = true; toast('+ $48,500 IN CASH'); AU.beep(523, 0.2, 'triangle', 0.2); AU.beep(784, 0.3, 'triangle', 0.2, 0.12);
+    MS.stage = 2; player.bag.visible = true; toast((save.missions || {})[1] ? 'THE SAFE IS EMPTY — ALREADY ROBBED' : '+ $2,000 IN CASH'); AU.beep(523, 0.2, 'triangle', 0.2); AU.beep(784, 0.3, 'triangle', 0.2, 0.12);
     setObjective('Get back to your <b>Toyota Corolla</b> before Ritter gets home');
-    say([['Travis', 'Forty-eight five. Time to go.']]);
+    say([['Travis', (save.missions || {})[1] ? 'Nothing left. Already cleaned it out.' : 'Two grand. Time to go.']]);
   } };
   if (dCar < 2.4 || Math.hypot(P.x - car.x, P.z - car.z) < 2.6) {
     if (MS.free || MS.stage >= 2) return { label: 'Get in the Corolla', tap: true, go: beginEnter };
@@ -7030,7 +7031,7 @@ function hurtPlayer(dmg, fx, fz) {
 // ============================================================================
 const MS2 = { ents: [] };
 const MISSIONS = {
-  1: { title: 'THE QUIET JOB', pay: 48500 },
+  1: { title: 'THE QUIET JOB', pay: 2000 },
 };
 function makeTarget(x, z, h, o, extra) {
   const m = makePerson(Object.assign({ lo: true }, o)); scene.add(m.root);
@@ -7887,10 +7888,10 @@ window.__pushCircle = pushCircle; window.__RIVERS = RIVERS;
 //  (bought at gun stores; Q / weapon button cycles what you own)
 // ============================================================================
 const GUNS = {
-  glock:   { name: 'Glock 19',          price: 2500,  mag: 15, power: 1,    cool: 0.13, spread: 1,   pellets: 1, kick: 1,   range: 120, snd: 'pistol' },
-  deagle:  { name: 'Desert Eagle .50',  price: 6500,  mag: 7,  power: 2.1,  cool: 0.4,  spread: 1.3, pellets: 1, kick: 2.6, range: 140, snd: 'magnum' },
-  shotgun: { name: 'Pump Shotgun',      price: 9500,  mag: 6,  power: 0.62, cool: 0.9,  spread: 1,   pellets: 9, kick: 3.2, range: 45,  snd: 'shotgun', pump: true, cone: 0.085 },
-  sniper:  { name: 'Sniper Rifle',      price: 28000, mag: 5,  power: 6,    cool: 1.35, spread: 0.1, pellets: 1, kick: 3.4, range: 420, snd: 'rifle', scope: true, bolt: true },
+  glock:   { name: 'Glock 19',          price: 500,   mag: 15, power: 1,    cool: 0.13, spread: 1,   pellets: 1, kick: 1,   range: 120, snd: 'pistol' },
+  deagle:  { name: 'Desert Eagle .50',  price: 800,   mag: 7,  power: 2.1,  cool: 0.4,  spread: 1.3, pellets: 1, kick: 2.6, range: 140, snd: 'magnum' },
+  shotgun: { name: 'Pump Shotgun',      price: 1500,  mag: 6,  power: 0.62, cool: 0.9,  spread: 1,   pellets: 9, kick: 3.2, range: 45,  snd: 'shotgun', pump: true, cone: 0.085 },
+  sniper:  { name: 'Sniper Rifle',      price: 5000,  mag: 5,  power: 6,    cool: 1.35, spread: 0.1, pellets: 1, kick: 3.4, range: 420, snd: 'rifle', scope: true, bolt: true },
 };
 const GUN_ORDER = ['glock', 'deagle', 'shotgun', 'sniper'];
 let GM_CACHE = null;
