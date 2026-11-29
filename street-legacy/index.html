@@ -65,11 +65,16 @@
   #slides .sl { position: absolute; inset: 0; background: center/cover no-repeat; opacity: 0; transition: opacity 1.6s ease; will-change: transform, opacity; }
   #slides .sl.on { opacity: 1; }
   #slides::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,.82), rgba(0,0,0,0) 36%), linear-gradient(to bottom, rgba(0,0,0,.45), rgba(0,0,0,0) 18%); }
-  #slideTag { position: absolute; z-index: 2; right: max(16px, env(safe-area-inset-right)); top: max(14px, env(safe-area-inset-top)); font: 900 .72rem/1 Arial Black, Arial, sans-serif; letter-spacing: .28em; color: rgba(255,255,255,.85); text-shadow: 0 2px 8px #000; }
+  #slideTag { position: absolute; z-index: 2; right: max(16px, env(safe-area-inset-right)); top: calc(max(14px, env(safe-area-inset-top)) + 54px); font: 900 .72rem/1 Arial Black, Arial, sans-serif; letter-spacing: .28em; color: rgba(255,255,255,.85); text-shadow: 0 2px 8px #000; }
   #intro.art #logoWrap, #intro.art #heli, #intro.art #embers, #intro.art #scan { visibility: hidden; }
   #intro.art #vignette { opacity: .5; }
   #intro.art #loadLabel { color: #fff; text-shadow: 0 2px 6px #000, 0 0 10px #c03cff; }
   #intro.art #tip { color: rgba(255,255,255,.9); text-shadow: 0 2px 6px #000; }
+  #themeBtn { position: absolute; z-index: 6; top: max(12px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); width: 46px; height: 46px; border-radius: 50%; border: 2px solid rgba(255,255,255,.4); background: rgba(10,4,20,.55); color: #fff; padding: 9px; }
+  #themeBtn .x { display: none; } #themeBtn.off .x { display: inline; } #themeBtn.off .w { display: none; } #themeBtn.off { color: rgba(255,255,255,.55); }
+  #themeHint { position: absolute; z-index: 6; left: 50%; top: max(16px, env(safe-area-inset-top)); transform: translateX(-50%); padding: 8px 16px; border-radius: 20px; background: rgba(10,4,20,.6); border: 1px solid rgba(255,214,242,.45); color: #fff; font: 800 .78rem system-ui; letter-spacing: .06em; animation: hintPulse 1.6s ease-in-out infinite; pointer-events: none; white-space: nowrap; }
+  #themeHint.hidden { display: none; }
+  @keyframes hintPulse { 50% { opacity: .55; } }
   #loadBox { position: absolute; left: 50%; bottom: max(7vh, calc(env(safe-area-inset-bottom) + 18px)); transform: translateX(-50%);
     width: min(84vw, 520px); text-align: center; opacity: 0; animation: fadeUp .8s 1.3s ease forwards; }
   @keyframes fadeUp { from { opacity: 0; transform: translate(-50%, 16px); } to { opacity: 1; transform: translate(-50%, 0); } }
@@ -356,6 +361,8 @@
   <div id="vignette"></div>
   <div id="scan"></div>
   <a class="home" href="../">← Games</a>
+  <button id="themeBtn" aria-label="Theme music on or off"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 12h5l7-6v20l-7-6H5z" fill="currentColor"/><path class="w" d="M21 11c2 2.5 2 7.5 0 10M24.5 8c4 4.5 4 11.5 0 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path class="x" d="M21 12l7 8M28 12l-7 8" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></button>
+  <div id="themeHint">Tap anywhere for the theme music</div>
   <div id="loadBox">
     <div id="loadLabel">Loading the state…</div>
     <div id="bar"><div id="barFill"></div></div>
@@ -392,7 +399,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-2321</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-2339</div>
   </div>
 </div>
 
@@ -11305,6 +11312,126 @@ animated.push({ u(dt) { if (MANSIONS.length) updateMansionGarages(dt); } });
 window.__MANSIONS = MANSIONS; window.__buyMansion = i => buyMansion(MANSIONS[i]);
 window.__INTERIORS = INTERIORS;
 window.__stealPlane = pl => stealPlane(pl);
+// ============================================================================
+//  "LONE STATE" — the original theme (written for this game, played live):
+//  a twangy finger-picked western guitar and a lonesome whistle over a slow
+//  boom-bap beat with an 808. A minor, 84 BPM, a 16-bar loop.
+//  Starts on the first tap of the loading screen, plays through the menu,
+//  fades out when you start playing.
+// ============================================================================
+const THEME = { on: false, step: 0, nextT: 0, iv: 0, ks: {}, out: null, verb: null };
+const T_BPM = 84, T_16 = 60 / T_BPM / 4;
+const T_CH = [ // chord per bar: [bass root, triad]
+  [45, [57, 60, 64]], [45, [57, 60, 64]], [41, [53, 57, 60]], [43, [55, 59, 62]],
+  [45, [57, 60, 64]], [45, [57, 60, 64]], [38, [50, 53, 57]], [40, [52, 56, 59]],
+];
+// the whistle: [bar (0-15), step, midi, length in 16ths]
+const T_WHISTLE = [
+  [1, 0, 76, 8], [1, 8, 74, 4], [1, 12, 72, 4], [2, 0, 71, 8], [2, 8, 69, 8], [3, 0, 71, 12],
+  [8, 0, 76, 6], [8, 6, 81, 10], [9, 0, 79, 4], [9, 4, 76, 4], [9, 8, 74, 8], [10, 0, 72, 6], [10, 6, 74, 2], [10, 8, 76, 8], [11, 0, 74, 8], [11, 8, 71, 8],
+  [12, 0, 76, 6], [12, 6, 81, 6], [12, 12, 83, 4], [13, 0, 84, 8], [13, 8, 83, 4], [13, 12, 81, 4], [14, 0, 77, 6], [14, 6, 76, 4], [14, 10, 74, 6], [15, 0, 76, 14],
+];
+const T_LICK = [[8, 81], [9, 79], [10, 76], [11, 74], [12, 72], [13, 74], [14, 69], [15, 72]]; // pentatonic run, end of bars 4 / 8 / 12 / 16
+const mtofT = m => 440 * Math.pow(2, (m - 69) / 12);
+// plucked string (Karplus-Strong), rendered once per note
+function ksBuffer(c, midi) {
+  if (THEME.ks[midi]) return THEME.ks[midi];
+  const sr = c.sampleRate, f = mtofT(midi), N = Math.max(2, Math.round(sr / f)), len = Math.floor(sr * 1.8), b = c.createBuffer(1, len, sr), d = b.getChannelData(0);
+  const ring = new Float32Array(N); let lp = 0; for (let i = 0; i < N; i++) { const r = Math.random() * 2 - 1; lp = lp * 0.55 + r * 0.45; ring[i] = lp; } // pick: bright but not harsh
+  const decay = midi > 70 ? 0.9955 : 0.998; let idx = 0;
+  for (let i = 0; i < len; i++) { const a = ring[idx], bb = ring[(idx + 1) % N]; const v = (a + bb) * 0.5 * decay; ring[idx] = v; d[i] = a; idx = (idx + 1) % N; }
+  return (THEME.ks[midi] = b);
+}
+function themeBuild() {
+  const c = AU.ctx;
+  const out = c.createGain(); out.gain.value = 0; out.connect(AU.master);
+  // spring-ish reverb for the wide-open desert sound
+  const len = Math.floor(c.sampleRate * 2.4), ir = c.createBuffer(2, len, c.sampleRate);
+  for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6) * (i < 400 ? i / 400 : 1); }
+  const verb = c.createConvolver(); verb.buffer = ir; const vg = c.createGain(); vg.gain.value = 0.55; verb.connect(vg); vg.connect(out);
+  // slap-back echo on the guitar (that western twang)
+  const slap = c.createDelay(); slap.delayTime.value = T_16 * 1.5; const sg = c.createGain(); sg.gain.value = 0.28; slap.connect(sg); sg.connect(out); sg.connect(verb);
+  const gtr = c.createGain(); gtr.gain.value = 0.55; const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 90; const tw = c.createBiquadFilter(); tw.type = 'peaking'; tw.frequency.value = 2600; tw.gain.value = 5; tw.Q.value = 1.1;
+  gtr.connect(hp); hp.connect(tw); tw.connect(out); tw.connect(slap); tw.connect(verb);
+  const drums = c.createGain(); drums.gain.value = 0.8; drums.connect(out);
+  const lead = c.createGain(); lead.gain.value = 0.32; lead.connect(out); const ls = c.createGain(); ls.gain.value = 0.9; lead.connect(ls); ls.connect(verb);
+  Object.assign(THEME, { out, verb, gtr, drums, lead });
+}
+function tPluck(t, midi, vel = 1, glide = 0) {
+  const c = AU.ctx, s = c.createBufferSource(); s.buffer = ksBuffer(c, midi);
+  if (glide) { s.playbackRate.setValueAtTime(Math.pow(2, -glide / 12), t); s.playbackRate.linearRampToValueAtTime(1, t + 0.09); } // slide into the note
+  const g = c.createGain(); g.gain.value = 0.9 * vel; s.connect(g); g.connect(THEME.gtr); s.start(t); s.stop(t + 1.8);
+}
+function tWhistle(t, midi, dur, prev) {
+  const c = AU.ctx, o = c.createOscillator(), g = c.createGain(), vib = c.createOscillator(), vg = c.createGain();
+  o.type = 'sine'; const f = mtofT(midi);
+  o.frequency.setValueAtTime(prev ? mtofT(prev) : f * 0.97, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.07);
+  vib.frequency.value = 5.6; vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(f * 0.012, t + Math.min(0.4, dur * 0.6)); vib.connect(vg); vg.connect(o.frequency);
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.5, t + 0.05); g.gain.setValueAtTime(0.5, t + dur - 0.08); g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.12);
+  o.connect(g); g.connect(THEME.lead);
+  const n = c.createBufferSource(); n.buffer = AU.noise; const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f * 2; bp.Q.value = 6; const ng = c.createGain(); ng.gain.setValueAtTime(0.0001, t); ng.gain.linearRampToValueAtTime(0.05, t + 0.04); ng.gain.linearRampToValueAtTime(0.0001, t + dur + 0.1);
+  n.connect(bp); bp.connect(ng); ng.connect(THEME.lead); // breath
+  o.start(t); vib.start(t); n.start(t, Math.random()); o.stop(t + dur + 0.2); vib.stop(t + dur + 0.2); n.stop(t + dur + 0.2);
+}
+function tKick(t, root) {
+  const c = AU.ctx, o = c.createOscillator(), g = c.createGain(); o.type = 'sine';
+  o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(mtofT(root - 12 < 28 ? root : root - 12), t + 0.09); // the 808 lands on the chord's root
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(1.0, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+  const sh = c.createWaveShaper(); const cv = new Float32Array(256); for (let i = 0; i < 256; i++) { const x = i / 128 - 1; cv[i] = Math.tanh(x * 2.2); } sh.curve = cv;
+  o.connect(sh); sh.connect(g); g.connect(THEME.drums); o.start(t); o.stop(t + 0.95);
+}
+function tNoise(t, dur, type, f, q, vol, verb = 0) {
+  const c = AU.ctx, n = c.createBufferSource(); n.buffer = AU.noise; const fl = c.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q;
+  const g = c.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  n.connect(fl); fl.connect(g); g.connect(THEME.drums); if (verb) { const vs = c.createGain(); vs.gain.value = verb; g.connect(vs); vs.connect(THEME.verb); }
+  n.start(t, Math.random() * 1.5); n.stop(t + dur + 0.02);
+}
+function tClap(t) { for (let i = 0; i < 3; i++) tNoise(t + i * 0.011, 0.05, 'bandpass', 1300, 1.2, 0.45); tNoise(t + 0.03, 0.22, 'bandpass', 1500, 0.9, 0.35, 0.5); tNoise(t, 0.12, 'highpass', 5200, 0.7, 0.12); }
+function themeStep(s, t) {
+  const bar = Math.floor(s / 16) % 16, st = s % 16, [root, tri] = T_CH[bar % 8], full = bar >= 4;
+  // guitar: Travis picking — alternating bass on the beat, the chord picked between
+  const pick = { 0: root + 12, 2: tri[2], 4: root + 19, 6: tri[1], 8: root + 12, 10: tri[2] + (bar % 2 ? 0 : 12), 12: root + 19, 14: tri[0] + 12 };
+  const lickBar = bar % 4 === 3;
+  if (pick[st] != null && !(lickBar && st >= 8)) tPluck(t, pick[st], st % 4 === 0 ? 0.95 : 0.6);
+  if (st === 7 && bar % 2) tPluck(t, tri[1] + 12, 0.35);
+  if (lickBar) for (const [ls, m] of T_LICK) if (st === ls) tPluck(t, m, 0.75, ls === 8 || ls === 13 ? 2 : 0);
+  // whistle
+  for (const [b, s0, m, l] of T_WHISTLE) if (b === bar && s0 === st) { const i = T_WHISTLE.findIndex(w => w[0] === b && w[1] === s0), prev = i > 0 && T_WHISTLE[i - 1][0] >= b - 1 ? T_WHISTLE[i - 1][2] : 0; tWhistle(t, m, l * T_16, prev); }
+  // drums + 808 come in at bar 5 (lazy swing on the off-beats)
+  if (full) {
+    const sw = st % 2 ? T_16 * 0.18 : 0;
+    if (st === 0 || st === 10 || (st === 7 && bar % 2 === 0)) tKick(t, root);
+    if (st === 4 || st === 12) tClap(t);
+    if (st % 2 === 0 || (bar % 4 === 3 && st >= 12)) tNoise(t + sw, st % 4 === 2 ? 0.07 : 0.035, 'highpass', 7800, 0.8, st % 4 === 2 ? 0.16 : 0.09);
+    if (bar % 8 === 7 && st === 14) tNoise(t, 0.5, 'highpass', 4000, 0.5, 0.12, 0.6); // cymbal swell into the next phrase
+  }
+}
+function themeSched() {
+  const c = AU.ctx; if (!THEME.on || !c) return;
+  while (THEME.nextT < c.currentTime + 0.3) { themeStep(THEME.step, THEME.nextT); THEME.step++; THEME.nextT += T_16; }
+}
+THEME.start = function () {
+  if (THEME.on || !AU.ctx || !settings.sound || settings.theme === false) return;
+  if (!THEME.out) themeBuild();
+  const c = AU.ctx; THEME.on = true; THEME.step = 0; THEME.nextT = c.currentTime + 0.12;
+  THEME.out.gain.cancelScheduledValues(c.currentTime); THEME.out.gain.setValueAtTime(THEME.out.gain.value, c.currentTime); THEME.out.gain.linearRampToValueAtTime(0.62, c.currentTime + 1.5);
+  clearInterval(THEME.iv); THEME.iv = setInterval(themeSched, 50); themeSched(); themeUI();
+};
+THEME.stop = function (fade = 1.6) {
+  if (!THEME.on) return; THEME.on = false; clearInterval(THEME.iv);
+  const c = AU.ctx; if (c && THEME.out) { THEME.out.gain.cancelScheduledValues(c.currentTime); THEME.out.gain.setValueAtTime(THEME.out.gain.value, c.currentTime); THEME.out.gain.linearRampToValueAtTime(0, c.currentTime + fade); }
+  themeUI();
+};
+function themeUI() { const b = $('themeBtn'), h = $('themeHint'); if (b) b.classList.toggle('off', !THEME.on); if (h) h.classList.toggle('hidden', THEME.on || settings.theme === false || !$('intro') || $('intro').classList.contains('hidden')); }
+// hooks: the theme replaces the old menu loop, stops when play starts, keeps the audio engine awake while it plays
+{ const mOn = AU.musicOn, mOff = AU.musicOff, idle = AU.idle;
+  AU.musicOn = function () { if (settings.theme !== false) { THEME.start(); return; } return mOn.call(this); };
+  AU.musicOff = function () { THEME.stop(); return mOff.call(this); };
+  AU.idle = function (g) { return idle.call(this, g || THEME.on); }; }
+$('intro').addEventListener('pointerdown', e => { AU.init(); if (!THEME.on && settings.theme !== false && !e.target.closest('#themeBtn')) THEME.start(); }, true);
+$('themeBtn').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); AU.init(); settings.theme = THEME.on ? false : true; store.set('sl.settings', settings); if (THEME.on) THEME.stop(0.4); else THEME.start(); themeUI(); });
+setTimeout(themeUI, 500);
+window.__THEME = THEME; window.__AU = AU; window.__themeStep = themeStep;
 
 </script>
 <!-- Three.js r170 (MIT License, Copyright 2010-2024 three.js authors) -->
