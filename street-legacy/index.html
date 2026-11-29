@@ -353,7 +353,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.28-2340</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-0111</div>
   </div>
 </div>
 
@@ -2536,10 +2536,11 @@ function buildWaterLife() {
   for (let j = 0; j < MAP_H; j++) for (let i = 0; i < MAP_W; i++) {
     const k = j * MAP_W + i, c = MAPCLS[k], d = SDF_W[k];
     data[k * 4] = c === 0 ? 255 : 0; data[k * 4 + 1] = clamp(-d / 160, 0, 1) * 255;
-    data[k * 4 + 2] = nearOcean(i, j) && d < 30 ? clamp(1 - Math.max(0, d) / 30, 0, 1) * clamp(1 + d / 140, 0, 1) * 255 : 0; data[k * 4 + 3] = 255;
+    data[k * 4 + 2] = nearOcean(i, j) && d < 30 ? clamp(1 - Math.max(0, d) / 30, 0, 1) * clamp(1 + d / 140, 0, 1) * 255 : 0; data[k * 4 + 3] = clamp((d + 60) / 90, 0, 1) * 255;
   }
   const mask = new THREE.DataTexture(data, MAP_W, MAP_H, THREE.RGBAFormat); mask.magFilter = mask.minFilter = THREE.LinearFilter; mask.needsUpdate = true;
-  const uni = WATERX.uni = { uTime: { value: 0 }, uMask: { value: mask }, uB: { value: new THREE.Vector4(WB.x1, WB.z1, WB.x2 - WB.x1, WB.z2 - WB.z1) } };
+  WATERX.mask = data;
+  const uni = WATERX.uni = { uTime: { value: 0 }, uSea: { value: 0.8 }, uMask: { value: mask }, uB: { value: new THREE.Vector4(WB.x1, WB.z1, WB.x2 - WB.x1, WB.z2 - WB.z1) }, uPC: { value: new THREE.Vector2() } };
   const m = std({ color: 0x0e4f5a, roughness: 0.06, metalness: 0.05, transparent: true, opacity: 1, envMapIntensity: 1.6 });
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, uni);
@@ -2548,25 +2549,55 @@ function buildWaterLife() {
       float h12(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h12(i), h12(i + vec2(1, 0)), f.x), mix(h12(i + vec2(0, 1)), h12(i + vec2(1, 1)), f.x), f.y); }
       float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * vn(p); p = p * 2.03 + 1.7; a *= 0.5; } return s; }
-      float wv(vec2 p, vec2 d, float k, float w, float a, inout vec2 g) { float ph = dot(d, p) * k + uTime * w; g += d * k * a * cos(ph); return a * sin(ph); }`;
+      uniform float uSea; uniform vec2 uPC; varying float vFoam;
+      float ssr(float a, float b, float x) { float t = clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
+      float wv(vec2 p, vec2 d, float k, float w, float a) { return a * sin(dot(d, p) * k + uTime * w); }
+      // every wave is a different size; they come in sets with lulls between, and the whole sea calms down and builds up over minutes
+      float waveA(float n, vec2 p) {
+        float a = 0.5 + 0.5 * sin(n * 2.39996 + 0.7), st = 0.55 + 0.45 * sin(n * 0.52 + 1.1), l = 0.75 + 0.25 * sin(p.x * 0.013 - p.y * 0.017 + n * 1.7);
+        return uSea * (0.25 + 0.75 * a * st) * l;
+      }
+      // breakers rolling in to the beach: D = metres from the dry-sand line (negative = up the beach)
+      float surfH(vec2 p, float D, float zone, out float foam, out float run) {
+        foam = 0.0; run = 0.0; if (zone < 0.001) return 0.0;
+        float bend = sin(p.x * 0.011 + p.y * 0.007) * 1.6 + sin(p.x * 0.0041 - p.y * 0.0093) * 2.2;
+        float ph = (D + bend * 6.0) / 28.0 + uTime * 0.2, n = floor(ph), u = fract(ph);
+        float A = waveA(n, p), Db = 5.0 + A * 10.0, C = 0.8;
+        float grow = ssr(150.0, Db + 4.0, D), shoal = 1.0 + 0.7 * ssr(Db + 30.0, Db, D), broken = ssr(Db + 1.0, Db - 4.0, D);
+        float wF = mix(0.09, 0.045, ssr(Db + 20.0, Db, D));
+        float pr = u < C ? exp(-pow((C - u) / wF, 2.0)) : exp(-pow((u - C) / 0.2, 2.0));
+        float bore = broken * ssr(C - 0.035, C, u) * ssr(C + 0.15, C, u);
+        float h = A * pr * grow * shoal * (1.0 - broken * 0.85) + bore * A * mix(0.12, 0.3, ssr(-1.0, 4.0, D)) * ssr(-5.0, 1.0, D);
+        run = broken * ssr(C - 0.05, C, u) * ssr(C + 0.45, C, u) * A * 7.0; // how far the last wave has run up the sand
+        foam = clamp(bore * 1.15 + ssr(Db + 5.0, Db, D) * (1.0 - broken) * ssr(C - 0.07, C, u) * ssr(C + 0.05, C + 0.02, u) * 1.3 + broken * ssr(C + 0.5, C + 0.12, u) * ssr(C, C + 0.1, u) * 0.5, 0.0, 1.0) * zone * ssr(-5.0, 0.0, D);
+        return h * zone;
+      }
+      float waterH(vec2 p, out float foam, out vec4 mk) {
+        mk = texture2D(uMask, (p - uB.xy) / uB.zw);
+        float ef = 1.0 - smoothstep(280.0, 390.0, max(abs(p.x - uPC.x), abs(p.y - uPC.y)));
+        float amp = mk.r * smoothstep(0.0, 0.2, mk.g) * ef * (0.35 + 0.65 * uSea);
+        float h = wv(p, normalize(vec2(-0.6, -0.8)), 0.075, 1.1, 0.5) + wv(p, normalize(vec2(-0.9, -0.3)), 0.13, 1.6, 0.26) + wv(p, normalize(vec2(-0.2, -1.0)), 0.21, 2.1, 0.15)
+          + wv(p, normalize(vec2(0.7, -0.7)), 0.37, 2.9, 0.07) + wv(p, normalize(vec2(0.3, 0.95)), 0.6, 3.6, 0.03);
+        float dS = mk.a > 0.004 ? mk.a * 90.0 - 60.0 : -mk.g * 160.0 - 60.0;
+        float run, zone = ssr(0.02, 0.35, mk.b) * ef, D = 20.0 - dS;
+        return h * amp + surfH(p, D, zone, foam, run) + 0.22 * ssr(45.0, 0.0, D) * ssr(0.0, 0.08, mk.b) * ef;
+      }
+      vec3 waterFoam(vec2 p) { // per-pixel: only the breakers (cheap enough for phones)
+        vec4 mk = texture2D(uMask, (p - uB.xy) / uB.zw); float ef = 1.0 - smoothstep(280.0, 390.0, max(abs(p.x - uPC.x), abs(p.y - uPC.y)));
+        float dS = mk.a > 0.004 ? mk.a * 90.0 - 60.0 : -mk.g * 160.0 - 60.0, f, run, zone = ssr(0.02, 0.35, mk.b) * ef, D = 20.0 - dS; surfH(p, D, zone, f, run);
+        // an organic waterline: wavy and noisy instead of following the coarse ground triangles
+        float warp = (sin(p.x * 0.31 + sin(p.y * 0.23) * 1.7) + sin(p.y * 0.27 + sin(p.x * 0.19) * 1.3)) * 0.6 + (vn(p * 0.09) - 0.5) * 3.6 + (vn(p * 0.35) - 0.5) * 2.0 + (vn(p * 1.1) - 0.5) * 0.6;
+        return vec3(f, D, mk.b > 0.001 ? D + warp + run : 99.0);
+      }`;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + COMMON)
       .replace('#include <beginnormal_vertex>', `
         vec4 wp0 = modelMatrix * vec4(position, 1.0);
-        vec4 mk = texture2D(uMask, (wp0.xz - uB.xy) / uB.zw);
-        float ef = 1.0 - smoothstep(280.0, 390.0, max(abs(position.x), abs(position.z)));
-        float amp = mk.r * smoothstep(0.0, 0.2, mk.g) * ef;
-        vec2 g = vec2(0.0); float h = 0.0;
-        h += wv(wp0.xz, normalize(vec2(-0.6, -0.8)), 0.075, 1.1, 0.5, g);
-        h += wv(wp0.xz, normalize(vec2(-0.9, -0.3)), 0.13, 1.6, 0.26, g);
-        h += wv(wp0.xz, normalize(vec2(-0.2, -1.0)), 0.21, 2.1, 0.15, g);
-        h += wv(wp0.xz, normalize(vec2(0.7, -0.7)), 0.37, 2.9, 0.07, g);
-        h += wv(wp0.xz, normalize(vec2(0.3, 0.95)), 0.6, 3.6, 0.03, g);
-        // swash: the thin sheet of water that runs up the sand and drains back (period ~7 s)
-        float sw = sin(uTime * 0.9) * 0.6 + sin(uTime * 0.37 + 1.3) * 0.4;
-        float swash = mk.b * sw * 0.2 * ef;
-        vDepth = mk.g; vOcean = mk.r; vSurf = mk.b; vCrest = h * amp; vSwash = sw;
-        vec3 objectNormal = normalize(vec3(-g.x * amp, 1.0, -g.y * amp));`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n        transformed.y += h * amp + swash;')
+        vec4 mk, mk2; float fo, fo2;
+        float h = waterH(wp0.xz, fo, mk);
+        float hx = waterH(wp0.xz + vec2(1.5, 0.0), fo2, mk2), hz = waterH(wp0.xz + vec2(0.0, 1.5), fo2, mk2);
+        vDepth = mk.g; vOcean = mk.r; vSurf = mk.b; vCrest = h * mk.r; vSwash = 0.0; vFoam = fo;
+        vec3 objectNormal = normalize(vec3(-(hx - h) / 1.5, 1.0, -(hz - h) / 1.5));`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n        transformed.y += h;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n        vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     if (!sh.vertexShader.includes('vWP =')) sh.vertexShader = sh.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\n        vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + COMMON)
@@ -2577,26 +2608,24 @@ function buildWaterLife() {
         vec3 wc = mix(shal, mid, smoothstep(0.0, 14.0, dm)); wc = mix(wc, deep, smoothstep(14.0, 70.0, dm));
         diffuseColor.rgb = mix(diffuseColor.rgb, wc, vSurf > 0.01 || vOcean > 0.5 ? 1.0 : 0.0);
         float n1 = fbm(vWP.xz * 0.35 + vec2(uTime * 0.05, 0.0)), n2 = fbm(vWP.xz * 1.3 - vec2(0.0, uTime * 0.12));
-        // breaking waves: foam bands travelling toward the beach, churning white where they break
-        float fronts = sin(dm * 0.55 + uTime * 1.6 + n1 * 3.0);
-        float breakZone = smoothstep(24.0, 10.0, dm) * smoothstep(2.0, 6.0, dm);
-        float foam = breakZone * smoothstep(0.55, 0.98, fronts) * smoothstep(0.3, 0.7, n1 + n2 * 0.5);
-        foam += smoothstep(9.0, 5.0, dm) * smoothstep(2.0, 4.0, dm) * smoothstep(0.55, 0.8, n2) * 0.55;            // churned water behind the break
-        // lacy foam edge riding the swash up and down the sand
-        float edge = smoothstep(1.6, 0.0, abs(dm - 1.5 - vSwash * 2.5)) * smoothstep(0.35, 0.6, n2);
-        foam += edge * vSurf;
-        foam += smoothstep(0.6, 0.95, vCrest) * 0.5 * vOcean;
-        foam = clamp(foam * vSurf + smoothstep(0.6, 0.95, vCrest) * 0.4 * vOcean, 0.0, 1.0);
+        // foam from the breakers, recomputed per pixel so the lines stay crisp, broken up with a moving foam texture
+        vec3 wfe = waterFoam(vWP.xz); float eV = wfe.z, eA = ssr(-0.3, 1.0, eV), wf = wfe.x * eA;
+        float lace = smoothstep(0.25, 0.75, n1 * 0.7 + n2 * 0.6);
+        float foam = clamp(wf * (0.55 + 0.6 * lace) + wf * wf * 0.3, 0.0, 1.0);
+        foam += smoothstep(0.7, 1.1, vCrest) * 0.45 * vOcean * lace;   // whitecaps out at sea when it's rough
+        foam += exp(-pow((eV - 0.35) / 0.45, 2.0)) * (0.35 + 0.65 * lace) * 0.85 * step(eV, 50.0);   // lacy foam along the waterline
+        foam = clamp(foam, 0.0, 1.0);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.97, 0.97), foam);
         // shallow water is see-through over the sand
-        diffuseColor.a *= mix(0.35, 1.0, smoothstep(0.0, 8.0, dm)) + foam * 0.5;
+        diffuseColor.a *= mix(0.22, 1.0, smoothstep(0.0, 16.0, min(eV, wfe.y + 40.0))) + foam * 0.6;   // clear over the sand in the shallows
+        diffuseColor.a *= eA;                                                                          // fades out at the waterline
         diffuseColor.a *= smoothstep(-0.02, 0.006, vDepth - 0.0) * 0.0 + 1.0;`);
   };
   const g = new THREE.PlaneGeometry(800, 800, LITE ? 120 : 200, LITE ? 120 : 200); g.rotateX(-Math.PI / 2);
-  const patch = new THREE.Mesh(g, m); patch.position.y = WATER_Y + 0.04; patch.frustumCulled = false; patch.receiveShadow = true; patch.renderOrder = 1;
+  { const pa = g.attributes.position; for (let i = 0; i < pa.count; i++) { const f = v => Math.sign(v) * 400 * Math.pow(Math.abs(v) / 400, 1.75); pa.setX(i, f(pa.getX(i))); pa.setZ(i, f(pa.getZ(i))); } } // dense near you (about 1 m), coarse far out
+  const patch = new THREE.Mesh(g, m); patch.position.y = WATER_Y + 0.04; patch.frustumCulled = false; patch.receiveShadow = false; patch.renderOrder = 1;
   scene.add(patch); WATERX.patch = patch;
   // the flat sea far away must not poke through the troughs of the waves: cut it out under the wave patch
-  uni.uPC = { value: new THREE.Vector2() };
   if (waterMesh) { waterMesh.material.onBeforeCompile = sh2 => { sh2.uniforms.uPC = uni.uPC;
     sh2.vertexShader = sh2.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
     sh2.fragmentShader = sh2.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ; uniform vec2 uPC;').replace('void main() {', 'void main() {\n  if (max(abs(vWXZ.x - uPC.x), abs(vWXZ.y - uPC.y)) < 388.0) discard;'); }; waterMesh.material.needsUpdate = true; }
@@ -2649,9 +2678,53 @@ function buildBridges() {
     flush(r.len);
   }
 }
+// ---- the same waves on the CPU, so bodies float on them, swimmers bob and breakers can knock people over
+const ssr = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const _mk = [0, 0, 0, 0];
+function maskAt(x, z) {
+  const D = WATERX.mask; if (!D) { _mk[0] = _mk[1] = _mk[2] = _mk[3] = 0; return _mk; }
+  let fx = (x - WB.x1) / (WB.x2 - WB.x1) * MAP_W - 0.5, fz = (z - WB.z1) / (WB.z2 - WB.z1) * MAP_H - 0.5;
+  fx = clamp(fx, 0, MAP_W - 1.001); fz = clamp(fz, 0, MAP_H - 1.001);
+  const ix = fx | 0, iz = fz | 0, tx = fx - ix, tz = fz - iz, i = (iz * MAP_W + ix) * 4, j = i + MAP_W * 4;
+  for (let c = 0; c < 4; c++) _mk[c] = ((D[i + c] * (1 - tx) + D[i + 4 + c] * tx) * (1 - tz) + (D[j + c] * (1 - tx) + D[j + 4 + c] * tx) * tz) / 255;
+  return _mk;
+}
+function waveA(n, x, z) { const S = WATERX.uni.uSea.value, a = 0.5 + 0.5 * Math.sin(n * 2.39996 + 0.7), st = 0.55 + 0.45 * Math.sin(n * 0.52 + 1.1), l = 0.75 + 0.25 * Math.sin(x * 0.013 - z * 0.017 + n * 1.7); return S * (0.25 + 0.75 * a * st) * l; }
+// the breaker at a spot right now: height, how big that wave is, where it breaks, and whether its face is on you
+const SURF = { h: 0, A: 0, D: 0, Db: 0, u: 0, broken: 0, zone: 0 };
+function surfAt(x, z) {
+  const mk = maskAt(x, z), t = WATERX.uni.uTime.value;
+  const ef = 1 - ssr(280, 390, Math.max(Math.abs(x - WATERX.uni.uPC.value.x), Math.abs(z - WATERX.uni.uPC.value.y)));
+  const zone = ssr(0.02, 0.35, mk[2]) * ef, dS = mk[3] > 0.004 ? mk[3] * 90 - 60 : -mk[1] * 160 - 60, D = 20 - dS;
+  SURF.zone = zone; SURF.D = D; SURF.h = 0; SURF.A = 0; if (zone < 0.001) return SURF;
+  const bend = Math.sin(x * 0.011 + z * 0.007) * 1.6 + Math.sin(x * 0.0041 - z * 0.0093) * 2.2, ph = (D + bend * 6) / 28 + t * 0.2, n = Math.floor(ph), u = ph - n;
+  const A = waveA(n, x, z), Db = 5 + A * 10, C = 0.8, grow = ssr(150, Db + 4, D), shoal = 1 + 0.7 * ssr(Db + 30, Db, D), broken = ssr(Db + 1, Db - 4, D);
+  const wF = lerp(0.09, 0.045, ssr(Db + 20, Db, D)), pr = u < C ? Math.exp(-(((C - u) / wF) ** 2)) : Math.exp(-(((u - C) / 0.2) ** 2));
+  const bore = broken * ssr(C - 0.035, C, u) * ssr(C + 0.15, C, u);
+  SURF.h = (A * pr * grow * shoal * (1 - broken * 0.85) + bore * A * lerp(0.12, 0.3, ssr(-1, 4, D)) * ssr(-5, 1, D)) * zone; SURF.A = A * zone; SURF.Db = Db; SURF.u = u; SURF.broken = broken;
+  return SURF;
+}
+// water surface height (null where there's no water to float in)
+function waterLevelAt(x, z) {
+  const sw0 = sampleGrid(SDF_W, x, z);
+  if (sw0 < 24) {
+    const mk = maskAt(x, z), t = WATERX.uni.uTime.value, ef = 1 - ssr(280, 390, Math.max(Math.abs(x - WATERX.uni.uPC.value.x), Math.abs(z - WATERX.uni.uPC.value.y)));
+    const amp = mk[0] * ssr(0, 0.2, mk[1]) * ef * (0.35 + 0.65 * WATERX.uni.uSea.value);
+    const w = (dx, dz, k, f, a) => { const l = Math.hypot(dx, dz); return a * Math.sin((dx / l * x + dz / l * z) * k + t * f); };
+    const h = w(-0.6, -0.8, 0.075, 1.1, 0.5) + w(-0.9, -0.3, 0.13, 1.6, 0.26) + w(-0.2, -1, 0.21, 2.1, 0.15) + w(0.7, -0.7, 0.37, 2.9, 0.07) + w(0.3, 0.95, 0.6, 3.6, 0.03);
+    const sf = surfAt(x, z), lv = WATER_Y + 0.04 + h * amp + sf.h + 0.22 * ssr(45, 0, sf.D) * ssr(0, 0.08, mk[2]);
+    if (sw0 < 0 || lv > terrH(x, z) + 0.03) return lv;
+  }
+  if (riverSDF(x, z) < 0) return -1.5;
+  return null;
+}
+// sea state: calm spells and rough spells, changing every couple of minutes
+const SEA = { tgt: 0.8, t: 40 };
 function updateWaterLife(dt) {
   if (!WATERX.patch) return;
   WATERX.uni.uTime.value += dt;
+  SEA.t -= dt; if (SEA.t <= 0) { SEA.t = 60 + Math.random() * 120; const r = Math.random(); SEA.tgt = r < 0.3 ? 0.35 + Math.random() * 0.2 : r < 0.75 ? 0.65 + Math.random() * 0.3 : 1.05 + Math.random() * 0.35; }
+  WATERX.uni.uSea.value += clamp(SEA.tgt - WATERX.uni.uSea.value, -dt * 0.01, dt * 0.01);
   const cx = camera.position.x, cz = camera.position.z;
   WATERX.patch.position.x = Math.round(cx / 10) * 10; WATERX.patch.position.z = Math.round(cz / 10) * 10;
   WATERX.uni.uPC.value.set(WATERX.patch.position.x, WATERX.patch.position.z);
@@ -2688,6 +2761,7 @@ function buildBeaches() {
     addCol(x - 1.2, z - 1.2, x + 1.2, z + 1.2, 4.2, 'bldg');
   }
 }
+window.__WATERX = WATERX; window.__SEA = SEA; window.__surfAt = surfAt; window.__waterLevelAt = waterLevelAt;
 
 // ============================================================================
 //  WORLD: Calder County, Texas
@@ -3843,8 +3917,13 @@ function makePerson(o) {
       if (c.land > 0) { const k = c.land * 0.6; hipY -= 0.12 * k; lL[0] -= 0.45 * k; lR[0] -= 0.45 * k; lL[1] += 0.85 * k; lR[1] += 0.85 * k; lL[2] -= 0.38 * k; lR[2] -= 0.38 * k; torsoX += 0.25 * k; }
       // ---- sitting
       if (c.sit) { hipY = 0.55; lL[0] = lR[0] = -1.5; lL[1] = lR[1] = 1.5; lL[2] = lR[2] = 0; torsoX = -0.08; pose.L.x = pose.R.x = -0.35; pose.L.el = pose.R.el = -0.6; }
+      // ---- sitting on the sand: legs out, one knee up, leaning back on the hands
+      if (c.sitGround) { hipY = 0.13; lL[0] = -1.38; lL[1] = 0.22; lL[2] = 0.3; lR[0] = -1.0; lR[1] = 1.45; lR[2] = -0.25; torsoX = -0.34; torsoY = 0; pose.L.x = pose.R.x = 0.62; pose.L.z = 0.28; pose.R.z = -0.28; pose.L.el = pose.R.el = -0.08; }
       // ---- wounded: clutching the stomach, hunched
       if (c.clutch) { const k = c.clutch; pose.L.x = lerp(pose.L.x, -0.55, k); pose.R.x = lerp(pose.R.x, -0.55, k); pose.L.z = lerp(pose.L.z, -0.5, k); pose.R.z = lerp(pose.R.z, 0.5, k); pose.L.el = lerp(pose.L.el, -1.9, k); pose.R.el = lerp(pose.R.el, -1.9, k); torsoX += 0.35 * k; }
+      // ---- hit reactions: reel back from the impact, arms flailing for balance
+      if (c.reel) { torsoX += c.reel * 0.5; hipY -= Math.abs(c.reel) * 0.04; }
+      if (c.flail) { const f = c.flail, tt = c.t || 0; pose.L.z = lerp(pose.L.z, 0.95, f); pose.R.z = lerp(pose.R.z, -0.95, f); pose.L.x = lerp(pose.L.x, -0.7 + Math.sin(tt * 9) * 0.6, f); pose.R.x = lerp(pose.R.x, -0.4 - Math.sin(tt * 7.3) * 0.6, f); pose.L.el = lerp(pose.L.el, -0.5, f); pose.R.el = lerp(pose.R.el, -0.8, f); }
       // ---- gun: low ready / two-hand aim / recoil / reload
       if (c.gun) {
         const aim = c.aim || 0, ap = c.aimPitch || 0, rc = c.recoil || 0;
@@ -5079,9 +5158,39 @@ function nearBeachPt(x, z, rmin, rmax) {
   for (let tries = 0; tries < 40; tries++) { const p = BEACH_PTS[(Math.random() * BEACH_PTS.length) | 0], d = Math.hypot(p[0] - x, p[1] - z); if (d >= rmin && d <= rmax) return [p[0] + (Math.random() - .5) * 24, p[1] + (Math.random() - .5) * 24]; }
   return null;
 }
+// a spot in the sea near the beach: shallow enough to wade, or out past the break to swim
+function nearSwimPt(x, z, rmin, rmax) {
+  for (let k = 0; k < 30; k++) { const a = Math.random() * TAU, r = rmin + Math.random() * (rmax - rmin), qx = x + Math.sin(a) * r, qz = z + Math.cos(a) * r, sw = sampleGrid(SDF_W, qx, qz); if (sw > -16 && sw < 15 && waterLevelAt(qx, qz) !== null && maskAt(qx, qz)[2] > 0.05) return [qx, qz]; }
+  return null;
+}
+function faceSea(n) { const gx = sampleGrid(SDF_W, n.x + 4, n.z) - sampleGrid(SDF_W, n.x - 4, n.z), gz = sampleGrid(SDF_W, n.x, n.z + 4) - sampleGrid(SDF_W, n.x, n.z - 4); if (Math.abs(gx) + Math.abs(gz) > 0.01) n.h = Math.atan2(-gx, -gz) + (Math.random() - .5) * 0.6; }
 function beachNext(n) {
-  if (Math.random() < 0.55) { n.state = 'idle'; n.sitting = Math.random() < 0.7; n.t = 6 + Math.random() * 14; return; }
+  if (n.wet) { // in the water: tread water a while, swim about, or head back to the sand
+    const r = Math.random();
+    if (r < 0.3) { n.state = 'idle'; n.sitting = false; n.t = 4 + Math.random() * 8; return; }
+    if (r < 0.6) { const q = nearSwimPt(n.x, n.z, 6, 35); if (q) { n.tgt = q; n.state = 'walk'; return; } }
+    const q = nearBeachPt(n.x, n.z, 4, 70); if (q && terrSDF(q[0], q[1]) > 2) { n.tgt = q; n.state = 'walk'; n.sitting = false; return; }
+    n.state = 'idle'; n.t = 3; return;
+  }
+  const r = Math.random();
+  if (r < 0.3) { const q = nearSwimPt(n.x, n.z, 10, 70); if (q) { n.tgt = q; n.home = { a: [n.x, n.z], b: q }; n.sitting = false; n.state = 'walk'; return; } }
+  if (r < 0.65) { n.state = 'idle'; n.sitting = Math.random() < 0.7; if (n.sitting) faceSea(n); n.t = 6 + Math.random() * 14; return; }
   const q = nearBeachPt(n.x, n.z, 4, 40); if (q && terrSDF(q[0], q[1]) > 2) { n.tgt = q; n.home = { a: [n.x, n.z], b: q }; n.sitting = false; n.state = 'walk'; } else { n.state = 'idle'; n.t = 4; }
+}
+// the sea at a beach-goer's feet: dry sand, wading in the shallows, or swimming; breakers can knock them over
+function beachWater(n, dt) {
+  const g = Math.min(0, terrH(n.x, n.z)), wl = waterLevelAt(n.x, n.z), depth = wl === null ? 0 : wl - g;
+  n.wet = depth > 0.06; n.swim = depth > 1.15;
+  n.y = n.swim ? damp(n.y, wl - 1.1, 4, dt) : damp(n.y, g, 8, dt);
+  if (n.wet) { n.sitting = false; n.waveT = (n.waveT || 0) - dt; if (n.waveT <= 0 && wipeout(n.x, n.z, depth)) { n.waveT = 5; const [sx, sz] = shoreDir(n.x, n.z); knockDown(n, sx, sz, 3 + SURF.A * 3.5); AU.whoosh && AU.whoosh(); } }
+}
+function shoreDir(x, z) { const gx = sampleGrid(SDF_W, x + 3, z) - sampleGrid(SDF_W, x - 3, z), gz = sampleGrid(SDF_W, x, z + 3) - sampleGrid(SDF_W, x, z - 3), l = Math.hypot(gx, gz) || 1; return [gx / l, gz / l]; }
+// is a big breaker's face hitting this spot right now?
+function wipeout(x, z, depth) {
+  if (depth < 0.15 || depth > 2.2) return false;
+  const s = surfAt(x, z); if (s.A < 0.42 || s.zone < 0.3) return false;
+  const near = s.D < s.Db + 4 && s.D > -3, face = s.u > 0.74 && s.u < 0.82;
+  return near && face;
 }
 function recycleBeach(n, dt) {
   n.recT -= dt; if (n.recT > 0) return; n.recT = 1 + Math.random();
@@ -5090,7 +5199,7 @@ function recycleBeach(n, dt) {
   if (!n.parked && Math.hypot(n.x - px, n.z - pz) < 170) return;
   const q = BEACH_PTS.length ? nearBeachPt(px, pz, 25, 150) : null;
   if (!q || terrSDF(q[0], q[1]) < 2) { if (!n.parked) { n.parked = true; n.m.root.visible = false; n.x = n.z = 1e6; } return; }
-  n.parked = false; n.x = q[0]; n.z = q[1]; n.h = Math.random() * TAU; n.state = 'idle'; n.sitting = Math.random() < 0.6; n.t = 3 + Math.random() * 12; n.tgt = [n.x, n.z]; n.walk = null; n.fall = 0; n.y = 0;
+  n.parked = false; n.x = q[0]; n.z = q[1]; n.h = Math.random() * TAU; n.state = 'idle'; n.sitting = Math.random() < 0.6; if (n.sitting) faceSea(n); n.wet = false; n.swim = false; n.t = 3 + Math.random() * 12; n.tgt = [n.x, n.z]; n.walk = null; n.fall = 0; n.y = 0;
 }
 // pedestrians can't walk through cars: push them out of every nearby car's footprint
 function pushFromCars(p, r) {
@@ -5432,15 +5541,16 @@ function updateNPCs(dt) {
         else if (n.walk) { nextWalk(n); if (Math.random() < 0.05) { n.state = 'idle'; n.t = 1 + Math.random() * 2.5; } }
         else { n.state = 'idle'; n.t = 2 + Math.random() * 4; n.tgt = n.tgt === n.home.a ? n.home.b : n.home.a; }
       }
-      else if (d > 0.01) { const want = Math.atan2(dx, dz), dh = wrapA(want - n.h); n.turn = dh * 6; n.h += dh * Math.min(1, dt * 6); n.spd = damp(n.spd, sp, 4, dt); n.x += Math.sin(n.h) * n.spd * dt; n.z += Math.cos(n.h) * n.spd * dt; spd = n.spd; }
+      else if (d > 0.01) { if (n.swim) sp = Math.min(sp, 1.0); else if (n.wet) sp = Math.min(sp, 0.9); const want = Math.atan2(dx, dz), dh = wrapA(want - n.h); n.turn = dh * 6; n.h += dh * Math.min(1, dt * 6); n.spd = damp(n.spd, sp, 4, dt); n.x += Math.sin(n.h) * n.spd * dt; n.z += Math.cos(n.h) * n.spd * dt; spd = n.spd; }
     } else if (n.state === 'idle') { n.t -= dt; n.spd = damp(n.spd, 0, 6, dt); if (n.t <= 0) { n.state = 'walk'; n.sitting = false; if (n.beach) beachNext(n); } }
     else if (n.state === 'hit') { n.t -= dt; n.x += n.vx * dt; n.z += n.vz * dt; n.vx *= Math.exp(-6 * dt); n.vz *= Math.exp(-6 * dt); if (n.t <= 0) { n.state = n.brave && !(W && W.cur !== 'fists') && !P.inCar ? 'fight' : 'flee'; n.t = 0; n.atkT = 0.6 + Math.random() * 0.6; } }
     else if (n.state === 'fight') spd = npcFight(n, dt);
     else updateDown(n, dt, true);
-    if (n.state !== 'down') { const p = { x: n.x, z: n.z }; const hw = pushCircle(p, 0.3), hc = pushFromCars(p, 0.32); if ((hw || hc) && n.state === 'flee') n.fleeDir = (n.fleeDir || 0) + (Math.random() < 0.5 ? 1.4 : -1.4); n.x = p.x; n.z = p.z; }
+    if (n.beach && n.state !== 'down') beachWater(n, dt);
+    if (n.state !== 'down') { const p = { x: n.x, z: n.z }; if (n.beach) SWIM_OK = true; const hw = pushCircle(p, 0.3); SWIM_OK = false; const hc = pushFromCars(p, 0.32); if ((hw || hc) && n.state === 'flee') n.fleeDir = (n.fleeDir || 0) + (Math.random() < 0.5 ? 1.4 : -1.4); n.x = p.x; n.z = p.z; }
     n.clutch = Math.max(0, (n.clutch || 0) - dt * 0.1);
     if (n.stagger > 0) { n.stagger -= dt; n.x += (n.vx || 0) * dt; n.z += (n.vz || 0) * dt; }
-    if (!(n.proxy && n.proxy.visible)) { const ev = n.m.update(dt, { sit: n.sitting && n.state === 'idle', fight: n.state === 'fight', spd: n.state === 'walk' || n.state === 'flee' || n.state === 'fight' ? spd : 0, turn: n.turn || 0, down: n.state === 'down' ? 1 : 0, t: gameT + n.x, clutch: n.clutch });
+    if (!(n.proxy && n.proxy.visible)) { const ev = n.m.update(dt, { sit: n.sitting && n.state === 'idle' && !n.beach, sitGround: n.sitting && n.state === 'idle' && n.beach && !n.wet, swim: n.swim, fight: n.state === 'fight', spd: n.state === 'walk' || n.state === 'flee' || n.state === 'fight' ? spd : 0, turn: n.turn || 0, down: n.state === 'down' ? 1 : 0, t: gameT + n.x, clutch: n.clutch });
       if (ev === 'impact' && n.state === 'fight') npcPunchLands(n); }
     placeBody(n, n.m);
     if (n.m.hair) n.m.hair.update(dt, n.m.root.visible && dc < 24);
@@ -6030,6 +6140,12 @@ function bailOut() { // dive out of a moving car: tumble with the car's momentum
   P.bail = 1.6 + Math.min(1.2, sp * 0.05); AU.hit(0.5, 260, 0.2); shakeAmt = Math.max(shakeAmt, 0.15);
   if (sp > 12) { P.hp -= Math.min(45, (sp - 12) * 4); P.hurtT = 0; bloodBurst(P.x, 0.5, P.z, vx / sp, 0, vz / sp, 0.3); }
 }
+function wipeoutPlayer() {
+  const [sx, sz] = shoreDir(P.x, P.z), k = 3 + SURF.A * 3.5;
+  restorePose(player); player.root.position.set(P.x, P.y + (P.swimY || 0), P.z); player.root.rotation.set(0, P.h, 0); player.root.updateMatrixWorld(true);
+  const pe = { m: player, x: P.x, z: P.z, h: P.h, kind: 'player' }; P.ent = pe;
+  startRagdoll(pe, sx * k, 1.4, sz * k, 'ko', 1); P.bail = 2.4; P.swimY = 0; AU.whoosh && AU.whoosh(); toast('WIPEOUT!', 1.4);
+}
 function exitCar(anim) {
   P.inCar = false; player.root.visible = true; car.m.driver.visible = false; document.body.classList.remove('incar');
   car.input = { steer: 0, thr: 0, brk: 1, hand: 1 };
@@ -6336,7 +6452,11 @@ function updatePlayer(dt) {
   let mx = f.x * inp.my + r.x * inp.mx, mz = f.z * inp.my + r.z * inp.mx;
   const mag = Math.min(1, Math.hypot(mx, mz));
   if (mag > 0.01) { const l = Math.hypot(mx, mz); mx /= l; mz /= l; }
-  const surf = swimSurface(P.x, P.z), swim = surf !== null && P.y <= 0.05;
+  const surf0 = swimSurface(P.x, P.z), wlv = surf0 !== null ? waterLevelAt(P.x, P.z) : null, surf = surf0 === null ? null : (wlv ?? surf0), swim = surf !== null && P.y <= 0.05;
+  { // a big breaker can knock you off your feet in the surf
+    const wl2 = waterLevelAt(P.x, P.z), dep = wl2 === null ? 0 : wl2 - Math.min(0, terrH(P.x, P.z)); P.waveT = (P.waveT || 0) - dt;
+    if (P.waveT <= 0 && !P.inCar && P.y <= 0.05 && wipeout(P.x, P.z, dep)) { P.waveT = 6; wipeoutPlayer(); return; }
+  }
   if (swim !== !!P.swim) { P.swim = swim; if (swim) { P.crouch = false; splash(P.x, P.z, 1); if (W.cur !== 'fists') equipGun('fists'); toast('SWIMMING', 1); } }
   if (inp.crouch && !swim) { P.crouch = !P.crouch; AU.hit(0.05, 400, 0.05); }
   if (inp.punch && !swim) startPunch();
@@ -6708,6 +6828,7 @@ addEventListener('pagehide', () => { if (AU.ctx) AU.ctx.suspend(); });
 addEventListener('blur', () => { if (state === 'play' && isTouch) pauseGame(); });
 requestAnimationFrame(loop);
 boot().catch(e => { console.error(e); $('loadLabel').textContent = 'Error: ' + e.message; });
+window.__beachNext = beachNext; window.__nearSwimPt = nearSwimPt; window.__wipeout = wipeout;
 
 // ============================================================================
 //  COMBAT v3: ragdolls (active "euphoria-style" behaviours), wounds & gore,
@@ -6915,6 +7036,10 @@ class Ragdoll {
   step(dt, alive) {
     dt = Math.min(dt, 1 / 30); this.t += dt;
     const P = this.p, Q = this.q, g = 9.8 * dt * dt;
+    // water: the body floats on the waves (dead bodies too), then after about two minutes it sinks to the bottom
+    const wl = typeof waterLevelAt === 'function' ? waterLevelAt(P[0].x, P[0].z) : null;
+    const fl = wl !== null ? Math.min(0, terrH(P[0].x, P[0].z)) : 0;
+    this.floor = fl; this.inWater = wl !== null && wl > fl + 0.12; this.wl = wl;
     const drag = alive ? 0.985 : this.t > 1.5 ? 0.93 : 0.975; // the dead settle quickly
     let motion = 0;
     for (let i = 0; i < P.length; i++) {
@@ -6922,6 +7047,14 @@ class Ragdoll {
       const vx = (p.x - q.x) * drag, vy = (p.y - q.y) * drag, vz = (p.z - q.z) * drag;
       q.copy(p); p.x += vx; p.y += vy - g; p.z += vz;
       motion += Math.abs(vx) + Math.abs(vy) + Math.abs(vz);
+    }
+    if (this.inWater) {
+      const sink = alive ? 1 : clamp(1 - (this.t - 120) / 14, 0.12, 1); // lungs fill: buoyancy fades after ~2 minutes
+      for (let i = 0; i < P.length; i++) {
+        const p = P[i], q = Q[i], d = wl - p.y; if (d < -0.08) continue;
+        p.y += Math.min(d + 0.08, 0.55) * (i < 3 ? 46 : 30) * sink * dt * dt;           // buoyancy: chest and head float highest
+        p.x -= (p.x - q.x) * 0.06; p.y -= (p.y - q.y) * 0.1; p.z -= (p.z - q.z) * 0.06; // water drag
+      }
     }
     // active behaviours ("euphoria"): brace with the arms while falling, clutch the wound and curl up while bleeding
     if (alive) {
@@ -6962,8 +7095,8 @@ class Ragdoll {
       }
       for (let i = 0; i < P.length; i++) {
         const p = P[i], r = i === 2 ? 0.11 : i < 2 ? 0.13 : 0.07;
-        if (p.y < r + 0.005) { p.y = Math.max(p.y, r); contact[i] = 1; }
-        if (it === 4) { const c = { x: p.x, z: p.z }; if (pushCircle(c, r, p.y + 0.05)) { p.x = c.x; p.z = c.z; } }
+        if (p.y < fl + r + 0.005) { p.y = Math.max(p.y, fl + r); contact[i] = 1; }
+        if (it === 4) { const c = { x: p.x, z: p.z }; SWIM_OK = true; const hc = pushCircle(c, r, p.y + 0.05 - fl); SWIM_OK = false; if (hc) { p.x = c.x; p.z = c.z; } }
       }
     }
     // friction on the final movement of every point touching the ground (kills sliding / creeping)
@@ -6972,7 +7105,7 @@ class Ragdoll {
       const k = v < 0.012 ? 0 : alive ? 0.6 : 0.45;
       p.x = q.x + dx * k; p.z = q.z + dz * k; if (p.y - q.y > 0 && !alive) q.y = p.y;
     }
-    this.sleep = motion < 0.01 * P.length && !alive && this.t > 1 ? this.sleep + dt : 0;
+    this.sleep = motion < 0.01 * P.length && !alive && this.t > 1 && !(this.inWater && this.t < 140) ? this.sleep + dt : 0;
   }
   apply() {
     const m = this.m, P = this.p;
@@ -7043,24 +7176,30 @@ function hitPerson(e, part, point, dx, dy, dz, src = 'gun', power = 1) {
   if (isPed(e) && !e.rag) { e.state = 'flee'; e.t = 0; e.fleeFrom = [P.x, P.z]; }
   if (e.m && !e.screamT) { AU.scream(e.x, e.z, e.female); e.screamT = 1; } else if (Math.random() < 0.4) AU.scream(e.x, e.z, e.female);
   shout(e);
-  if (part === 'head' && src === 'gun') { kill(e, dx * 4, 1.5, dz * 4, 2); if (e === guard) guard.ko = true; return; }
+  if (part === 'head' && src === 'gun') { e.stumble = null; kill(e, dx * 4, 1.5, dz * 4, 2); if (e === guard) guard.ko = true; return; }
+  if (e.stumble && src === 'gun' && e.stumble.kill) { const st = e.stumble; e.stumble = null; kill(e, dx * 3.5, 0.5, dz * 3.5, st.idx); return; } // shot again while dying on their feet
   const idx = part === 'chest' ? 1 : part === 'stomach' ? 0 : part === 'legL' ? 10 : part === 'legR' ? 13 : part === 'armL' ? 4 : part === 'armR' ? 7 : 1;
   if (src === 'gun') {
     // damage by where it lands: chest 1.5, stomach 1.2, leg 0.9, arm 0.7 — 3 points is fatal (so 2-3 body shots), 2 points drops them
     e.dmg = (e.dmg || 0) + ({ chest: 1.5, stomach: 1.2, legL: 0.9, legR: 0.9, armL: 0.7, armR: 0.7 })[part] * power;
-    if (e.rag || e.pendingFall || e.dmg >= 3) { if (e.rag) e.rag.impulse(idx, dx * 3, 0.3, dz * 3); kill(e, dx * 3, 0.6, dz * 3, idx); return; }
-    if (e.dmg >= 2) { buckle(e, dx, dz, idx, part.startsWith('leg')); return; }
+    if (e.rag || e.pendingFall) { if (e.rag) e.rag.impulse(idx, dx * 3, 0.3, dz * 3); e.stumble = null; kill(e, dx * 3, 0.6, dz * 3, idx); return; }
+    if (e.dmg >= 3) { // fatal: a big gun knocks them straight off their feet, otherwise they stagger a few steps and go down
+      if (power >= 2 || e.stumble || e.y > 0.3 || e.swim) { e.stumble = null; kill(e, dx * (3 + power * 1.6), 0.6 + power * 0.3, dz * (3 + power * 1.6), idx); return; }
+      startStumble(e, dx, dz, idx, { kill: true, dur: 0.35 + Math.random() * 0.75, sp: 1.5 + power, knees: Math.random() < 0.4 }); return;
+    }
+    if (e.dmg >= 2) { e.clutch = 1; startStumble(e, dx, dz, idx, { fall: true, bleed: true, dur: 0.3 + Math.random() * 0.5, sp: 1.3 + power * 0.6, leg: part.startsWith('leg') }); return; }
   } else if (e.rag) { e.bleed = Math.max(0, (e.bleed ?? 8) - 2); e.rag.impulse(idx, dx * 3, 0.3, dz * 3); return; }
   if (part === 'chest' || part === 'stomach') {
     e.torsoHits = (e.torsoHits || 0) + 1;
     if (src !== 'gun') { buckle(e, dx, dz, part === 'chest' ? 1 : 0); }
-    else { e.clutch = 1; e.m.flinch(1, (Math.random() - .5) * 2); e.stagger = 0.6; e.vx = dx * 1.7; e.vz = dz * 1.7; e.panic = true; }
+    else { e.clutch = 1; e.m.flinch(1, (Math.random() - .5) * 2); e.panic = true; startStumble(e, dx, dz, idx, { fall: Math.random() < 0.22, dur: 0.45 + Math.random() * 0.4, sp: 1.6 + power * 0.7 }); }
     return;
   }
   const leg = part.startsWith('leg');
   e.limbHits = (e.limbHits || 0) + 1; e.m.flinch(0.8, (Math.random() - .5) * 2);
-  if (leg) { e.legHits = (e.legHits || 0) + 1; e.limp = true; e.stagger = 0.55; e.vx = dx * 1.2; e.vz = dz * 1.2; }
-  else { e.armHits = (e.armHits || 0) + 1; e.stagger = 0.35; e.vx = dx * 0.8; e.vz = dz * 0.8; e.cool = Math.max(e.cool || 0, 1.4); if (e.armed && e.armHits >= 2) dropGun(e); }
+  if (leg && src === 'gun') { e.legHits = (e.legHits || 0) + 1; e.limp = true; startStumble(e, dx, dz, idx, { fall: e.legHits >= 2 || Math.random() < 0.45, ko: true, leg: true, dur: 0.3 + Math.random() * 0.35, sp: 1.2 + power * 0.5 }); }
+  else if (leg) { e.legHits = (e.legHits || 0) + 1; e.limp = true; e.stagger = 0.55; e.vx = dx * 1.2; e.vz = dz * 1.2; }
+  else { e.armHits = (e.armHits || 0) + 1; e.stagger = 0.35; e.vx = dx * 0.8; e.vz = dz * 0.8; e.h += (Math.random() < 0.5 ? 1 : -1) * 0.5; e.cool = Math.max(e.cool || 0, 1.4); if (e.armed && e.armHits >= 2) dropGun(e); }
   e.panic = true;
 }
 // knees buckle for a moment, then the body goes down and they bleed out
@@ -7069,7 +7208,39 @@ function buckle(e, dx, dz, idx, legShot = false) {
   e.pendingFall = { t: legShot ? 0.25 : 0.38, dx, dz, idx };
   e.clutch = 1; e.m.flinch(1, (Math.random() - .5) * 2);
 }
+// ---- hit reactions (in the spirit of Euphoria / RDR2): the bullet shoves the body, the legs scramble to catch it,
+// arms fly out for balance; they either get their footing back, or the legs give out and the ragdoll takes over
+function startStumble(e, dx, dz, idx, o) {
+  if (e.rag || !e.m || e.swim) { if (o.kill) kill(e, dx * 3, 0.6, dz * 3, idx); return; }
+  const l = Math.hypot(dx, dz) || 1;
+  e.stumble = Object.assign({ t: 0, dx: dx / l, dz: dz / l, idx, side: Math.random() < 0.5 ? 1 : -1, ph: Math.random() * 6 }, o);
+  e.m.flinch(1, (Math.random() - .5) * 2); e.state = e.state === 'down' ? 'flee' : e.state;
+}
+function updateStumble(e, dt) {
+  const s = e.stumble; s.t += dt; const k = clamp(s.t / s.dur, 0, 1);
+  const wob = Math.sin(s.t * 7 + s.ph) * 0.55 * s.side, c = Math.cos(wob), sn = Math.sin(wob);
+  const mx = s.dx * c - s.dz * sn, mz = s.dx * sn + s.dz * c, sp = s.sp * (1 - k * 0.55) * (s.leg ? 0.7 : 1);
+  e.x += mx * sp * dt; e.z += mz * sp * dt;
+  const p = { x: e.x, z: e.z }; const hw = pushCircle(p, 0.3); e.x = p.x; e.z = p.z;
+  const away = Math.atan2(mx, mz); e.h += wrapA(away - e.h) * Math.min(1, dt * (s.kill ? 2.5 : 4)); // they twist and stagger away from the hit
+  const down = (s.fall || s.kill) && k > (s.knees ? 0.55 : 0.75);
+  e.m.update(dt, { spd: sp * 1.5 + 0.8, turn: wob * 3, clutch: s.leg ? 0.2 : Math.max(e.clutch || 0, s.kill ? 0.8 : 0.5), reel: -(1 - k) * 0.9, flail: (1 - k) * (s.kill ? 0.7 : 1), crouch: down, t: gameT + e.x });
+  placeBody(e, e.m);
+  if (hw && (s.fall || s.kill)) s.t = Math.max(s.t, s.dur); // ran into a wall: down they go
+  if (s.t < s.dur) return true;
+  e.stumble = null;
+  const vx = mx * (sp + 1.2), vz = mz * (sp + 1.2);
+  if (s.kill) { kill(e, vx * (s.knees ? 0.4 : 1), s.knees ? -0.5 : 0.3, vz * (s.knees ? 0.4 : 1), s.idx); return true; }
+  if (s.fall) {
+    startRagdoll(e, vx, 0.3, vz, s.ko ? 'ko' : 'fall');
+    if (s.bleed) { e.bleeding = true; e.bleed = 6 + Math.random() * 4; e.rag.mode = 'writhe'; e.rag.woundIdx = s.idx; e.poolT = 0; }
+    return true;
+  }
+  e.clutch = Math.max(e.clutch || 0, 0.8); // got their balance back: hold the wound and run
+  return false;
+}
 function updatePendingFall(e, dt) {
+  if (e.stumble) return updateStumble(e, dt);
   const f = e.pendingFall; if (!f) return false;
   f.t -= dt; e.x += f.dx * 0.8 * dt; e.z += f.dz * 0.8 * dt;
   e.m.update(dt, { spd: 0.4, crouch: true, clutch: 1, t: gameT }); placeBody(e, e.m);
@@ -7104,9 +7275,10 @@ function updateBodies(dt) {
     e.x = e.rag.p[0].x; e.z = e.rag.p[0].z;
     if (e.bleeding) { e.bleed -= dt; if (e.bleed <= 0) kill(e, 0, 0, 0); if (Math.random() < dt * 2 * (gore().spray / 20)) FXS.norm.spawn(e.rag.p[0].x, 0.2, e.rag.p[0].z, 0, 0.1, 0, 1, 0.05, 0x5a0608, 0.9, 2, 0, 0); }
     if ((e.bleeding || e.dead) && e.hitT && e.rag.t > 0.5) {
-      if (!e.pool) { e.pool = decal('pool', e.rag.p[0].x * 0.5 + e.rag.p[1].x * 0.5, 0.03, e.rag.p[0].z * 0.5 + e.rag.p[1].z * 0.5, 0, 1, 0, 0.05); }
+      if (e.rag.inWater) { if (Math.random() < dt * 1.5 && e.rag.t < 60) FXS.norm.spawn(e.rag.p[0].x + (Math.random() - .5) * 0.6, e.rag.wl + 0.02, e.rag.p[0].z + (Math.random() - .5) * 0.6, 0, 0, 0, 4, 0.5, 0x6a0a0c, 0.35, 0, 0.5, 0.6); }
+      else if (!e.pool) { e.pool = decal('pool', e.rag.p[0].x * 0.5 + e.rag.p[1].x * 0.5, 0.03, e.rag.p[0].z * 0.5 + e.rag.p[1].z * 0.5, 0, 1, 0, 0.05); }
       const target = gore().pool * (e.dead ? 1 : 0.7);
-      if (e.pool.scale.x < target) e.pool.scale.setScalar(e.pool.scale.x + dt * 0.2);
+      if (e.pool && e.pool.scale.x < target) e.pool.scale.setScalar(e.pool.scale.x + dt * 0.2);
     }
     // knocked-out (not shot) people get back up
     if (!e.dead && !e.bleeding && e.rag.mode === 'ko' && e.rag.t > 5 && e.kind !== 'guard' && e.kind !== 'player') {
