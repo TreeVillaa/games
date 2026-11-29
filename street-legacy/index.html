@@ -143,6 +143,12 @@
   #airHud small { font-size: .62em; margin-left: 3px; color: #6ab0c8; } #airHud b.w { color: #ff4a3a; animation: wflash .6s steps(2) infinite; } #airHud em { font-style: normal; color: #ffe066; font-size: .8em; }
   body.inair #tPunch, body.inair #tCrouch, body.inair #tSprint, body.inair #tJump, body.inair #tAim, body.inair #tReload, body.inair #tWeapon, body.inair #tStomp, body.inair #tLeft, body.inair #tRight, body.inair #tHand { display: none !important; }
   body.inair #tGas, body.inair #tBrake { display: flex !important; }
+  #deadred { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 40; background: radial-gradient(ellipse at center, rgba(90,0,0,.18) 0%, rgba(40,0,0,.6) 100%); animation: drIn 1.6s ease-out both; }
+  #deadred .dr { font: 900 clamp(56px, 14vw, 150px) 'Bebas Neue', Impact, 'Arial Black', sans-serif; letter-spacing: .08em; color: #d0101e; text-shadow: 0 0 2px #000, 4px 4px 0 #1a0000, 0 0 40px rgba(255,0,0,.45); transform: scaleY(1.15); animation: drText 2.2s .5s ease-out both; }
+  @keyframes drIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes drText { 0% { opacity: 0; transform: scale(1.6) scaleY(1.15); letter-spacing: .4em; } 60% { opacity: 1; } 100% { opacity: 1; transform: scale(1) scaleY(1.15); letter-spacing: .08em; } }
+  body.dead #c { filter: grayscale(.85) contrast(1.15) brightness(.85); transition: filter 1.4s; }
+  body.dead #hud > *:not(#deadred) { opacity: 0; transition: opacity .6s; }
   #busPill { position: absolute; left: 50%; top: max(10px, env(safe-area-inset-top)); transform: translateX(-50%); padding: 7px 14px; border-radius: 999px; background: rgba(28,90,200,.9); color: #fff; font: 900 .8rem system-ui, sans-serif; letter-spacing: .08em; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
   .phone { width: min(300px, 86vw); max-height: 92vh; overflow: auto; border-radius: 34px; padding: 12px 14px 16px; background: linear-gradient(180deg, #1b1430, #0d0a18); border: 3px solid #3a3050; box-shadow: 0 20px 60px rgba(0,0,0,.6), inset 0 0 0 2px #000; }
   .pbar { display: flex; justify-content: space-between; color: #cfc6e0; font: 800 .75rem system-ui, sans-serif; padding: 2px 10px 10px; }
@@ -363,7 +369,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-0512</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-0550</div>
   </div>
 </div>
 
@@ -486,6 +492,7 @@
   <div id="ridePill" class="hidden"></div>
   <div id="wanted" class="hidden"></div>
   <div id="airHud" class="hidden"></div>
+  <div id="deadred" class="hidden"><div class="dr">DEADRED</div></div>
   <button id="phoneBtn" aria-label="Phone"><svg viewBox="0 0 32 32" aria-hidden="true" class="ic"><rect x="9" y="3" width="14" height="26" rx="3" fill="none" stroke="currentColor" stroke-width="2.4"/><rect x="14" y="24" width="4" height="2" rx="1" fill="currentColor"/></svg></button>
   <div id="mapWrap"><canvas id="minimap" width="256" height="256"></canvas></div>
   <div id="hpb"><div id="hpF"></div></div>
@@ -1031,7 +1038,7 @@ function queryCols(x, z, r) {
 function pushCircle(p, r, minH = 0) {
   let hit = null;
   for (const c of queryCols(p.x, p.z, r + 1)) {
-    if (c.h < minH) continue;
+    if (c.h < minH || c.y0) continue;
     const nx = clamp(p.x, c.x1, c.x2), nz = clamp(p.z, c.z1, c.z2);
     let dx = p.x - nx, dz = p.z - nz, d2 = dx * dx + dz * dz;
     if (d2 < r * r) {
@@ -1050,7 +1057,7 @@ function pushCircle(p, r, minH = 0) {
   return hit;
 }
 function pointBlocked(x, z, y) {
-  for (const c of queryCols(x, z, 0.1)) if (c.h > y && x >= c.x1 && x <= c.x2 && z >= c.z1 && z <= c.z2) return true;
+  for (const c of queryCols(x, z, 0.1)) if (c.h > y && !(c.y0 > y) && x >= c.x1 && x <= c.x2 && z >= c.z1 && z <= c.z2) return true;
   return false;
 }
 // exact segment vs. collider boxes (slab test) — nothing thin can be skipped
@@ -1061,7 +1068,7 @@ function segHit(x1, z1, x2, z2, y1, y2 = y1) {
   for (let cx = cx1; cx <= cx2; cx++) for (let cz = cz1; cz <= cz2; cz++) {
     const l = COLS.get(cx + ',' + cz); if (!l) continue;
     for (const c of l) {
-      if (!c.on || seen.has(c)) continue; seen.add(c);
+      if (!c.on || seen.has(c)) continue; seen.add(c); if (c.y0 && Math.max(y1, y2) < c.y0) continue;
       let t0 = 0, t1 = 1;
       if (Math.abs(dx) < 1e-9) { if (x1 < c.x1 || x1 > c.x2) continue; } else { let a = (c.x1 - x1) / dx, b = (c.x2 - x1) / dx; if (a > b) [a, b] = [b, a]; t0 = Math.max(t0, a); t1 = Math.min(t1, b); }
       if (Math.abs(dz) < 1e-9) { if (z1 < c.z1 || z1 > c.z2) continue; } else { let a = (c.z1 - z1) / dz, b = (c.z2 - z1) / dz; if (a > b) [a, b] = [b, a]; t0 = Math.max(t0, a); t1 = Math.min(t1, b); }
@@ -2284,10 +2291,18 @@ function enterableStore(cx, cz, rot, brand, R) {
   // sidewalk plaza in front
   P('concrete', planeG(w + 6, 8, (w + 6) / 3, 8 / 3), 0, 0.04, d / 2 + 4, 0xdedad2);
 }
+const HOSPITAL_DOORS = [];
 function hospital(cx, cz, rot, bw, bd, R) {
   const C = cityMaterials(), { P, col, W } = localPlacer(cx, cz, rot);
   const w = Math.min(70, bw - 8), d = Math.min(42, bd * 0.55), h = 30;
-  P('c_white', boxG(w, h, d, 24), 0, h / 2, -bd / 2 + d / 2 + 4); col(-w / 2, -bd / 2 + 4, w / 2, -bd / 2 + 4 + d, h, 'bldg');
+  // ground floor is a walk-in lobby + ER; the floors above sit on top of it
+  const L = { P, col, W }, z0 = -bd / 2 + 4, gh = 5.6, erX = w * 0.22;
+  hollowShell(L, { w, d, h: gh, z0, key: 'concreteBox', tint: 0xf2f4f4, doors: [{ x: erX, w: 3.4, h: 3.0 }, { x: -w * 0.22, w: 2.8, h: 2.9 }], windows: true, floor: 0xe8ecec, roof: 0xf4f4f4, ceil: 4.4 });
+  P('c_white', boxG(w, h - gh, d, 24), 0, gh + (h - gh) / 2, z0 + d / 2);
+  { const a = W(-w / 2, z0), b = W(w / 2, z0 + d); const c = addCol(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1]), h, 'bldg'); c.y0 = gh; }
+  for (let x = -w / 2 + 3; x < w / 2 - 2; x += 6) P('glassLit', boxG(4, 1.6, 0.08), x, 2.2, z0 + d + 0.05);
+  hospitalInterior(L, w, d, z0, erX, R);
+  HOSPITAL_DOORS.push({ x: W(erX, z0 + d + 3.5)[0], z: W(erX, z0 + d + 3.5)[1], h: rot });
   const wing = d * 0.8; P('c_white', boxG(w * 0.35, 12, wing, 24), -w * 0.3, 6, -bd / 2 + d + 4 + wing / 2 - 1); col(-w * 0.475, -bd / 2 + d + 3, -w * 0.125, -bd / 2 + d + 3 + wing, 12, 'bldg');
   P('neonB', boxG(w + 0.2, 0.6, d + 0.2), 0, h - 1.5, -bd / 2 + d / 2 + 4);
   flatTop(P, w, d, h, 0x6a6e74, -bd / 2 + d / 2 + 4); P('concreteBox', new THREE.CylinderGeometry(7, 7, 0.4, 24), w * 0.25, h + 0.8, -bd / 2 + d / 2 + 4, 0x3a3e44);
@@ -2575,6 +2590,56 @@ function colorLight(x, z, rot, color, wallUp = true) {
   if (wallUp) { const g = new THREE.PlaneGeometry(7, 14); g.translate(0, 7, 0); addB('glowPool', g, mat(x - Math.sin(rot) * 0.5, 0, z - Math.cos(rot) * 0.5, rot), color); }
 }
 const NEON_COLORS = [0xff3fb0, 0x3fd8ff, 0x9a5aff, 0x3fff9a, 0xffb43a, 0xff4a4a, 0xffffff];
+
+// ---- inside the hospital: reception, waiting room, ER bays with beds, curtains, monitors and IV stands
+function hospitalBed(L, lx, lz, ry = 0) {
+  const { P, col } = L, cs = Math.cos(ry), sn = Math.sin(ry), at = (a, b) => [lx + a * cs + b * sn, lz - a * sn + b * cs];
+  P('steel', boxG(0.95, 0.12, 2.1), lx, 0.55, lz, 0xc8ccd2, ry);                                   // frame
+  for (const [a, b] of [[-0.4, -0.95], [0.4, -0.95], [-0.4, 0.95], [0.4, 0.95]]) { const [x, z] = at(a, b); P('steel', new THREE.CylinderGeometry(0.03, 0.03, 0.5, 6), x, 0.27, z, 0x9aa0a8); P('dark', new THREE.SphereGeometry(0.05, 6, 4), x, 0.05, z, 0x222222); }
+  P('paint', boxG(0.88, 0.16, 2.0), lx, 0.69, lz, 0xf2f4f6, ry);                                   // mattress
+  { const [x, z] = at(0, -0.78); P('paint', boxG(0.6, 0.12, 0.35), x, 0.83, z, 0xffffff, ry); }     // pillow
+  { const [x, z] = at(0, 0.25); P('paint', boxG(0.9, 0.05, 1.1), x, 0.79, z, 0x7ab0c8, ry); }       // blanket
+  { const [x, z] = at(0, -1.03); P('steel', boxG(0.95, 0.75, 0.06), x, 0.85, z, 0xd8dade, ry); }   // headboard
+  for (const s of [-1, 1]) { const [x, z] = at(s * 0.5, 0.1); P('steel', boxG(0.04, 0.22, 1.1), x, 0.86, z, 0xb8bcc2, ry); } // rails
+  col(lx - 0.6, lz - 0.6, lx + 0.6, lz + 0.6, 0.9);
+}
+function ivStand(L, lx, lz) { const { P } = L; P('steel', new THREE.CylinderGeometry(0.02, 0.02, 1.9, 6), lx, 0.95, lz, 0xc8ccd2); P('steel', boxG(0.5, 0.03, 0.03), lx, 1.85, lz, 0xc8ccd2); P('glass', boxG(0.14, 0.24, 0.05), lx + 0.18, 1.68, lz); for (let k = 0; k < 5; k++) { const a = k / 5 * TAU; P('steel', boxG(0.3, 0.03, 0.03), lx + Math.cos(a) * 0.14, 0.05, lz + Math.sin(a) * 0.14, 0x9aa0a8, -a); } }
+function vitalsMonitor(L, lx, lz, ry = 0) { const { P } = L; P('steel', new THREE.CylinderGeometry(0.025, 0.025, 1.3, 6), lx, 0.65, lz, 0x9aa0a8); P('dark', boxG(0.42, 0.32, 0.1), lx, 1.42, lz, 0x1c1c1e, ry); P('emit', boxG(0.34, 0.24, 0.01), lx + Math.sin(ry) * 0.055, 1.42, lz + Math.cos(ry) * 0.055, 0x40ffa0, ry); }
+function bayCurtain(L, lx, lz, len, ry, c) { const { P } = L; P('steel', boxG(len, 0.04, 0.04), lx, 2.5, lz, 0xc8ccd2, ry); P('paint', boxG(len, 2.0, 0.03), lx, 1.42, lz, c, ry); }
+function wheelchair(L, lx, lz, ry = 0) { const { P } = L, cs = Math.cos(ry), sn = Math.sin(ry); P('dark', boxG(0.48, 0.06, 0.45), lx, 0.5, lz, 0x1c3a6a, ry); P('dark', boxG(0.48, 0.45, 0.05), lx - sn * 0.22, 0.75, lz - cs * 0.22, 0x1c3a6a, ry); for (const s of [-1, 1]) P('steel', new THREE.TorusGeometry(0.28, 0.02, 6, 18).rotateY(Math.PI / 2), lx + cs * s * 0.28, 0.3, lz - sn * s * 0.28, 0x9aa0a8, ry); }
+function hospitalInterior(L, w, d, z0, erX, R) {
+  const { P, col } = L, zf = z0 + d;
+  furnitureMats();
+  // reception: long counter with screens, a nurse behind it
+  const rz = zf - 7;
+  P('trim', boxG(9, 1.1, 0.9), erX - 6, 0.55, rz, 0xe8e8ea); P('wood', boxG(9.2, 0.06, 1.1), erX - 6, 1.13, rz, 0xb89a72); col(erX - 10.5, rz - 0.45, erX - 1.5, rz + 0.45, 1.1);
+  for (const k of [-3, 0, 3]) { P('dark', boxG(0.5, 0.34, 0.04), erX - 6 + k, 1.45, rz - 0.15, 0x1c1c1e); P('emit', boxG(0.44, 0.28, 0.01), erX - 6 + k, 1.45, rz - 0.13, 0x9ad8ff); officeChair(L, erX - 6 + k, rz - 1.2, Math.PI); }
+  P('paint', boxG(9, 0.9, 0.1), erX - 6, 3.4, z0 + 0.4, 0x1c7a8a); poster(L, erX - 2, 2.2, z0 + 0.45, 6, 0, 1.1);
+  { const [x, z] = L.W(erX - 6, rz - 1.4); FIXED_PEOPLE.push({ x, z, h: L.W(0, 1)[0] === undefined ? 0 : Math.atan2(...(() => { const a = L.W(0, 0), b = L.W(0, 1); return [b[0] - a[0], b[1] - a[1]]; })()), o: { shirt: 0x6ac8c0, pants: 0x6ac8c0, female: true } }); }
+  // waiting area: rows of chairs, a table with magazines, TV, plants, water, vending
+  for (let r = 0; r < 3; r++) for (let x = -w / 2 + 3; x < -4; x += 0.62) chair(L, x, zf - 4 - r * 2.2, Math.PI, 0x2a6a8a);
+  col(-w / 2 + 2.6, zf - 9, -4, zf - 3.4, 0.9);
+  table(L, -w / 2 + 6, zf - 12, 1.6, 0.8, 0xd8d4cc); tvStand(L, -w / 2 + 1.0, zf - 8, Math.PI / 2);
+  waterCooler(L, -w / 2 + 1.0, zf - 2); fridgeWall(L, -w / 2 + 0.8, zf - 14, 3, Math.PI / 2, R); plant(L, -5, zf - 1.5, 1.3); plant(L, -w / 2 + 1.5, zf - 18, 1.3); trashCan(L, -8, zf - 1.5);
+  // ER bays along the back wall: bed, curtain, monitor, IV stand
+  const nb = Math.max(3, Math.floor((w - 12) / 4.2));
+  for (let k = 0; k < nb; k++) {
+    const x = -w / 2 + 4 + k * 4.2; if (x > w / 2 - 3) break;
+    hospitalBed(L, x, z0 + 2.2, 0); vitalsMonitor(L, x - 1.0, z0 + 1.0, 0); ivStand(L, x + 0.9, z0 + 1.3);
+    bayCurtain(L, x + 2.1, z0 + 2.2, 4.0, Math.PI / 2, [0x7ab0c8, 0x8ac8a8, 0xb8c8e0][k % 3]);
+  }
+  // nurses' station in the middle, supply cabinets, wheelchairs, a gurney
+  P('trim', boxG(5, 1.05, 2.4), 2, 0.52, z0 + d * 0.5, 0xe8e8ea); P('wood', boxG(5.2, 0.06, 2.6), 2, 1.08, z0 + d * 0.5, 0xb89a72); col(-0.5, z0 + d * 0.5 - 1.2, 4.5, z0 + d * 0.5 + 1.2, 1.1);
+  P('dark', boxG(0.5, 0.34, 0.04), 2, 1.4, z0 + d * 0.5, 0x1c1c1e); P('emit', boxG(0.44, 0.28, 0.01), 2, 1.4, z0 + d * 0.5 + 0.03, 0x9ad8ff);
+  for (let k = 0; k < 4; k++) { fileCabinet(L, w / 2 - 1.0, z0 + 8 + k * 1.2, -Math.PI / 2); }
+  lockers(L, w / 2 - 0.6, z0 + 14, 4, -Math.PI / 2, 0xd8dade);
+  wheelchair(L, erX + 3, zf - 2.5, Math.PI); wheelchair(L, erX + 4, zf - 2.5, Math.PI);
+  hospitalBed(L, erX - 1, zf - 12, Math.PI / 2);
+  clock(L, 0, 3.6, z0 + 0.45); flagStand(L, w / 2 - 2, zf - 2, 0x1c7a8a);
+  for (const [x, z] of [[-w / 4, z0 + d / 2], [w / 4, z0 + d / 2]]) LIGHT_ANCHORS.push({ ...(() => { const [a, b] = L.W(x, z); return { x: a, z: b }; })(), y: 4.0, int: 24, dist: 26, color: 0xf4fbff });
+  // a doctor in the ER
+  { const [x, z] = L.W(-w / 2 + 8, z0 + 4.5); FIXED_PEOPLE.push({ x, z, h: 0, o: { shirt: 0xf4f4f4, pants: 0x3a4a6a, jacket: 0xf4f4f4 } }); }
+}
 
 // ============================================================================
 //  WATER LIFE — rolling ocean waves with surf on the beaches, calm lakes,
@@ -5989,6 +6054,7 @@ function say(lines) { MS.subs.push(...lines); }
 function toast(t, dur = 2.6) { $('toast').textContent = t; $('toast').classList.add('show'); MS.toastT = dur; }
 function setObjective(html) { const o = $('objective'); o.innerHTML = html; o.classList.toggle('hidden', !html); }
 function resetWorld() {
+  if (DEATH.on) endDeathFX();
   if (AIR.ac) exitAircraft(true); if (RIDE.stage !== 'none') cancelRide(true);
   cine = null; camIdle = 0; camLift = 0; camDelta.x = camDelta.y = 0; touch.cam = null; touch.joy = null;
   P.inCar = false; P.spd = 0; player.root.visible = true; player.bag.visible = false; car.m.driver.visible = false;
@@ -6831,7 +6897,7 @@ function loop(now) {
   { const on = (state === 'play' || state === 'cine') && !document.hidden; AU.gate(on); AU.idle(on); }
   if (state === 'loading') return;
   if (state === 'play' || state === 'cine') {
-    let gdt = dt; if (hitStop > 0) { hitStop -= dt; gdt = dt * 0.06; }
+    let gdt = dt; if (hitStop > 0) { hitStop -= dt; gdt = dt * 0.06; } if (DEATH.on) { DEATH.t += dt; gdt *= DEATH.t < 2.5 ? 0.3 : 0.6; }
     const _t0 = performance.now(); for (let r = 0; r < (window.__reps || 1); r++) update(gdt); updateHUD(dt); const _t1 = performance.now();
     if (!glLost) { try { renderer.render(scene, camera); } catch (err) { console.error(err); } } window.__perf = { upd: _t1 - _t0, ren: performance.now() - _t1, calls: renderer.info.render.calls, tris: renderer.info.render.triangles };
   }
@@ -6881,7 +6947,7 @@ async function boot() {
   $('btnFree').classList.toggle('hidden', !save.passed); $('btnCont').classList.toggle('hidden', !save.pos);
   $('mainMenu').classList.remove('hidden');
   show('menu');
-  window.__PL = player; window.__SL = { doors: HH_DOORS, aimAt: (e, y) => { const [a, b] = aimSolve(e.x, y, e.z); camYaw = a; camPitch = b; camIdle = -99; }, castBullet, partSegments, camera, get W() { return W; }, MS2, humans, hitPerson, playerShoot, saveGame, continueGame, setCam: (y, p) => { camYaw = y; camPitch = p; camIdle = -99; }, ready: true, scene, renderer, P, MS, car, npcs, traffic, combat, startPunch, guard: () => guard, state: () => state, HOME, startMission, startFreeRoam, enterCar, passMission };
+  window.__PL = player; window.__SL = { hurtPlayer, doors: HH_DOORS, aimAt: (e, y) => { const [a, b] = aimSolve(e.x, y, e.z); camYaw = a; camPitch = b; camIdle = -99; }, castBullet, partSegments, camera, get W() { return W; }, MS2, humans, hitPerson, playerShoot, saveGame, continueGame, setCam: (y, p) => { camYaw = y; camPitch = p; camIdle = -99; }, ready: true, scene, renderer, P, MS, car, npcs, traffic, combat, startPunch, guard: () => guard, state: () => state, HOME, startMission, startFreeRoam, enterCar, passMission };
 }
 // app in the background / tab hidden: stop all sound and pause the game
 const onHide = () => { if (document.hidden) { if (state === 'play') pauseGame(); if (AU.ctx && AU.ctx.state === 'running') AU.ctx.suspend(); } else if (AU.ctx && AU.ctx.state === 'suspended' && settings.sound) AU.ctx.resume(); };
@@ -7549,7 +7615,7 @@ function hurtPlayer(dmg, fx, fz) {
     P.hp = 0; P.dead = true; if (P.inCar) exitCar();
     const pe = { m: player, x: P.x, z: P.z, h: P.h }; P.ent = pe;
     startRagdoll(pe, (P.x - fx) * 0.3, 1, (P.z - fz) * 0.3, 'limp'); pe.dead = true;
-    setTimeout(() => failMission('You were killed.'), 2200);
+    playerDied();
   }
 }
 
@@ -9118,9 +9184,19 @@ function buildPlane(type, airline) {
     add(body, dg, M.grey, s * dx, cy + dy, L / 2 - R * 2.3 - 0.8);
     if (type !== 'biz') add(body, dg, M.grey, s * dx, cy + dy, -L / 2 + L * 0.37);
   }
-  { // cockpit windscreen: dark panels wrapped around the nose
-    const zc = L / 2 - R * (type === 'biz' ? 1.55 : 1.35);
-    for (let k = -2; k <= 2; k++) { const a = k * 0.36, wg = new THREE.BoxGeometry(R * 0.38, R * 0.22, 0.05); const x = Math.sin(a) * R * 0.86, y = cy + R * 0.52; add(body, wg, M.dark, x, y, zc + Math.cos(a) * R * 0.3 - 0.1, a, -0.75); }
+  { // cockpit windscreen: curved glass panels that follow the nose, split by frames
+    const noseK = type === 'biz' ? 2.6 : 2.2, zN = L / 2 - R * noseK, t0 = type === 'biz' ? 0.36 : 0.42, t1 = type === 'biz' ? 0.6 : 0.66;
+    const pt = (t, psi) => { const z = zN + t * (L / 2 - zN), r = R * Math.sqrt(Math.max(0, 1 - Math.pow(t, 2.4))) + 0.02; return [r * Math.sin(psi), cy - R * 0.18 * t * t + r * Math.cos(psi), z]; };
+    for (const [a, b] of [[-1.25, -0.64], [-0.58, -0.04], [0.04, 0.58], [0.64, 1.25]]) {
+      const pos = [], nu = 6, nv = 3;
+      for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+        const q = (u, v) => pt(t0 + (t1 - t0) * v / nv, a + (b - a) * u / nu);
+        const A = q(i, j), B = q(i + 1, j), C2 = q(i + 1, j + 1), D = q(i, j + 1);
+        pos.push(...A, ...B, ...C2, ...A, ...C2, ...D, ...A, ...C2, ...B, ...A, ...D, ...C2);
+      }
+      const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); wg.computeVertexNormals();
+      add(body, wg, M.dark);
+    }
   }
   // tail fin with the airline colour and emblem, stabilisers
   const finRoot = L * 0.2, finZ = -L / 2 + L * 0.22;
@@ -9352,9 +9428,13 @@ function buildAirport(name, town, B, R) {
   const gates = [[-75, 'narrow'], [-25, 'wide'], [25, 'narrow'], [75, 'narrow']];
   gates.forEach(([gx, type], gi) => {
     const S = AIR_SPECS[type], al = AIRLINES[(gi * 3 + name.length) % AIRLINES.length];
-    const noseZ = 48, pz = noseZ - S.L / 2, bl = z0 - (noseZ - S.R * 2.2) - 0.5;
-    P('concreteBox', boxG(3.2, 3.2, bl, 3), gx + (S.R + 1.6) * 0, S.cy + 0.3, z0 - bl / 2, 0xd8dade); P('steel', new THREE.CylinderGeometry(0.25, 0.25, S.cy, 8), gx, S.cy / 2 - 0.8, z0 - bl + 2, 0x8a8e94);
-    col(gx - 1.6, z0 - bl, gx + 1.6, z0, 0.6, 'bridge');
+    const noseZ = 48, pz = noseZ - S.L / 2, doorZ = pz + S.L / 2 - S.R * 2.3 - 0.8, doorX = gx + S.R + 1.4;
+    const ax = gx + S.R + 9, az = z0, dx = doorX - ax, dz = doorZ - az, bl = Math.hypot(dx, dz), ang = Math.atan2(dx, dz), by = S.cy + 0.25;
+    P('concreteBox', boxG(3.0, 3.0, bl, 3), (ax + doorX) / 2, by, (az + doorZ) / 2, 0xd8dade, ang);                        // the tunnel
+    P('glass', boxG(3.05, 0.9, bl - 1), (ax + doorX) / 2, by + 0.4, (az + doorZ) / 2, 0xffffff, ang);                       // its windows
+    P('concreteBox', boxG(3.6, 3.4, 3.2, 2), doorX + 0.4, by, doorZ, 0xb8bcc2);                                              // cab at the door
+    P('dark', boxG(0.3, 2.6, 2.4), doorX - 1.1, by, doorZ, 0x1c1c1e);                                                         // canopy against the plane
+    for (const k of [0.35, 0.75]) { const x = ax + dx * k, z = az + dz * k; P('steel', new THREE.CylinderGeometry(0.22, 0.28, by - 1.5, 8), x, (by - 1.5) / 2, z, 0x8a8e94); P('dark', boxG(1.6, 0.5, 0.8), x, 0.25, z, 0x2a2a2a); col(x - 0.3, z - 0.3, x + 0.3, z + 0.3, by - 1.4, 'bridge'); }
     const m = buildPlane(type, al), [x, z] = W(gx, pz), h = B.rot;
     m.g.position.set(x, 0, z); m.g.rotation.y = h; m.g.userData.dynamic = true; scene.add(m.g);
     const bx = apBox(A, gx - S.R, pz - S.L / 2 + 2, gx + S.R, pz + S.L / 2 - 1), c = addCol(bx[0], bx[1], bx[2], bx[3], S.cy + S.R, 'plane');
@@ -9524,7 +9604,7 @@ function planeStep(ac, dt, up, dn) {
 }
 // what the plane touches: fuselage into anything solid = explosion; a wingtip clipping something tears the wing off
 function solidAt(x, y, z, ignore) {
-  for (const c of queryCols(x, z, 0.5)) { if (c === ignore || !c.on) continue; if (x >= c.x1 && x <= c.x2 && z >= c.z1 && z <= c.z2 && y < c.h) return c; }
+  for (const c of queryCols(x, z, 0.5)) { if (c === ignore || !c.on) continue; if (x >= c.x1 && x <= c.x2 && z >= c.z1 && z <= c.z2 && y < c.h && !(c.y0 > y)) return c; }
   return null;
 }
 function planeObstacles(ac) {
@@ -9824,6 +9904,34 @@ window.__airDiag = () => { const out = {}; for (const T of TOWNS) { const R = { 
 window.__giveCash = n => { save.cash += n; }; window.__nearestRunway = nearestRunway; window.__breakWing = breakWing;
 
 window.__buildPlane = buildPlane; window.__buildHeli = buildHeli; window.__AIRLINES = AIRLINES;
+
+// ============================================================================
+//  DEADRED — when you die: slow motion, the world drains of colour, big red letters;
+//  in free roam you wake up outside the nearest hospital
+// ============================================================================
+const DEATH = { t: 0, on: false };
+function playerDied() {
+  if (DEATH.on) return; DEATH.on = true; DEATH.t = 0; DEATH.x = Number.isFinite(P.x) ? P.x : HOME.x; DEATH.z = Number.isFinite(P.z) ? P.z : HOME.z;
+  document.body.classList.add('dead'); $('deadred').classList.remove('hidden');
+  AU.fail && setTimeout(() => AU.fail(), 600);
+  setTimeout(() => { if (!DEATH.on) return; if (MS.free) respawnAtHospital(); else { endDeathFX(); failMission('You were killed.'); } }, 5200);
+}
+function endDeathFX() { DEATH.on = false; document.body.classList.remove('dead'); $('deadred').classList.add('hidden'); }
+function respawnAtHospital() {
+  fadeOut(() => {
+    endDeathFX();
+    let best = null, bd = 1e18; for (const s of HOSPITAL_DOORS) { const d = Math.hypot(s.x - DEATH.x, s.z - DEATH.z); if (d < bd) { bd = d; best = s; } }
+    const x = best ? best.x : HOME.x, z = best ? best.z : HOME.z + 3; if (best) P.h = best.h;
+    if (P.ent && P.ent.rag) P.ent.rag = null; P.ent = null; P.dead = false; P.hp = 100; P.bail = 0; P.y = 0; P.vx = P.vz = 0; P.inCar = false; P.air = null;
+    restorePose(player); player.root.visible = true; player.shadow.visible = true; player.root.position.set(x, 0, z);
+    P.x = x; P.z = z; const p = { x, z }; pushCircle(p, 0.4); P.x = p.x; P.z = p.z; camYaw = P.h + Math.PI; camPitch = 0.25;
+    WANTED.n = 0; renderWanted(); for (const A of AIRPORTS) A.hostile = 0;
+    document.body.classList.remove('incar', 'inair'); $('airHud').classList.add('hidden');
+    fadeIn(); toast(best ? 'YOU WOKE UP OUTSIDE THE HOSPITAL' : 'YOU WOKE UP', 2.6);
+  });
+}
+window.__DEATH = DEATH; window.__dbgPX = () => [P.x, P.z];
+window.__HOSP = HOSPITAL_DOORS;
 
 // ============================================================================
 //  RIDES — a ride-hailing app: a driver comes to the road nearest you, you pick
