@@ -399,7 +399,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-2339</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-2347</div>
   </div>
 </div>
 
@@ -11313,72 +11313,72 @@ window.__MANSIONS = MANSIONS; window.__buyMansion = i => buyMansion(MANSIONS[i])
 window.__INTERIORS = INTERIORS;
 window.__stealPlane = pl => stealPlane(pl);
 // ============================================================================
-//  "LONE STATE" — the original theme (written for this game, played live):
-//  a twangy finger-picked western guitar and a lonesome whistle over a slow
-//  boom-bap beat with an 808. A minor, 84 BPM, a 16-bar loop.
+//  "DUST ROAD" — the original theme (written for this game, played live):
+//  swampy southern rock in E with a bending blues riff, a stomp-clap groove
+//  and a heavy overdriven chorus.
 //  Starts on the first tap of the loading screen, plays through the menu,
 //  fades out when you start playing.
 // ============================================================================
 const THEME = { on: false, step: 0, nextT: 0, iv: 0, ks: {}, out: null, verb: null };
-const T_BPM = 84, T_16 = 60 / T_BPM / 4;
-const T_CH = [ // chord per bar: [bass root, triad]
-  [45, [57, 60, 64]], [45, [57, 60, 64]], [41, [53, 57, 60]], [43, [55, 59, 62]],
-  [45, [57, 60, 64]], [45, [57, 60, 64]], [38, [50, 53, 57]], [40, [52, 56, 59]],
+// "Dust Road" — swampy southern rock: an open low-E drone under a bluesy riff with quarter-step bends,
+// a swung stomp-clap groove, then a heavy chorus of overdriven power chords. E minor/blues, 92 BPM, 16-bar loop.
+const T_BPM = 92, T_16 = 60 / T_BPM / 4, T_SW = 0.24;
+// the riff, two bars long: [step 0-31, midi, bend in semitones (0.5 = quarter-step), velocity, slide-in]
+const T_RIFF = [
+  [0, 40, 0, 1], [2, 59, 0, 0.7], [3, 62, 0.5, 0.85], [6, 59, 0, 0.6], [8, 40, 0, 0.9], [10, 57, 0, 0.7], [11, 59, 0, 0.75, 2], [12, 55, 0, 0.65], [14, 52, 0, 0.7],
+  [16, 40, 0, 1], [18, 55, 0, 0.7], [19, 57, 0.5, 0.85], [22, 55, 0, 0.6], [24, 40, 0, 0.9], [26, 50, 0, 0.7], [27, 52, 0, 0.75], [28, 43, 0, 0.8], [30, 40, 0, 0.7],
 ];
-// the whistle: [bar (0-15), step, midi, length in 16ths]
-const T_WHISTLE = [
-  [1, 0, 76, 8], [1, 8, 74, 4], [1, 12, 72, 4], [2, 0, 71, 8], [2, 8, 69, 8], [3, 0, 71, 12],
-  [8, 0, 76, 6], [8, 6, 81, 10], [9, 0, 79, 4], [9, 4, 76, 4], [9, 8, 74, 8], [10, 0, 72, 6], [10, 6, 74, 2], [10, 8, 76, 8], [11, 0, 74, 8], [11, 8, 71, 8],
-  [12, 0, 76, 6], [12, 6, 81, 6], [12, 12, 83, 4], [13, 0, 84, 8], [13, 8, 83, 4], [13, 12, 81, 4], [14, 0, 77, 6], [14, 6, 76, 4], [14, 10, 74, 6], [15, 0, 76, 14],
-];
-const T_LICK = [[8, 81], [9, 79], [10, 76], [11, 74], [12, 72], [13, 74], [14, 69], [15, 72]]; // pentatonic run, end of bars 4 / 8 / 12 / 16
+const T_TURN = [[28, 58, 0, 0.75], [29, 59, 0, 0.8, 1], [30, 64, 0.5, 0.9]]; // turnaround at the end of every 4 bars
+// chorus: power chords (root, fifth, octave), one per bar, syncopated strums
+const T_CHORUS = [40, 43, 45, 48], T_STRUM = { 0: 1, 3: 0.7, 6: 0.9, 8: 0.5, 10: 0.9, 12: 0.6, 14: 0.8 };
+const T_LEAD = [[8, 67, 0.5, 0.8], [10, 64, 0, 0.7], [11, 62, 0, 0.7], [12, 64, 1, 0.9]]; // little bend lick over the last chorus bar
 const mtofT = m => 440 * Math.pow(2, (m - 69) / 12);
 // plucked string (Karplus-Strong), rendered once per note
 function ksBuffer(c, midi) {
   if (THEME.ks[midi]) return THEME.ks[midi];
-  const sr = c.sampleRate, f = mtofT(midi), N = Math.max(2, Math.round(sr / f)), len = Math.floor(sr * 1.8), b = c.createBuffer(1, len, sr), d = b.getChannelData(0);
-  const ring = new Float32Array(N); let lp = 0; for (let i = 0; i < N; i++) { const r = Math.random() * 2 - 1; lp = lp * 0.55 + r * 0.45; ring[i] = lp; } // pick: bright but not harsh
-  const decay = midi > 70 ? 0.9955 : 0.998; let idx = 0;
-  for (let i = 0; i < len; i++) { const a = ring[idx], bb = ring[(idx + 1) % N]; const v = (a + bb) * 0.5 * decay; ring[idx] = v; d[i] = a; idx = (idx + 1) % N; }
+  const sr = c.sampleRate, f = mtofT(midi), N = Math.max(2, Math.round(sr / f)), len = Math.floor(sr * 2.2), b = c.createBuffer(1, len, sr), d = b.getChannelData(0);
+  const ring = new Float32Array(N); let lp = 0; for (let i = 0; i < N; i++) { const r = Math.random() * 2 - 1; lp = lp * 0.4 + r * 0.6; ring[i] = lp; }
+  const decay = midi > 64 ? 0.9965 : 0.9985; let idx = 0;
+  for (let i = 0; i < len; i++) { const a = ring[idx], bb = ring[(idx + 1) % N]; ring[idx] = (a + bb) * 0.5 * decay; d[i] = a; idx = (idx + 1) % N; }
   return (THEME.ks[midi] = b);
 }
+function shaper(c, k) { const sh = c.createWaveShaper(), cv = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; cv[i] = Math.tanh(x * k) / Math.tanh(k); } sh.curve = cv; sh.oversample = '2x'; return sh; }
 function themeBuild() {
   const c = AU.ctx;
-  const out = c.createGain(); out.gain.value = 0; out.connect(AU.master);
-  // spring-ish reverb for the wide-open desert sound
-  const len = Math.floor(c.sampleRate * 2.4), ir = c.createBuffer(2, len, c.sampleRate);
-  for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6) * (i < 400 ? i / 400 : 1); }
-  const verb = c.createConvolver(); verb.buffer = ir; const vg = c.createGain(); vg.gain.value = 0.55; verb.connect(vg); vg.connect(out);
-  // slap-back echo on the guitar (that western twang)
-  const slap = c.createDelay(); slap.delayTime.value = T_16 * 1.5; const sg = c.createGain(); sg.gain.value = 0.28; slap.connect(sg); sg.connect(out); sg.connect(verb);
-  const gtr = c.createGain(); gtr.gain.value = 0.55; const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 90; const tw = c.createBiquadFilter(); tw.type = 'peaking'; tw.frequency.value = 2600; tw.gain.value = 5; tw.Q.value = 1.1;
-  gtr.connect(hp); hp.connect(tw); tw.connect(out); tw.connect(slap); tw.connect(verb);
-  const drums = c.createGain(); drums.gain.value = 0.8; drums.connect(out);
-  const lead = c.createGain(); lead.gain.value = 0.32; lead.connect(out); const ls = c.createGain(); ls.gain.value = 0.9; lead.connect(ls); ls.connect(verb);
-  Object.assign(THEME, { out, verb, gtr, drums, lead });
+  const out = c.createGain(); out.gain.value = 0;
+  const lim = c.createDynamicsCompressor(); lim.threshold.value = -10; lim.knee.value = 6; lim.ratio.value = 8; lim.attack.value = 0.004; lim.release.value = 0.18; out.connect(lim); lim.connect(AU.master); // keeps it loud but never distorting
+  const len = Math.floor(c.sampleRate * 1.8), ir = c.createBuffer(2, len, c.sampleRate);
+  for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3) * (i < 300 ? i / 300 : 1); }
+  const verb = c.createConvolver(); verb.buffer = ir; const vg = c.createGain(); vg.gain.value = 0.38; verb.connect(vg); vg.connect(out);
+  // riff guitar: crunchy (lightly driven through an amp-ish EQ)
+  const gtr = c.createGain(); gtr.gain.value = 0.75; const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 70;
+  const drv = shaper(c, 2.6), cab = c.createBiquadFilter(); cab.type = 'lowpass'; cab.frequency.value = 3600; const mid = c.createBiquadFilter(); mid.type = 'peaking'; mid.frequency.value = 850; mid.gain.value = 4; mid.Q.value = 0.9;
+  const gOut = c.createGain(); gOut.gain.value = 0.42; gtr.connect(hp); hp.connect(drv); drv.connect(mid); mid.connect(cab); cab.connect(gOut); gOut.connect(out); const gv = c.createGain(); gv.gain.value = 0.35; gOut.connect(gv); gv.connect(verb);
+  // chorus guitar: heavier overdrive, doubled wide
+  const dist = c.createGain(); dist.gain.value = 0.9; const d2 = shaper(c, 7), cab2 = c.createBiquadFilter(); cab2.type = 'lowpass'; cab2.frequency.value = 3000; const scoop = c.createBiquadFilter(); scoop.type = 'peaking'; scoop.frequency.value = 600; scoop.gain.value = -3;
+  const dOut = c.createGain(); dOut.gain.value = 0.24; dist.connect(d2); d2.connect(scoop); scoop.connect(cab2); cab2.connect(dOut); dOut.connect(out);
+  const dl = c.createDelay(); dl.delayTime.value = 0.018; const dlg = c.createGain(); dlg.gain.value = 0.8; cab2.connect(dl); dl.connect(dlg); dlg.connect(out);
+  const drums = c.createGain(); drums.gain.value = 0.85; drums.connect(out);
+  const bass = c.createGain(); bass.gain.value = 0.5; const bl = c.createBiquadFilter(); bl.type = 'lowpass'; bl.frequency.value = 520; bass.connect(bl); bl.connect(out);
+  Object.assign(THEME, { out, verb, gtr, dist, drums, bass });
 }
-function tPluck(t, midi, vel = 1, glide = 0) {
+function tPluck(t, midi, vel = 1, bend = 0, slide = 0, bus = THEME.gtr, len = 2.0) {
   const c = AU.ctx, s = c.createBufferSource(); s.buffer = ksBuffer(c, midi);
-  if (glide) { s.playbackRate.setValueAtTime(Math.pow(2, -glide / 12), t); s.playbackRate.linearRampToValueAtTime(1, t + 0.09); } // slide into the note
-  const g = c.createGain(); g.gain.value = 0.9 * vel; s.connect(g); g.connect(THEME.gtr); s.start(t); s.stop(t + 1.8);
+  if (slide) { s.playbackRate.setValueAtTime(Math.pow(2, -slide / 12), t); s.playbackRate.linearRampToValueAtTime(1, t + 0.07); }
+  else if (bend) { s.playbackRate.setValueAtTime(1, t); s.playbackRate.setValueAtTime(1, t + 0.05); s.playbackRate.linearRampToValueAtTime(Math.pow(2, bend / 12), t + 0.16); }
+  const g = c.createGain(); g.gain.setValueAtTime(vel, t); g.gain.setValueAtTime(vel, t + len - 0.1); g.gain.linearRampToValueAtTime(0.0001, t + len);
+  s.connect(g); g.connect(bus); s.start(t); s.stop(t + len + 0.02);
 }
-function tWhistle(t, midi, dur, prev) {
-  const c = AU.ctx, o = c.createOscillator(), g = c.createGain(), vib = c.createOscillator(), vg = c.createGain();
-  o.type = 'sine'; const f = mtofT(midi);
-  o.frequency.setValueAtTime(prev ? mtofT(prev) : f * 0.97, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.07);
-  vib.frequency.value = 5.6; vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(f * 0.012, t + Math.min(0.4, dur * 0.6)); vib.connect(vg); vg.connect(o.frequency);
-  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.5, t + 0.05); g.gain.setValueAtTime(0.5, t + dur - 0.08); g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.12);
-  o.connect(g); g.connect(THEME.lead);
-  const n = c.createBufferSource(); n.buffer = AU.noise; const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f * 2; bp.Q.value = 6; const ng = c.createGain(); ng.gain.setValueAtTime(0.0001, t); ng.gain.linearRampToValueAtTime(0.05, t + 0.04); ng.gain.linearRampToValueAtTime(0.0001, t + dur + 0.1);
-  n.connect(bp); bp.connect(ng); ng.connect(THEME.lead); // breath
-  o.start(t); vib.start(t); n.start(t, Math.random()); o.stop(t + dur + 0.2); vib.stop(t + dur + 0.2); n.stop(t + dur + 0.2);
+function tPower(t, root, vel, mute) { for (const [k, iv] of [[0, 0], [1, 7], [2, 12]]) tPluck(t + k * 0.007, root + iv, vel * 0.9, 0, 0, THEME.dist, mute ? 0.16 : 0.9); }
+function tBass(t, midi, dur) {
+  const c = AU.ctx, o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain(); o.type = 'sawtooth'; o2.type = 'square'; o.frequency.value = mtofT(midi); o2.frequency.value = mtofT(midi) / 2;
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.5, t + 0.01); g.gain.setValueAtTime(0.42, t + dur * 0.7); g.gain.linearRampToValueAtTime(0.0001, t + dur);
+  const g2 = c.createGain(); g2.gain.value = 0.5; o.connect(g); o2.connect(g2); g2.connect(g); g.connect(THEME.bass); o.start(t); o2.start(t); o.stop(t + dur + 0.02); o2.stop(t + dur + 0.02);
 }
-function tKick(t, root) {
-  const c = AU.ctx, o = c.createOscillator(), g = c.createGain(); o.type = 'sine';
-  o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(mtofT(root - 12 < 28 ? root : root - 12), t + 0.09); // the 808 lands on the chord's root
-  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(1.0, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
-  const sh = c.createWaveShaper(); const cv = new Float32Array(256); for (let i = 0; i < 256; i++) { const x = i / 128 - 1; cv[i] = Math.tanh(x * 2.2); } sh.curve = cv;
-  o.connect(sh); sh.connect(g); g.connect(THEME.drums); o.start(t); o.stop(t + 0.95);
+function tKick(t) { // stomp kick: a thump with a woody click
+  const c = AU.ctx, o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(115, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.11);
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(1.1, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.4); o.connect(g); g.connect(THEME.drums); o.start(t); o.stop(t + 0.42);
+  tNoise(t, 0.025, 'bandpass', 2400, 1.5, 0.25);
 }
 function tNoise(t, dur, type, f, q, vol, verb = 0) {
   const c = AU.ctx, n = c.createBufferSource(); n.buffer = AU.noise; const fl = c.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q;
@@ -11386,25 +11386,31 @@ function tNoise(t, dur, type, f, q, vol, verb = 0) {
   n.connect(fl); fl.connect(g); g.connect(THEME.drums); if (verb) { const vs = c.createGain(); vs.gain.value = verb; g.connect(vs); vs.connect(THEME.verb); }
   n.start(t, Math.random() * 1.5); n.stop(t + dur + 0.02);
 }
-function tClap(t) { for (let i = 0; i < 3; i++) tNoise(t + i * 0.011, 0.05, 'bandpass', 1300, 1.2, 0.45); tNoise(t + 0.03, 0.22, 'bandpass', 1500, 0.9, 0.35, 0.5); tNoise(t, 0.12, 'highpass', 5200, 0.7, 0.12); }
+function tSnare(t, vol = 1) { const c = AU.ctx, o = c.createOscillator(), g = c.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(210, t); o.frequency.exponentialRampToValueAtTime(160, t + 0.08); g.gain.setValueAtTime(0.5 * vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12); o.connect(g); g.connect(THEME.drums); o.start(t); o.stop(t + 0.14); tNoise(t, 0.2, 'bandpass', 1900, 0.8, 0.55 * vol, 0.4); }
+function tClap(t) { for (let i = 0; i < 3; i++) tNoise(t + i * 0.012, 0.05, 'bandpass', 1250, 1.1, 0.4); tNoise(t + 0.034, 0.18, 'bandpass', 1400, 0.9, 0.3, 0.5); }
+function tTamb(t, v) { tNoise(t, 0.09, 'bandpass', 8800, 2.5, 0.22 * v); tNoise(t, 0.05, 'highpass', 6000, 0.7, 0.1 * v); }
 function themeStep(s, t) {
-  const bar = Math.floor(s / 16) % 16, st = s % 16, [root, tri] = T_CH[bar % 8], full = bar >= 4;
-  // guitar: Travis picking — alternating bass on the beat, the chord picked between
-  const pick = { 0: root + 12, 2: tri[2], 4: root + 19, 6: tri[1], 8: root + 12, 10: tri[2] + (bar % 2 ? 0 : 12), 12: root + 19, 14: tri[0] + 12 };
-  const lickBar = bar % 4 === 3;
-  if (pick[st] != null && !(lickBar && st >= 8)) tPluck(t, pick[st], st % 4 === 0 ? 0.95 : 0.6);
-  if (st === 7 && bar % 2) tPluck(t, tri[1] + 12, 0.35);
-  if (lickBar) for (const [ls, m] of T_LICK) if (st === ls) tPluck(t, m, 0.75, ls === 8 || ls === 13 ? 2 : 0);
-  // whistle
-  for (const [b, s0, m, l] of T_WHISTLE) if (b === bar && s0 === st) { const i = T_WHISTLE.findIndex(w => w[0] === b && w[1] === s0), prev = i > 0 && T_WHISTLE[i - 1][0] >= b - 1 ? T_WHISTLE[i - 1][2] : 0; tWhistle(t, m, l * T_16, prev); }
-  // drums + 808 come in at bar 5 (lazy swing on the off-beats)
-  if (full) {
-    const sw = st % 2 ? T_16 * 0.18 : 0;
-    if (st === 0 || st === 10 || (st === 7 && bar % 2 === 0)) tKick(t, root);
-    if (st === 4 || st === 12) tClap(t);
-    if (st % 2 === 0 || (bar % 4 === 3 && st >= 12)) tNoise(t + sw, st % 4 === 2 ? 0.07 : 0.035, 'highpass', 7800, 0.8, st % 4 === 2 ? 0.16 : 0.09);
-    if (bar % 8 === 7 && st === 14) tNoise(t, 0.5, 'highpass', 4000, 0.5, 0.12, 0.6); // cymbal swell into the next phrase
+  const bar = Math.floor(s / 16) % 16, st = s % 16, rs = (bar % 2) * 16 + st, chorus = bar >= 8 && bar < 12, intro = bar < 4;
+  const sw = st % 2 ? T_16 * T_SW : 0, tt = t + sw;
+  if (!chorus) {
+    const turn = bar % 4 === 3 && st >= 12;
+    for (const e of T_RIFF) if (e[0] === rs && !(turn && e[0] >= 28)) tPluck(tt, e[1], e[3], e[2], e[4] || 0);
+    if (turn) for (const e of T_TURN) if (e[0] === rs) tPluck(tt, e[1], e[3], e[2], e[4] || 0);
+    if (!intro && (st === 0 || st === 8)) tBass(tt, 28, T_16 * (st === 0 ? 5 : 3.5));
+    if (!intro && rs === 28) tBass(tt, 31, T_16 * 1.8);
+  } else {
+    const root = T_CHORUS[bar - 8];
+    if (T_STRUM[st] != null) tPower(tt, root, T_STRUM[st], st === 8 || st === 12);
+    if (st === 0 || st === 6 || st === 10) tBass(tt, root - 12, T_16 * (st === 0 ? 5.5 : 3.5));
+    if (bar === 11) for (const e of T_LEAD) if (e[0] === st) tPluck(tt, e[1], e[3], e[2], 0, THEME.gtr, 1.2);
   }
+  // drums: stomp + clap in the intro (from bar 3), then the full groove
+  if (intro) { if (bar >= 2) { if (st === 0 || st === 8) tKick(tt); if (st === 4 || st === 12) tClap(tt); } return; }
+  if (st === 0 || st === 8 || (st === 10 && bar % 2)) tKick(tt);
+  if (st === 4 || st === 12) { tSnare(tt, chorus ? 1.1 : 0.9); tClap(tt); }
+  if (st % 2 === 0) tTamb(tt, st % 4 === 2 ? 1 : 0.6);
+  if (chorus && st === 0) tNoise(tt, 1.1, 'highpass', 5200, 0.5, 0.2, 0.6); // crash
+  if (bar === 7 && st >= 12) tSnare(tt, 0.55 + (st - 12) * 0.15); // fill into the chorus
 }
 function themeSched() {
   const c = AU.ctx; if (!THEME.on || !c) return;
@@ -11414,7 +11420,7 @@ THEME.start = function () {
   if (THEME.on || !AU.ctx || !settings.sound || settings.theme === false) return;
   if (!THEME.out) themeBuild();
   const c = AU.ctx; THEME.on = true; THEME.step = 0; THEME.nextT = c.currentTime + 0.12;
-  THEME.out.gain.cancelScheduledValues(c.currentTime); THEME.out.gain.setValueAtTime(THEME.out.gain.value, c.currentTime); THEME.out.gain.linearRampToValueAtTime(0.62, c.currentTime + 1.5);
+  THEME.out.gain.cancelScheduledValues(c.currentTime); THEME.out.gain.setValueAtTime(THEME.out.gain.value, c.currentTime); THEME.out.gain.linearRampToValueAtTime(0.55, c.currentTime + 1.5);
   clearInterval(THEME.iv); THEME.iv = setInterval(themeSched, 50); themeSched(); themeUI();
 };
 THEME.stop = function (fade = 1.6) {
