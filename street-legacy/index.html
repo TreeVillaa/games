@@ -372,7 +372,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-0836</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-1835</div>
   </div>
 </div>
 
@@ -595,6 +595,14 @@ const QUAL = {
 };
 const QORDER = ['low', 'medium', 'high', 'ultra'];
 if (!QUAL[settings.quality]) settings.quality = 'medium';
+// crash guard: if the phone closed the page (out of memory) while loading or starting play, come back on a lighter setting
+const CRASHED = (() => { const g = store.get('sl.guard', null); return !!(g && Date.now() - g < 10 * 60e3); })();
+const CRASH_FROM = settings.quality;
+if (CRASHED && settings.quality !== 'low') { settings.quality = 'low'; store.set('sl.settings', settings); }
+store.set('sl.guard', Date.now());
+let guardT = 0, crashNote = CRASHED && CRASH_FROM !== 'low';
+function armGuard(sec = 25) {
+  if (crashNote && sec > 8) { crashNote = false; setTimeout(() => toast('PHONE RAN LOW ON MEMORY - GRAPHICS SWITCHED TO LOW (CHANGE IN SETTINGS)', 6), 1800); } store.set('sl.guard', Date.now()); clearTimeout(guardT); guardT = setTimeout(() => store.set('sl.guard', null), sec * 1000); }
 
 // ---------------------------------------------------------------- renderer
 const canvas = $('c');
@@ -999,10 +1007,11 @@ function flushBatches() {
     const { key, tier, n } = b; if (!n) continue;
     const material = M[key] || M.signs[key];
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(b.P.slice(0, n * 3), 3));
-    geo.setAttribute('normal', new THREE.BufferAttribute(b.N.slice(0, n * 3), 3, true));
-    geo.setAttribute('uv', new THREE.BufferAttribute(b.U.slice(0, n * 2), 2));
-    geo.setAttribute('color', new THREE.BufferAttribute(b.C.slice(0, n * 3), 3, true));
+    // views, not copies: the build buffers go straight to the graphics chip and are dropped after upload
+    geo.setAttribute('position', new THREE.BufferAttribute(b.P.subarray(0, n * 3), 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(b.N.subarray(0, n * 3), 3, true));
+    geo.setAttribute('uv', new THREE.BufferAttribute(b.U.subarray(0, n * 2), 2));
+    geo.setAttribute('color', new THREE.BufferAttribute(b.C.subarray(0, n * 3), 3, true));
     b.P = b.N = b.U = b.C = null;
     geo.computeBoundingSphere(); geo.computeBoundingBox();
     for (const k in geo.attributes) geo.attributes[k].onUpload(freeArray);
@@ -6085,7 +6094,7 @@ function refreshMissionList() {
   const ms = save.missions || {};
   for (const id of [1]) { const b = $('mBtn' + id), open = id === 1 || ms[id - 1]; b.classList.toggle('locked', !open); b.querySelector('.st').textContent = ms[id] ? 'PASSED' : open ? '' : 'LOCKED'; }
 }
-function continueGame() {
+function continueGame() { armGuard();
   const s = save.pos; if (!s) return startFreeRoam();
   AU.musicOff(); fadeOut(() => {
     resetWorld(); MS.free = true; MS.stage = 9; MS.id = 0; clearMissionEnts();
@@ -6106,7 +6115,7 @@ function clearGore() {
   if (DEC) { for (const d of DEC.list) scene.remove(d); DEC.list.length = 0; }
   CAS.list.length = 0;
 }
-function startMission(id = 1) {
+function startMission(id = 1) { armGuard();
   id = 1; // only one mission for now
   AU.musicOff(); fadeOut(() => {
     resetWorld(); MS.id = id;
@@ -6122,7 +6131,7 @@ function startMission(id = 1) {
     fadeIn();
   });
 }
-function startFreeRoam() {
+function startFreeRoam() { armGuard();
   AU.musicOff(); fadeOut(() => {
     resetWorld(); MS.free = true; MS.stage = 9; MS.id = 0; clearMissionEnts(); syncOwned(); W.suppressed = !!save.glock; W.infinite = true;
     car.set(HOME.x, HOME.z + 3, Math.PI);
@@ -6960,16 +6969,17 @@ async function boot() {
     ['Mixing paint', buildTextures], ['Preparing materials', buildMaterials], ['Painting the Texas sky', buildSky], ['Grading the land', buildGround],
     ['Paving FM 427', () => { buildRoadGraph(); buildRoads(); }], ['Building Ritter Feed & Supply', buildWarehouse],
     ['Raising the water tower', buildLandmarks], ['Building the airports', buildAirports], ['Building San Felipe, Westlake and the Port of Galveston', () => { buildTowns(); buildRoofHelipads(); }], ['Opening the car dealerships', buildDealerships], ['Filling the rivers and the Gulf', buildWaterLife], ['Setting up the beaches', buildBeaches], ['Building houses', placeHouses], ['Putting up bus stops', buildBusStops], ['Planting mesquite trees', buildTrees], ['Growing brush and wildflowers', buildScrub], ['Growing grass', buildGrass],
-    ['Assembling the state', () => { flushBatches(); snapshotStatics(); }], ['Drawing the map', renderMapCanvas], ['Fueling the Corolla', () => { initSkyLife(); spawnActors(); if (save.carId && save.carId !== 'corolla' && CARMAP[save.carId]) swapPlayerCar(save.carId, CAR_START.x, CAR_START.z, CAR_START.h); spawnAirportPeople(); buildMarker(); initCombat(); renderWanted(); }],
-    ['Photographing the state from above', renderSatMap], ['Loading the world into the graphics chip', uploadWorld], ['Warming up', () => { applyQuality(); camera.position.set(-830, 20, -200); camera.lookAt(-860, 0, -250); renderer.compile(scene, camera); renderer.render(scene, camera); }],
+    ['Assembling the state', () => { flushBatches(); snapshotStatics(); }], ['Loading the world into the graphics chip', uploadWorld], ['Drawing the map', renderMapCanvas], ['Fueling the Corolla', () => { initSkyLife(); spawnActors(); if (save.carId && save.carId !== 'corolla' && CARMAP[save.carId]) swapPlayerCar(save.carId, CAR_START.x, CAR_START.z, CAR_START.h); spawnAirportPeople(); buildMarker(); initCombat(); renderWanted(); }],
+    ['Photographing the state from above', renderSatMap], ['Loading the people and cars into the graphics chip', uploadWorld], ['Warming up', () => { applyQuality(); camera.position.set(-830, 20, -200); camera.lookAt(-860, 0, -250); renderer.compile(scene, camera); renderer.render(scene, camera); }],
   ];
   for (let i = 0; i < steps.length; i++) {
     $('loadLabel').textContent = steps[i][0] + '…';
     $('barFill').style.width = (i / steps.length * 100) + '%';
     await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
     steps[i][1]();
+    if (window.__memProbe) window.__memProbe(steps[i][0]);
   }
-  $('barFill').style.width = '100%'; $('loadLabel').textContent = 'Ready';
+  $('barFill').style.width = '100%'; $('loadLabel').textContent = 'Ready'; armGuard(8);
   const wait = Math.max(0, 3600 - (performance.now() - t0));
   await new Promise(r => setTimeout(r, wait + 300));
   clearInterval(tipIv);
