@@ -372,7 +372,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-1835</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-1854</div>
   </div>
 </div>
 
@@ -602,7 +602,7 @@ if (CRASHED && settings.quality !== 'low') { settings.quality = 'low'; store.set
 store.set('sl.guard', Date.now());
 let guardT = 0, crashNote = CRASHED && CRASH_FROM !== 'low';
 function armGuard(sec = 25) {
-  if (crashNote && sec > 8) { crashNote = false; setTimeout(() => toast('PHONE RAN LOW ON MEMORY - GRAPHICS SWITCHED TO LOW (CHANGE IN SETTINGS)', 6), 1800); } store.set('sl.guard', Date.now()); clearTimeout(guardT); guardT = setTimeout(() => store.set('sl.guard', null), sec * 1000); }
+  if (crashNote && sec > 8) { crashNote = false; setTimeout(() => toast('PHONE RAN LOW ON MEMORY - GRAPHICS SWITCHED TO LOW (CHANGE IN SETTINGS)', 7), 3500); } store.set('sl.guard', Date.now()); clearTimeout(guardT); guardT = setTimeout(() => store.set('sl.guard', null), sec * 1000); }
 
 // ---------------------------------------------------------------- renderer
 const canvas = $('c');
@@ -1788,12 +1788,12 @@ function cityLights(R) {
     }
   }
 }
-function buildTowns() {
+function* buildTowns() { // a generator: the loader rests between towns so the phone can clean up memory
   const R = rng(2024);
-  for (const t of TOWNS) cityBlocks(t, R);
-  cityLights(R);
-  streetLife(R);
-  buildServices();
+  for (const t of TOWNS) { cityBlocks(t, R); yield t.name; }
+  cityLights(R); yield 'street lights';
+  streetLife(R); yield 'street life';
+  buildServices(); yield 'hospitals, police and fire stations';
   // ---- Westlake: golf course in the valley
   {
     const greens = [[612, 222], [632, 210], [652, 232], [676, 220], [690, 238], [640, 246]];
@@ -6965,10 +6965,13 @@ async function boot() {
   let ti = 0; $('tip').textContent = TIPS[0]; const tipIv = setInterval(() => { ti = (ti + 1) % TIPS.length; $('tip').textContent = TIPS[ti]; }, 3200);
   applyControls(); refreshSettings();
   const t0 = performance.now();
+  // phones: rest between loading steps so the browser can clear leftover memory before the next big step
+  const GAP = LITE ? (CRASHED ? 700 : 400) : 30;
+  const rest = (ms = GAP) => new Promise(r => setTimeout(() => requestAnimationFrame(() => r()), ms));
   const steps = [
     ['Mixing paint', buildTextures], ['Preparing materials', buildMaterials], ['Painting the Texas sky', buildSky], ['Grading the land', buildGround],
     ['Paving FM 427', () => { buildRoadGraph(); buildRoads(); }], ['Building Ritter Feed & Supply', buildWarehouse],
-    ['Raising the water tower', buildLandmarks], ['Building the airports', buildAirports], ['Building San Felipe, Westlake and the Port of Galveston', () => { buildTowns(); buildRoofHelipads(); }], ['Opening the car dealerships', buildDealerships], ['Filling the rivers and the Gulf', buildWaterLife], ['Setting up the beaches', buildBeaches], ['Building houses', placeHouses], ['Putting up bus stops', buildBusStops], ['Planting mesquite trees', buildTrees], ['Growing brush and wildflowers', buildScrub], ['Growing grass', buildGrass],
+    ['Raising the water tower', buildLandmarks], ['Building the airports', buildAirports], ['Building San Felipe, Westlake and the Port of Galveston', function* () { yield* buildTowns(); buildRoofHelipads(); }], ['Opening the car dealerships', buildDealerships], ['Filling the rivers and the Gulf', buildWaterLife], ['Setting up the beaches', buildBeaches], ['Building houses', placeHouses], ['Putting up bus stops', buildBusStops], ['Planting mesquite trees', buildTrees], ['Growing brush and wildflowers', buildScrub], ['Growing grass', buildGrass],
     ['Assembling the state', () => { flushBatches(); snapshotStatics(); }], ['Loading the world into the graphics chip', uploadWorld], ['Drawing the map', renderMapCanvas], ['Fueling the Corolla', () => { initSkyLife(); spawnActors(); if (save.carId && save.carId !== 'corolla' && CARMAP[save.carId]) swapPlayerCar(save.carId, CAR_START.x, CAR_START.z, CAR_START.h); spawnAirportPeople(); buildMarker(); initCombat(); renderWanted(); }],
     ['Photographing the state from above', renderSatMap], ['Loading the people and cars into the graphics chip', uploadWorld], ['Warming up', () => { applyQuality(); camera.position.set(-830, 20, -200); camera.lookAt(-860, 0, -250); renderer.compile(scene, camera); renderer.render(scene, camera); }],
   ];
@@ -6976,9 +6979,12 @@ async function boot() {
     $('loadLabel').textContent = steps[i][0] + '…';
     $('barFill').style.width = (i / steps.length * 100) + '%';
     await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
-    steps[i][1]();
+    const it = steps[i][1]();
+    if (it && typeof it.next === 'function') for (let s = it.next(); !s.done; s = it.next()) { if (typeof s.value === 'string') $('loadLabel').textContent = 'Building ' + s.value + '…'; await rest(); }
+    await rest();
     if (window.__memProbe) window.__memProbe(steps[i][0]);
   }
+  if (LITE) { $('loadLabel').textContent = 'Settling in…'; await rest(1500); }
   $('barFill').style.width = '100%'; $('loadLabel').textContent = 'Ready'; armGuard(8);
   const wait = Math.max(0, 3600 - (performance.now() - t0));
   await new Promise(r => setTimeout(r, wait + 300));
