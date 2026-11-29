@@ -162,6 +162,8 @@
   body.dead #hud > *:not(#deadred) { opacity: 0; transition: opacity .6s; }
   #tThrust { display: none; right: 214px; bottom: max(18px, env(safe-area-inset-bottom)); width: 76px; height: 76px; border-radius: 16px; background: rgba(40,140,220,.55); font: 900 .72rem system-ui; }
   body.roadster.incar #tThrust, body.roadster.inair #tThrust { display: flex !important; }
+  #tHop { display: none; right: 214px; bottom: max(18px, env(safe-area-inset-bottom)); width: 76px; height: 76px; border-radius: 16px; background: rgba(150,40,200,.6); font: 900 .8rem system-ui; }
+  body.hydro.incar #tHop { display: flex !important; }
   #busPill { position: absolute; left: 50%; top: max(10px, env(safe-area-inset-top)); transform: translateX(-50%); padding: 7px 14px; border-radius: 999px; background: rgba(28,90,200,.9); color: #fff; font: 900 .8rem system-ui, sans-serif; letter-spacing: .08em; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
   .phone { width: min(300px, 86vw); max-height: 92vh; overflow: auto; border-radius: 34px; padding: 12px 14px 16px; background: linear-gradient(180deg, #1b1430, #0d0a18); border: 3px solid #3a3050; box-shadow: 0 20px 60px rgba(0,0,0,.6), inset 0 0 0 2px #000; }
   .pbar { display: flex; justify-content: space-between; color: #cfc6e0; font: 800 .75rem system-ui, sans-serif; padding: 2px 10px 10px; }
@@ -384,7 +386,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-2001</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-2036</div>
   </div>
 </div>
 
@@ -543,6 +545,7 @@
   <button class="tb" id="tWeapon"><svg viewBox="0 0 32 32" aria-hidden="true" class="ic"><path fill="currentColor" d="M4 9h20l2 2h2v4H17l-1 2h-3l-2 7H5l2.5-8.5L4 15z"/><rect x="12" y="15" width="3" height="3" fill="rgba(0,0,0,.4)"/></svg><span>WEAPON</span></button>
   <button class="tb" id="tStomp"><svg viewBox="0 0 32 32" aria-hidden="true" class="ic"><path fill="currentColor" d="M9 3h8v12l8 4c2 1 3 2.5 3 4.5V26H6V20c0-2 1-3 3-4z"/><rect x="5" y="26" width="24" height="3" rx="1" fill="currentColor" opacity=".7"/></svg><span>STOMP</span></button>
   <button class="tb" id="tThrust"><span>THRUST</span></button>
+  <button class="tb" id="tHop"><span>HOP</span></button>
   <button class="tb" id="tLeft"><svg viewBox="0 0 32 32" aria-hidden="true" class="ic" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L10 16l10 10"/></svg></button>
   <button class="tb" id="tRight"><svg viewBox="0 0 32 32" aria-hidden="true" class="ic" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6l10 10-10 10"/></svg></button>
 </div>
@@ -2337,6 +2340,7 @@ function hollowShell(L, o) {
   for (const dr of doors) {
     if (dr.x - dr.w / 2 > x + 0.05) wall(x, zf - t, dr.x - dr.w / 2, zf, 0, h);
     wall(dr.x - dr.w / 2, zf - t, dr.x + dr.w / 2, zf, dr.h, h);
+    if (dr.w <= 7.6 && dr.h <= 4.2 && L.rot != null) addGlassDoor(L, dr.x, zf - t / 2, dr.w, dr.h);
     x = dr.x + dr.w / 2;
   }
   if (x < w / 2 - 0.05) wall(x, zf - t, w / 2, zf, 0, h);
@@ -8111,7 +8115,7 @@ Object.assign(AU, {
     const k = Math.min(1, dt * 10);
     const set = (p, v) => p.setTargetAtTime(v, this.ctx.currentTime, 0.03);
     const drive = (E, v, gain) => {
-      const sn = v.snd || {}, ev = !!sn.ev, rpm = Math.max(500, v.rpm || 800), load = v.pedal || 0, f = ev ? 140 + (v.speed || 0) * 16 : rpm / 60 * ((sn.cyl || 4) / 2) * (sn.pitch || 1);
+      const sn = v.snd || {}, ev = !!sn.ev, lope = sn.lope && (v.rpm || 800) < 2200 ? 1 + sn.lope * 0.09 * Math.sin(performance.now() * 0.0105) * Math.sin(performance.now() * 0.0031 + 1) : 1, rpm = Math.max(500, v.rpm || 800) * lope, load = v.pedal || 0, f = ev ? 140 + (v.speed || 0) * 16 : rpm / 60 * ((sn.cyl || 4) / 2) * (sn.pitch || 1);
       for (const o of E.osc) set(o.o.frequency, f * o.mul);
       set(E.pulse.frequency, f);
       set(E.lp.frequency, 180 + rpm * 0.32 + load * 1700);
@@ -10411,7 +10415,10 @@ function buildDealerships() {
   const fw = TOWNS.find(t => t.name === 'Fort Worth'), fx = (fw.X1 + fw.X2) / 2, fz = (fw.Z1 + fw.Z2) / 2;
   const near = cands.filter(c => Math.hypot(c.x - fx, c.z - fz) < 2600).sort((a, b) => Math.hypot(a.x - fx, a.z - fz) - Math.hypot(b.x - fx, b.z - fz));
   for (const c of near) if (ok(c, 26)) { buildDealer(c, true, R); break; }
-  for (const c of cands) { if (DEALERS.length >= (LITE ? 5 : 7)) break; if (DEALERS.some(d => Math.hypot(d.x - c.x, d.z - c.z) < 1500)) continue; if (!ok(c, 26)) continue; buildDealer(c, false, R); }
+  // Don's Classics: the one classic-car lot, in Redneck County (near the middle of the map, away from Ritter's and home)
+  { const rc = cands.filter(c => Math.hypot(c.x, c.z) < 1400 && Math.hypot(c.x - PLAYER_START.x, c.z - PLAYER_START.z) > 260 && Math.hypot(c.x - HOME.x, c.z - HOME.z) > 160).sort((a, b) => Math.hypot(a.x - 300, a.z + 250) - Math.hypot(b.x - 300, b.z + 250));
+    for (const c of rc) if (ok(c, 31)) { buildDons(c, R); break; } }
+  for (const c of cands) { if (DEALERS.length >= (LITE ? 6 : 8)) break; if (DEALERS.some(d => Math.hypot(d.x - c.x, d.z - c.z) < 1500)) continue; if (!ok(c, 26)) continue; buildDealer(c, false, R); }
 }
 const DISPLAY = {};
 function displayCar(c, x, z, h, turn) { // one model per car, cloned (clones share geometry and materials)
@@ -10437,7 +10444,7 @@ function buildDealer(c, special, R) {
   for (let x = -24; x <= 24; x += 6) { P('steel', new THREE.CylinderGeometry(0.05, 0.05, 4, 6), x, 2, 24.5, 0xc8ccd2); P('paint', boxG(1.2, 0.8, 0.02), x + 0.6, 3.5, 24.5, [0xc8102e, 0xf2f2ee, 0x1c3a8a][((x + 24) / 6) % 3]); }
   // inside: cars on turntables, sales desks, a lounge, coffee, the owner's glass office
   furnitureMats();
-  const pool = CARS.filter(k => k.id !== 'corolla' && (special || !k.special));
+  const pool = CARS.filter(k => k.id !== 'corolla' && !k.classic && (special || !k.special));
   const showIn = special ? pool.filter(k => k.special).concat(pool.filter(k => !k.special).slice(0, 1)) : pool;
   const inside = special ? [[-11, z0 + 7], [-3.5, z0 + 7], [4, z0 + 7]] : [[-9, z0 + 7], [0, z0 + 7]];
   inside.forEach(([x, zz], i) => { P('steel', new THREE.CylinderGeometry(3.0, 3.1, 0.3, 32), x, 0.15, zz, 0xb8bcc2); P('emit', new THREE.TorusGeometry(3.05, 0.04, 6, 48).rotateX(Math.PI / 2), x, 0.31, zz, 0x9ad8ff); const [wx, wz] = W(x, zz); displayCar(showIn[(i * 3 + (special ? 0 : DEALERS.length)) % showIn.length], wx, wz, c.rot + i, true); col(x - 2.6, zz - 2.6, x + 2.6, zz + 2.6, 1.4); });
@@ -10474,23 +10481,36 @@ function fillDealer() {
   const D = DEAL_CUR; $('shopPanel').querySelector('h2').textContent = D.special ? 'PRESTIGE AUTO GALLERY' : 'LONE STAR MOTORS';
   $('shopPanel').querySelector('.sub').innerHTML = 'Cash: <b id="shopCash" style="color:#7dff9c">$' + save.cash.toLocaleString('en-US') + '</b> · Your new car is delivered right outside';
   const own = save.cars || {}, el = $('shopList'); el.innerHTML = '';
-  for (const c of CARS) { if (c.id === 'corolla' || (c.special && !D.special)) continue;
+  if (D.classic) { fillClassic(D); menuShowSel(); return; }
+  for (const c of CARS) { if (c.id === 'corolla' || c.classic || (c.special && !D.special)) continue;
     const b = document.createElement('button'); b.className = 'btn kb'; b.dataset.act = 'x:carBuy:' + c.id;
     b.innerHTML = `<span>${c.name}<br><small>${c.hp} hp · ${c.top} mph · ${c.snd.ev ? 'electric' : c.snd.cyl === 16 ? 'W16' : c.snd.cyl === 6 ? 'flat-six' : 'V' + c.snd.cyl}${c.awd ? ' · AWD' : ''}${c.thrust ? ' · FLIES' : ''}</small></span><span class="val">${own[c.id] ? 'OWNED' : '$' + c.price.toLocaleString('en-US')}</span>`; el.appendChild(b); }
   menuShowSel();
 }
 EXT.carBuy = id => {
   const c = CARMAP[id]; save.cars = save.cars || {};
-  if (!save.cars[id]) { if (save.cash < c.price) { toast('NOT ENOUGH CASH', 1.4); AU.beep(200, 0.2, 'square', 0.08); return; } save.cash -= c.price; save.cars[id] = true; AU.beep(660, 0.08, 'triangle', 0.15); AU.beep(990, 0.12, 'triangle', 0.15, 0.08); }
+  if (!save.cars[id]) { const price = classicPrice(c); if (save.cash < price) { toast('NOT ENOUGH CASH', 1.4); AU.beep(200, 0.2, 'square', 0.08); return; } save.cash -= price; save.cars[id] = true; AU.beep(660, 0.08, 'triangle', 0.15); AU.beep(990, 0.12, 'triangle', 0.15, 0.08); }
   const o = DEAL_CUR.out; swapPlayerCar(id, o.x, o.z, o.h); show('play'); setWaypoint(o.x, o.z);
   toast('YOUR ' + c.name.toUpperCase() + ' IS OUT FRONT', 2.6);
 };
+function fillClassic(D) {
+  $('shopPanel').querySelector('h2').textContent = "DON'S CLASSICS";
+  $('shopPanel').querySelector('.sub').innerHTML = 'Cash: <b id="shopCash" style="color:#7dff9c">$' + save.cash.toLocaleString('en-US') + '</b> · Normal, or the hydraulic version (+$30,000) that hops';
+  const own = save.cars || {}, el = $('shopList'); el.innerHTML = '';
+  for (const c of CARS) { if (!c.classic || c.hyd) continue; const h = CARMAP[c.id + 'h'];
+    const row = (car, label, price) => { const b = document.createElement('button'); b.className = 'btn kb'; b.dataset.act = 'x:carBuy:' + car.id;
+      b.innerHTML = `<span>${label}<br><small>${car.hp} hp · ${car.top} mph · V8${car.hyd ? ' · HYDRAULICS: HOP' : ''}</small></span><span class="val">${own[car.id] ? 'OWNED' : '$' + price.toLocaleString('en-US')}</span>`; el.appendChild(b); };
+    row(c, c.name + ' — normal version', c.price);
+    if (h) row(h, 'Buy hydraulic version (+$30,000)', own[c.id] ? 30000 : h.price);
+  }
+}
+const classicPrice = c => c.hyd && c.base && save.cars && save.cars[c.base] ? 30000 : c.price;
 // ---- Garage app: bring any car you own to the road next to you
 function garagePhoneHTML() {
   const own = Object.assign({ corolla: true }, save.cars || {});
   let h = `<div class="busapp"><div class="bh">GARAGE</div><div class="bs">Driving<b>${(car.spec || CARS[0]).name}</b></div>`;
   for (const c of CARS) if (own[c.id]) h += `<button class="btn ${car.spec && car.spec.id === c.id ? 'primary' : ''}" data-act="x:carDeliver:${c.id}">${c.name}</button>`;
-  return h + `<button class="btn" data-act="phHome">Back</button><small class="note">Buy more cars at Lone Star Motors — and the special Prestige Auto Gallery in Fort Worth.</small></div>`;
+  return h + `<button class="btn" data-act="phHome">Back</button><small class="note">Buy more cars at Lone Star Motors, the special Prestige Auto Gallery in Fort Worth, and Don's Classics in Redneck County.</small></div>`;
 }
 EXT.carDeliver = id => {
   if (P.inCar || P.air) { toast('GET OUT OF YOUR VEHICLE FIRST', 1.6); return; }
@@ -10789,6 +10809,195 @@ function emergVehicle(x, z, rot, type) {
 window.__EMERG = EMERG; window.__JACK = JACK; window.__startCarjack = a => startCarjack(a); window.__traffic = () => traffic; window.__tryVault = () => tryVault();
 window.__seq = () => seq;
 window.__ucj = dt => updateCarjack(dt);
+// ============================================================================
+//  DON'S CLASSICS (Redneck County): '64 and '65 Imperial hardtops and the
+//  El Rancho coupe-pickup, stock or as lowriders on hydraulics (+$30k) that hop.
+//  Also: automatic sliding glass doors on every walk-in building.
+// ============================================================================
+// ---- body styles: long, low early-60s hardtops and the car-based pickup
+Object.assign(VT, {
+  imp64: { L2: 2.68, HW: 1.0, WZ: [1.56, -1.44], wr: 0.35, archR: 0.41, floor: 0.17, crown: 0.012, taper: [0.03, 0.02], tyreW: 1.0, spokes: 5,
+    bot: [[-2.68, 0.36], [-2.45, 0.21], [2.42, 0.2], [2.68, 0.3]],
+    top: [[-2.68, 0.6], [-2.67, 0.84], [-2.58, 0.9], [-1.8, 0.92], [0.4, 0.92], [1.6, 0.91], [2.4, 0.89], [2.62, 0.85], [2.68, 0.72]],
+    tubs: [[-1.45, 0.95, 0.42]], gh: [[-1.6, 0.92], [-1.3, 1.12], [-1.0, 1.29], [-0.65, 1.36], [0.05, 1.37], [0.38, 1.33], [0.68, 1.15], [0.98, 0.92]],
+    roofHW: 0.64, wind: [0.3, 0.98], rear: [-1.6, -0.95], sides: [[-0.92, 0.28]], door: [-0.85, 0.96], lowerDoor: null,
+    head: { z: [2.6, 2.68], j: [19, 22] }, tail: { z: [-2.68, -2.6], j: [17, 22] }, grille: { y0: 0.42, y1: 0.78, w: 1.8, chrome: true }, intake: { y0: 0.3, y1: 0.36, w: 1.2 }, plateY: [0.42, 0.62] },
+  elcam: { L2: 2.55, HW: 0.98, WZ: [1.5, -1.4], wr: 0.35, archR: 0.41, floor: 0.2, crown: 0.012, taper: [0.03, 0.02], tyreW: 1.0, spokes: 5,
+    bot: [[-2.55, 0.4], [-2.35, 0.23], [2.3, 0.22], [2.55, 0.32]],
+    top: [[-2.55, 0.66], [-2.53, 0.9], [-2.45, 0.94], [-0.9, 0.95], [1.5, 0.94], [2.3, 0.92], [2.5, 0.86], [2.55, 0.74]],
+    tubs: [[-0.75, 1.0, 0.45], [-2.4, -0.88, 0.55]], gh: [[-0.86, 0.95], [-0.84, 1.18], [-0.7, 1.34], [0.1, 1.37], [0.42, 1.31], [0.72, 1.12], [1.0, 0.95]],
+    roofHW: 0.64, wind: [0.38, 1.0], rear: [-0.85, -0.74], sides: [[-0.62, 0.32]], door: [-0.7, 0.98], lowerDoor: null,
+    head: { z: [2.45, 2.55], j: [19, 22] }, tail: { z: [-2.55, -2.47], j: [17, 22] }, grille: { y0: 0.44, y1: 0.76, w: 1.7, chrome: true }, intake: { y0: 0.3, y1: 0.36, w: 1.2 }, plateY: [0.44, 0.62] },
+});
+// '65: longer, rounder, the fastback-style roof
+VT.imp65 = deriveVT(VT.imp64, 1.012, 0.99, 0.98, { crown: 0.03, taper: [0.08, 0.05],
+  gh: [[-1.85, 0.91], [-1.4, 1.08], [-0.95, 1.27], [-0.55, 1.35], [0.12, 1.36], [0.42, 1.31], [0.72, 1.13], [1.0, 0.91]].map(([z, y]) => [z * 1.012, y]), rear: [-1.85 * 1.012, -1.0] });
+// lowrider versions: small wire wheels, slammed
+for (const k of ['imp64', 'imp65', 'elcam']) VT[k + 'L'] = deriveVT(VT[k], 1, 1, 1, { wr: 0.31, archR: 0.41, tyreW: 0.85, spokes: 24, caliper: null });
+// ---- the cars (made-up badges on the real thing: period V8s, real power and top speed)
+const CLASSIC = [
+  { id: 'imp64', name: "Cheval Imperial '64 SS", price: 40000, body: 'imp64', color: 0x7a0c18, hp: 300, top: 120, mass: 1650, snd: { cyl: 8, bright: 0.55, loud: 1.3, lope: 1 }, classic: true },
+  { id: 'imp64h', base: 'imp64', name: "Cheval Imperial '64 Lowrider", price: 70000, body: 'imp64L', color: 0x4a1a6a, hp: 300, top: 115, mass: 1750, snd: { cyl: 8, bright: 0.55, loud: 1.3, lope: 1 }, classic: true, hyd: true },
+  { id: 'imp65', name: "Cheval Imperial '65 SS", price: 40000, body: 'imp65', color: 0x16305a, hp: 325, top: 125, mass: 1680, snd: { cyl: 8, bright: 0.6, loud: 1.35, lope: 0.8 }, classic: true },
+  { id: 'imp65h', base: 'imp65', name: "Cheval Imperial '65 Lowrider", price: 70000, body: 'imp65L', color: 0x0d6a5a, hp: 325, top: 118, mass: 1780, snd: { cyl: 8, bright: 0.6, loud: 1.35, lope: 0.8 }, classic: true, hyd: true },
+  { id: 'elcam', name: 'Cheval El Rancho', price: 20000, body: 'elcam', color: 0xd8c8a0, hp: 220, top: 112, mass: 1520, snd: { cyl: 8, bright: 0.5, loud: 1.2, lope: 1.2 }, classic: true },
+  { id: 'elcamh', base: 'elcam', name: 'Cheval El Rancho Lowrider', price: 50000, body: 'elcamL', color: 0xb8860b, hp: 220, top: 108, mass: 1600, snd: { cyl: 8, bright: 0.5, loud: 1.2, lope: 1.2 }, classic: true, hyd: true },
+];
+for (const c of CLASSIC) { CARS.push(c); CARMAP[c.id] = c; }
+// ---- period details: chrome bumpers, quad round headlights, triple round tail lights, side spear, wire wheels
+function classicTrim(m, c) {
+  const V = VT[m.kind], L2 = V.L2, HW = V.HW, g = new THREE.Group();
+  const chrome = std({ color: 0xe8ecf0, metalness: 1, roughness: 0.12 });
+  const box = (w, h, d, mt, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mt); o.position.set(x, y, z); g.add(o); return o; };
+  const disc = (r, mt, x, y, z, back) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.05, 16), mt); o.rotation.x = Math.PI / 2; o.position.set(x, y, z); g.add(o); const rim = new THREE.Mesh(new THREE.TorusGeometry(r, 0.014, 6, 18), chrome); rim.position.set(x, y, z + (back ? -0.026 : 0.026)); g.add(rim); };
+  box(HW * 2 + 0.04, 0.12, 0.14, chrome, 0, 0.36, L2 + 0.02); box(HW * 2 + 0.04, 0.12, 0.14, chrome, 0, 0.38, -L2 - 0.02); // bumpers
+  for (const s of [-1, 1]) { box(0.1, 0.1, 0.18, chrome, s * HW * 0.98, 0.36, L2 - 0.04); box(0.1, 0.1, 0.18, chrome, s * HW * 0.98, 0.38, -L2 + 0.04); }
+  for (const s of [-1, 1]) for (const dx of [0.52, 0.8]) disc(0.085, m.head && m.head.isMaterial ? m.head : chrome, s * dx, 0.66, L2 + 0.005, false); // quad headlights
+  const tm = m.tail && m.tail.isMaterial ? m.tail : std({ color: 0xa00000, emissive: 0x600000 });
+  for (const s of [-1, 1]) for (const dx of m.kind.startsWith('elcam') ? [0.6, 0.82] : [0.42, 0.62, 0.82]) disc(0.075, tm, s * dx, 0.66, -L2 - 0.005, true); // round tail lights
+  for (const s of [-1, 1]) { box(0.02, 0.03, L2 * 1.7, chrome, s * (HW + 0.004), 0.74, 0); box(0.02, 0.025, 0.9, chrome, s * (HW + 0.004), 0.5, -L2 * 0.55); } // side spear + rear quarter trim
+  box(HW * 1.3, 0.02, 0.02, chrome, 0, 0.93, L2 - 0.15); // hood lip
+  if (m.kind.startsWith('elcam')) for (const s of [-1, 1]) box(0.04, 0.03, 1.55, chrome, s * (HW - 0.05), 0.96, -1.65); // bed rails
+  if (c.hyd) { // lowrider touches: gold wire-wheel centres, pinstripe, chain steering-wheel vibe on the dash
+    const gold = std({ color: 0xd8a830, metalness: 1, roughness: 0.2 });
+    for (const w of m.wheels) { const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.04, 3), gold); hub.rotation.z = Math.PI / 2; hub.position.x = w.front !== undefined ? 0 : 0; (w.spin || w.pivot || w).add(hub); }
+    for (const s of [-1, 1]) box(0.01, 0.012, L2 * 1.5, gold, s * (HW + 0.006), 0.84, 0);
+  }
+  m.body.add(g);
+}
+const _buildCarOf = buildCarOf;
+buildCarOf = function (c, o = {}) { const m = _buildCarOf(c, o); if (c.classic) classicTrim(m, c); return m; };
+// ---- lumpy cam: classic V8s idle with a lope (handled in the engine sound via snd.lope)
+// ---- HYDRAULICS: tap HOP (Y key / Y button). Stick forward = nose up, back = rear hop, left/right = side to side, centred = all four
+const HYD = { edge: false, padPrev: false, charge: 0 };
+const _sync = Vehicle.prototype.sync;
+Vehicle.prototype.sync = function () {
+  _sync.call(this);
+  const hy = this.hyd; if (!hy) return;
+  this.m.body.position.y += hy.y; this.m.body.rotation.x += hy.p; this.m.body.rotation.z += hy.r; this.m.group.position.y += hy.lift;
+};
+function hydOn(v) { return v && v.spec && v.spec.hyd; }
+function updateHydraulics(dt) {
+  document.body.classList.toggle('hydro', !!(P.inCar && hydOn(car)));
+  if (!hydOn(car)) { if (car && car.hyd) car.hyd = null; return; }
+  const hy = car.hyd || (car.hyd = { y: -0.07, vy: 0, p: 0, vp: 0, r: 0, vr: 0, lift: 0, vl: 0, last: 0 });
+  // controller Y
+  let padY = false; try { for (const p of navigator.getGamepads ? navigator.getGamepads() : []) if (p && p.buttons[3] && p.buttons[3].pressed) padY = true; } catch (e) {}
+  if (padY && !HYD.padPrev && P.inCar) HYD.edge = true; HYD.padPrev = padY;
+  if (HYD.edge && P.inCar && state === 'play') {
+    HYD.edge = false; const now = performance.now(), combo = now - hy.last < 900; hy.last = now;
+    const big = combo ? 1.35 : 1, slow = car.speed < 6 ? 1 : 0.5;
+    if (inp.my > 0.5) { hy.vp -= 4.2 * big; hy.vl += 1.6 * big * slow; }           // three-wheel nose up
+    else if (inp.my < -0.5) { hy.vp += 4.2 * big; hy.vl += 1.6 * big * slow; }      // rear hop
+    else if (Math.abs(inp.mx) > 0.5) { hy.vr += 3.8 * big * Math.sign(inp.mx); hy.vl += 0.9 * slow; } // side to side
+    else { hy.vy += 2.4; hy.vl += 3.1 * big * slow; }                                // all four off the ground
+    AU.hit && AU.hit(0.45, 120, 0.12); if (AU.ctx) { const t = AU.ctx.currentTime; AU.tone && AU.tone(t, 0.18, 'sawtooth', 220, 0.12, 520, 0.05); } // pump whine + clunk
+  }
+  // springs (soft and bouncy, like coils on a lowrider) and the whole car lifting off its wheels
+  hy.vy += (-60 * (hy.y + 0.07) - 4 * hy.vy) * dt; hy.y += hy.vy * dt;
+  hy.vp += (-55 * hy.p - 3.2 * hy.vp) * dt; hy.p += hy.vp * dt; hy.p = clamp(hy.p, -0.5, 0.5);
+  hy.vr += (-55 * hy.r - 3.2 * hy.vr) * dt; hy.r += hy.vr * dt; hy.r = clamp(hy.r, -0.35, 0.35);
+  hy.vl -= 9.8 * dt; hy.lift += hy.vl * dt;
+  if (hy.lift <= 0) { if (hy.vl < -2.2) { hy.vl = -hy.vl * 0.32; hy.vy -= 1.5; shakeAmt = Math.max(shakeAmt, 0.12); AU.hit && AU.hit(0.35, 90, 0.2); } else hy.vl = 0; hy.lift = 0; }
+}
+animated.push({ u(dt) { updateHydraulics(dt); } });
+$('tHop').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); HYD.edge = true; });
+addEventListener('keydown', e => { if (e.code === 'KeyY' && !e.repeat && P.inCar) HYD.edge = true; });
+// ============================================================================
+//  DON'S CLASSICS — a warehouse showroom in Redneck County
+// ============================================================================
+let DONSIGN = null;
+function buildDons(c, R) {
+  if (!DONSIGN) DONSIGN = signMat('dons', 1024, 256, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#2a0a06'); gr.addColorStop(1, '#5a1a0a'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#f2c040'; g.lineWidth = 10; g.strokeRect(14, 14, w - 28, h - 28);
+    g.fillStyle = '#f2c040'; g.font = 'italic 900 118px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText("Don's Classics", w / 2, h * 0.43);
+    g.fillStyle = '#fff4d8'; g.font = '900 34px Arial'; g.fillText('CLASSIC CARS  ·  LOWRIDERS  ·  HYDRAULICS', w / 2, h * 0.8);
+  }, 0.6);
+  const L = localPlacer(c.x, c.z, c.rot), { P, W, col } = L;
+  const a = W(-30, -30), b = W(30, 26); reserve(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])); PAVED.push([Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])]);
+  const D = { x: c.x, z: c.z, rot: c.rot, classic: true, name: "Don's Classics", W };
+  P('gravel', planeG(60, 30, 15, 8), 0, 0.03, 11, 0xb8a888);
+  const w = 38, d = 26, h = 8.5, z0 = -28;
+  // corrugated-steel warehouse; a big roll-up door (open) for the cars and a glass door for customers
+  const shell = hollowShell(L, { w, d, h, z0, key: 'concreteBox', tint: 0x8a96a0, doors: [{ x: 8, w: 7.5, h: 5.2 }, { x: -6, w: 2.4, h: 2.7 }], windows: false, floor: 0x9a9890, tile: false, roof: 0x6a7078, ceil: 7.4 });
+  const zf = shell.zf;
+  for (let x = -w / 2 + 0.4; x <= w / 2 - 0.4; x += 0.8) P('steel', boxG(0.12, h - 0.2, 0.08), x, h / 2, zf + 0.06, 0x7a8690);     // corrugation ribs
+  for (const s of [-1, 1]) for (let zz = z0 + 0.6; zz < zf; zz += 0.8) P('steel', boxG(0.08, h - 0.2, 0.12), s * (w / 2 + 0.06), h / 2, zz, 0x7a8690);
+  P('steel', new THREE.CylinderGeometry(0.45, 0.45, 8, 16).rotateZ(Math.PI / 2), 8, 5.6, zf + 0.35, 0x5a646c);                           // rolled-up door drum
+  signPlane(DONSIGN, 16, 4, ...[W(-2, zf + 0.3)].flat().flatMap((v, i) => i ? [v] : [v, h + 1.2]), c.rot);
+  poleSign(L, -26, 22, DONSIGN, 8, 2, 8);
+  P('wood', boxG(0.2, 1.1, 30), -29.5, 0.55, 8, 0x7a5a3a); P('wood', boxG(0.2, 1.1, 30), 29.5, 0.55, 8, 0x7a5a3a);                       // split-rail fence
+  for (let zz = -6; zz <= 22; zz += 4) for (const s of [-1, 1]) { P('wood', boxG(0.25, 1.4, 0.25), s * 29.5, 0.7, zz, 0x6a4a2a); col(s * 29.5 - 0.15, zz - 0.15, s * 29.5 + 0.15, zz + 0.15, 1.4, 'fence'); }
+  // ---- inside: the cars, Don's office, the lounge, a workshop corner
+  furnitureMats();
+  const inside = [['imp64', -13, z0 + 6, 0.5], ['imp65h', -4, z0 + 6, -0.4], ['elcam', 5, z0 + 6, 0.45], ['imp65', 14, z0 + 8, -0.5], ['imp64h', -13, z0 + 16, 2.6], ['elcamh', 0, z0 + 15.5, 3.4]];
+  for (const [id, x, zz, r] of inside) { P('paint', planeG(4.2, 7, 1, 1), x, 0.065, zz, 0x2a2a2e); const [wx, wz] = W(x, zz); const g = displayCar(CARMAP[id], wx, wz, c.rot + r, false); if (CARMAP[id].hyd) { g.position.y = 0.05; g.rotation.z = 0.06; } const k = 1.2; col(x - k, zz - k, x + k, zz + k, 1.4); }
+  // checkered floor strip, neon on the walls
+  for (let i = 0; i < 14; i++) for (let j = 0; j < 2; j++) P('paint', planeG(1, 1, 1, 1), -6.5 + i, 0.07, zf - 3 + j, (i + j) % 2 ? 0xf2f2ee : 0x141414);
+  P('emit', boxG(9, 0.12, 0.08), -8, 5.4, z0 + 0.45, 0xff3a8a); P('emit', boxG(9, 0.12, 0.08), -8, 3.6, z0 + 0.45, 0xff3a8a);
+  P('emit', boxG(7, 0.12, 0.08), 9, 4.6, z0 + 0.45, 0x3ad8ff);
+  signPlane(signMat('donsNeon', 512, 128, (g, w2, h2) => { g.fillStyle = '#100410'; g.fillRect(0, 0, w2, h2); g.shadowColor = '#ff3a8a'; g.shadowBlur = 18; g.fillStyle = '#ff8ac0'; g.font = 'italic 900 78px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('Lowriders', w2 / 2, h2 / 2); }, 1.2), 8, 2, ...[W(-8, z0 + 0.5)].flat().flatMap((v, i) => i ? [v] : [v, 4.5]), c.rot + Math.PI);
+  // Don's office (back right): desk, chair, filing cabinet, flag, clock, plant, a glass wall
+  const ox = w / 2 - 5, oz = z0 + 4;
+  P('glass', boxG(0.08, 3, 7), w / 2 - 9.5, 1.5, oz + 0.5); P('glass', boxG(9, 3, 0.08), w / 2 - 5, 1.5, oz + 4); col(w / 2 - 9.6, oz - 3, w / 2 - 9.4, oz + 2.5, 3);
+  desk(L, ox, oz); officeChair(L, ox, oz - 1, 0); fileCabinet(L, w / 2 - 0.8, oz - 1.5, -Math.PI / 2); flagStand(L, w / 2 - 1.2, oz + 2.5, 0xc8102e); clock(L, ox, 4.2, z0 + 0.45); plant(L, w / 2 - 8.6, oz - 2.4, 1.4);
+  P('dark', boxG(0.5, 0.34, 0.04), ox, 1.0, oz - 0.2, 0x1c1c1e); P('emit', boxG(0.44, 0.28, 0.01), ox, 1.0, oz - 0.18, 0x9ad8ff);
+  // lounge by the front: leather couches, rug, coffee table, TV, coffee, water, an old gas pump and a jukebox
+  couch(L, -w / 2 + 3.5, zf - 5, Math.PI / 2, 0x5a2a14); couch(L, -w / 2 + 7, zf - 2.2, Math.PI, 0x5a2a14); table(L, -w / 2 + 6, zf - 5.2, 1.4, 0.8, 0x3a2414); rug(L, -w / 2 + 5.5, zf - 4.8, 6, 5, 0x8a3a1a);
+  tvStand(L, -w / 2 + 0.9, zf - 5, Math.PI / 2); coffeeStation(L, -w / 2 + 1.2, zf - 10, Math.PI / 2); waterCooler(L, -w / 2 + 1, zf - 12);
+  P('paint', boxG(0.7, 1.9, 0.5), -w / 2 + 1.2, 0.95, z0 + 1.5, 0xc8102e); P('emit', boxG(0.5, 0.4, 0.02), -w / 2 + 1.2, 1.4, z0 + 1.76, 0xfff2c8); P('steel', new THREE.SphereGeometry(0.22, 12, 8), -w / 2 + 1.2, 2.05, z0 + 1.5, 0xf2f2ee); col(-w / 2 + 0.8, z0 + 1.2, -w / 2 + 1.6, z0 + 1.8, 2); // gas pump
+  P('wood', boxG(1.0, 1.6, 0.6), -w / 2 + 3, 0.8, z0 + 0.8, 0x6a3a1a); P('emit', boxG(0.8, 0.7, 0.02), -w / 2 + 3, 1.2, z0 + 1.11, 0xffb03a); col(-w / 2 + 2.5, z0 + 0.5, -w / 2 + 3.5, z0 + 1.1, 1.6); // jukebox
+  // workshop corner: red tool chests, a workbench, tyre stacks, oil drums
+  for (const x of [w / 2 - 1, w / 2 - 2.1]) { P('paint', boxG(1.0, 1.1, 0.6), x, 0.55, zf - 4, 0xb80f1e); for (let k = 0; k < 4; k++) P('steel', boxG(0.9, 0.02, 0.02), x, 0.3 + k * 0.22, zf - 3.69, 0xd8dce0); }
+  P('wood', boxG(3, 0.1, 0.9), w / 2 - 1, 0.95, zf - 7.5, 0x8a6a4a); P('steel', boxG(2.9, 0.9, 0.05), w / 2 - 1, 0.45, zf - 7.9, 0x3a3e44); col(w / 2 - 1.6, zf - 9, w / 2 - 0.4, zf - 3.5, 1.2);
+  for (const [x, zz] of [[w / 2 - 1.2, zf - 11], [w / 2 - 2.4, zf - 11]]) for (let k = 0; k < 4; k++) P('rubber', new THREE.TorusGeometry(0.32, 0.12, 8, 16).rotateX(Math.PI / 2), x, 0.12 + k * 0.24, zz, 0x161616);
+  for (const [x, zz, cc] of [[w / 2 - 1, zf - 13.5, 0x1c4a8a], [w / 2 - 2.1, zf - 13.5, 0xc8a020]]) P('paint', new THREE.CylinderGeometry(0.3, 0.3, 0.9, 14), x, 0.45, zz, cc);
+  // the sales counter, Don (and his salesman)
+  P('wood', boxG(4, 1.1, 0.9), w / 2 - 6, 0.55, zf - 10, 0x5a3418); P('wood', boxG(4.2, 0.06, 1.1), w / 2 - 6, 1.13, zf - 10, 0xc89a5a); col(w / 2 - 8, zf - 10.45, w / 2 - 4, zf - 9.55, 1.1);
+  { const [x, z] = W(w / 2 - 6, zf - 10.9); FIXED_PEOPLE.push({ x, z, h: c.rot, o: { shirt: 0x8a2a1a, pants: 0x2a3a5a, denim: true, shoes: 0x5a3a1a, hair: 0x9a9a9a, beard: 0.9, capHat: 0xe8e4da, bulk: 1.15, lo: true } }); } // Don
+  { const [x, z] = W(-2, zf - 6); FIXED_PEOPLE.push({ x, z, h: c.rot + 2.6, o: { shirt: 0xf2f2ee, tank: true, pants: 0x1c2a4a, shoes: 0xf2f2f2, hair: 0x101010, lo: true } }); }
+  { const [x, z] = W(w / 2 - 6, zf - 9); DEALER_COUNTERS.push({ x, z, d: D }); }
+  { const [x, z] = W(-14, 12); D.out = { x, z, h: c.rot + Math.PI / 2 }; }
+  LIGHT_ANCHORS.push({ ...(() => { const [x, z] = W(0, z0 + d / 2); return { x, z }; })(), y: 6.8, int: 30, dist: 34, color: 0xfff0d8 });
+  DEALERS.push(D); SPECIAL_LOG.push({ sp: 'dealer', x: c.x, z: c.z, name: D.name });
+}
+// ============================================================================
+//  AUTOMATIC SLIDING GLASS DOORS (every walk-in doorway)
+// ============================================================================
+const ADOORS = { list: [], geo: {}, mats: null, t: 0, near: [] };
+function adoorMats() { return ADOORS.mats || (ADOORS.mats = { glass: std({ color: 0xbfd8e4, metalness: 0.4, roughness: 0.04, transparent: true, opacity: 0.32, depthWrite: false }), frame: std({ color: 0x2a2d31, metalness: 0.7, roughness: 0.35 }) }); }
+function addGlassDoor(L, lx, lz, w, h) {
+  const M = adoorMats(), pw = w / 2, ph = h - 0.08, key = pw.toFixed(2) + 'x' + ph.toFixed(2);
+  let G = ADOORS.geo[key];
+  if (!G) { // one glass pane and one merged aluminium frame per size, shared by every door that size
+    const f = [], t = 0.06, bx = (gw, gh, x, y) => { const b = new THREE.BoxGeometry(gw, gh, 0.06); b.translate(x, y, 0); return b; };
+    f.push(bx(pw, t, 0, ph / 2 - t / 2), bx(pw, t * 2.2, 0, -ph / 2 + t * 1.1), bx(t, ph, -pw / 2 + t / 2, 0), bx(t, ph, pw / 2 - t / 2, 0), bx(0.03, 0.9, pw / 2 - 0.16, 0));
+    G = ADOORS.geo[key] = { glass: new THREE.BoxGeometry(pw - 0.06, ph - 0.1, 0.02), frame: mergeGeos(f.map(g => { const n = g.toNonIndexed(); n.deleteAttribute('uv'); return n; })) };
+  }
+  const root = new THREE.Group(); root.userData.dynamic = true; const [x, z] = L.W(lx, lz); root.position.set(x, 0, z); root.rotation.y = L.rot;
+  const panels = [];
+  for (const s of [-1, 1]) { const p = new THREE.Group(); p.add(new THREE.Mesh(G.glass, M.glass)); const fr = new THREE.Mesh(G.frame, M.frame); fr.scale.x = s; p.add(fr); p.position.set(s * pw / 2, ph / 2 + 0.02, 0); root.add(p); panels.push(p); }
+  L.P('steel', boxG(w + 0.2, 0.14, 0.14), lx, h + 0.04, lz, 0x2a2d31); // header with the sensor
+  L.P('emit', boxG(0.14, 0.04, 0.03), lx, h - 0.02, lz + 0.08, 0x3aff6a);
+  root.visible = false; scene.add(root);
+  ADOORS.list.push({ root, panels, pw, x, z, open: 0 });
+}
+function updateGlassDoors(dt) {
+  ADOORS.t -= dt;
+  const px = P.inCar ? car.x : P.x, pz = P.inCar ? car.z : P.z;
+  if (ADOORS.t <= 0) { ADOORS.t = 0.35; ADOORS.near.length = 0; for (const d of ADOORS.list) { const dd = Math.hypot(d.x - px, d.z - pz); d.root.visible = dd < 130; if (dd < 20) ADOORS.near.push(d); } }
+  for (const d of ADOORS.near) {
+    let want = Math.hypot(d.x - px, d.z - pz) < (P.inCar ? 6 : 3.4) ? 1 : 0;
+    if (!want) for (const n of npcs) if (Math.abs(n.x - d.x) < 2.6 && Math.abs(n.z - d.z) < 2.6) { want = 1; break; }
+    if (want && d.open < 0.05) AU.hit && AU.hit(0.06, 900, 0.04);
+    d.open += clamp(want - d.open, -dt * 1.6, dt * 2.4);
+    const e = d.open * d.open * (3 - 2 * d.open);
+    d.panels[0].position.x = -d.pw / 2 - e * d.pw * 0.92; d.panels[1].position.x = d.pw / 2 + e * d.pw * 0.92;
+  }
+}
+animated.push({ u(dt) { if (ADOORS.list.length) updateGlassDoors(dt); } });
+window.__ADOORS = ADOORS; window.__HYD = HYD;
 
 </script>
 <!-- Three.js r170 (MIT License, Copyright 2010-2024 three.js authors) -->
