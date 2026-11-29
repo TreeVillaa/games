@@ -372,7 +372,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-0828</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-0836</div>
   </div>
 </div>
 
@@ -10678,9 +10678,31 @@ function buildEmergModel(type) {
     emBox(g, W - 0.4, 0.4, L - 0.6, M.black, 0, 0.6, 0);
     g.userData.L = L; g.userData.W = W; g.userData.H = 3.4;
   }
-  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
-  freeOnUpload(g);
-  return g;
+  return emMerge(g);
+}
+// bake a static model down to one mesh per material (hundreds of parts -> a dozen draw calls, far less memory)
+function emMerge(g) {
+  g.updateMatrixWorld(true); const buckets = new Map();
+  g.traverse(o => { if (!o.isMesh || !o.visible || !o.geometry || !o.geometry.attributes.position) return; let vis = true; for (let q = o; q; q = q.parent) if (!q.visible) vis = false; if (!vis) return; const m = Array.isArray(o.material) ? o.material[0] : o.material; if (!buckets.has(m)) buckets.set(m, []); buckets.get(m).push(o); });
+  const out = new THREE.Group(), nm = new THREE.Matrix3(), v = new THREE.Vector3();
+  for (const [m, list] of buckets) {
+    let n = 0; const parts = list.map(o => { const ge = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry; n += ge.attributes.position.count; return [o, ge]; });
+    const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2); let k = 0;
+    for (const [o, ge] of parts) {
+      const P = ge.attributes.position, N = ge.attributes.normal, U = ge.attributes.uv; nm.getNormalMatrix(o.matrixWorld);
+      for (let i = 0; i < P.count; i++, k++) {
+        v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld); pos[k * 3] = v.x; pos[k * 3 + 1] = v.y; pos[k * 3 + 2] = v.z;
+        if (N) { v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); nor[k * 3] = v.x; nor[k * 3 + 1] = v.y; nor[k * 3 + 2] = v.z; }
+        if (U) { uv[k * 2] = U.getX(i); uv[k * 2 + 1] = U.getY(i); }
+      }
+      if (ge !== o.geometry) ge.dispose();
+    }
+    const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); bg.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); bg.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); bg.computeBoundingSphere();
+    const mesh = new THREE.Mesh(bg, m); mesh.castShadow = !m.transparent; out.add(mesh);
+  }
+  g.traverse(o => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
+  out.userData = g.userData; freeOnUpload(out);
+  return out;
 }
 function emergVehicle(x, z, rot, type) {
   if (!EMERG.models[type]) EMERG.models[type] = buildEmergModel(type);
