@@ -372,7 +372,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-0707</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-0751</div>
   </div>
 </div>
 
@@ -2217,28 +2217,8 @@ function fancyTower(x, z, w, d, h, R, rot = 0) {
 }
 
 // ---------------------------------------------------------------- vehicles parked as props (cheap boxes)
-function propVehicle(x, z, rot, type) {
-  const H = mat(x, 0, z, rot), P = (k, g, lx, ly, lz, c = 0xffffff) => addB(k, g, H.clone().multiply(mat(lx, ly, lz)), c);
-  const wheel = (lx, lz, r = 0.36) => P('rubber', new THREE.CylinderGeometry(r, r, 0.3, 12).rotateZ(Math.PI / 2), lx, r, lz);
-  let L = 4.8, W = 1.9, Hh = 1.5;
-  if (type === 'police') {
-    P('paint', boxG(W, 0.7, L), 0, 0.65, 0, 0x111418); P('paint', boxG(W + 0.02, 0.45, L * 0.5), 0, 0.72, 0.1, 0xf4f4f4);
-    P('glass', boxG(W * 0.85, 0.5, L * 0.45), 0, 1.25, -0.2); P('paint', boxG(W * 0.86, 0.06, L * 0.44), 0, 1.52, -0.2, 0x111418);
-    P('tlRed', boxG(0.5, 0.14, 0.3), -0.35, 1.62, -0.1); P('tlBlue', boxG(0.5, 0.14, 0.3), 0.35, 1.62, -0.1);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) wheel(sx * W / 2.1, sz * L * 0.3);
-  } else if (type === 'ambulance') {
-    L = 6.4; W = 2.2; Hh = 2.8;
-    P('paint', boxG(W, 2.3, L * 0.62), 0, 1.55, -L * 0.17, 0xf6f6f2); P('paint', boxG(W, 1.5, L * 0.36), 0, 1.15, L * 0.31, 0xf6f6f2);
-    P('glass', boxG(W * 0.9, 0.6, 0.06), 0, 1.6, L * 0.49); P('paint', boxG(W + 0.03, 0.3, L * 0.62), 0, 1.3, -L * 0.17, 0xd8102e);
-    P('tlRed', boxG(0.4, 0.16, 0.25), -0.6, 2.78, -0.1); P('tlRed', boxG(0.4, 0.16, 0.25), 0.6, 2.78, -0.1);
-    for (const sx of [-1, 1]) for (const sz of [-0.32, 0.32]) wheel(sx * W / 2.1, sz * L, 0.42);
-  } else { // fire truck
-    L = 9.5; W = 2.5; Hh = 3.2;
-    P('paint', boxG(W, 2.4, L), 0, 1.7, 0, 0xc8102e); P('glass', boxG(W * 0.9, 0.8, 0.06), 0, 2.2, L / 2 + 0.01);
-    P('steel', boxG(0.9, 0.3, L * 0.85), 0, 3.1, -0.4, 0xd8dade); for (let k = -3; k <= 3; k++) P('steel', boxG(0.9, 0.08, 0.08), 0, 3.28, k * 1.1 - 0.4, 0xd8dade);
-    P('paint', boxG(W + 0.03, 0.15, L), 0, 1.2, 0, 0xf2f2f2); P('tlRed', boxG(1.6, 0.16, 0.3), 0, 2.98, L * 0.42);
-    for (const sx of [-1, 1]) for (const sz of [-0.35, 0, 0.35]) wheel(sx * W / 2.1, sz * L, 0.5);
-  }
+function propVehicle(x, z, rot, type) { // a real emergency vehicle model (see emergVehicle in the cars file)
+  const d = emergVehicle(x, z, rot, type), L = d.L, W = d.W, Hh = d.H;
   const b = rotBox(x, z, W, L, rot); addCol(b[0], b[1], b[2], b[3], Hh, 'bldg');
 }
 
@@ -4484,6 +4464,9 @@ function buildCar(o = {}) {
   const pm = std({ map: plateTex(o.plate || 'LGC-7731'), roughness: 0.5 });
   const fp = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.26), pm); fp.position.set(0, V.plateY[0], zf + 0.035); body.add(fp); detach.plateF = fp;
   const rp = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.26), pm); rp.position.set(0, V.plateY[1], zb - 0.005); rp.rotation.y = Math.PI; body.add(rp); detach.plateR = rp;
+  // ---- amber indicators at the four corners (they blink as hazard lights after a crash)
+  { const zh = (V.head.z[0] + V.head.z[1]) / 2, zt = -V.L2 + 0.05, qh = shp.half(zh).H[Math.max(10, V.head.j[0] - 3)], qt = shp.half(zt).H[Math.max(10, V.tail.j[0] - 3)];
+    for (const s2 of [1, -1]) { add(new THREE.BoxGeometry(0.03, 0.06, 0.16), amber, s2 * (qh[0] + 0.006), qh[1], zh); add(new THREE.BoxGeometry(0.16, 0.06, 0.02), amber, s2 * (qt[0] * 0.8), qt[1], zt - 0.04); } }
   // ---- lower cladding that follows the arches, black arch liners, full-width rear light bar, projector lenses
   const clad = type === 'sedan' || type === 'coupe' ? [6, 7] : [6, 9];
   for (const s2 of [1, -1]) pb(-V.L2 + 0.3, V.L2 - 0.3, clad[0], clad[1], s2, blk, 0.004);
@@ -4491,7 +4474,7 @@ function buildCar(o = {}) {
   { const zt = -V.L2 + 0.012, Ht = shp.half(zt).H, jm = Math.round((V.tail.j[0] + V.tail.j[1]) / 2), yt = Ht[jm][1], wt = Ht[jm][0] * 1.7;
     if (type !== 'pickup') add(new THREE.BoxGeometry(wt, 0.03, 0.012), tail, 0, yt, -V.L2 - 0.004); }
   { const zh = (V.head.z[0] + V.head.z[1]) / 2 + 0.02, Hh = shp.half(zh).H, jm = Math.round((V.head.j[0] + V.head.j[1]) / 2);
-    for (const s2 of [1, -1]) for (const dz of [-0.07, 0.07]) { const z = zh + dz, q = shp.half(z).H[jm]; add(new THREE.SphereGeometry(0.042, 12, 8), drl, s2 * (q[0] - 0.012), q[1] - 0.01, z + 0.02, 0, 0, 0, 1, 1, 0.6); }
+
     void Hh; }
   // ---- interior
   const cab = V.tubs[0], fY = cab[2];
@@ -4558,7 +4541,7 @@ function buildCar(o = {}) {
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.9, L + 0.9), M.shadow); shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.03; g.add(shadow);
   { const keep = new Set(deform.map(me => me.geometry)); for (const k in glass) if (glass[k]) keep.add(glass[k].geometry); freeOnUpload(g, keep); }
   const H = Math.max(...V.gh.map(p => p[1]));
-  return { group: g, body, wheels, paint, head, tail, drl, driver, L, W, H, wb: Math.abs(V.WZ[0] - V.WZ[1]) / 2, wr, deform, glass, detach, kind: type, door, doorZ: V.door, hinge, shape: shp };
+  return { group: g, body, wheels, paint, head, tail, drl, amber, driver, L, W, H, wb: Math.abs(V.WZ[0] - V.WZ[1]) / 2, wr, deform, glass, detach, kind: type, door, doorZ: V.door, hinge, shape: shp };
 }
 
 function profile(pts) { const s = new THREE.Shape(); pts.forEach((p, i) => i ? s.lineTo(p[0], p[1]) : s.moveTo(p[0], p[1])); return s; }
@@ -4781,7 +4764,7 @@ class Vehicle {
   crash(imp, wx, wz, nx, nz, other) {
     if (imp < 1.6) return;
     const now = performance.now(); if (now - this.dentT < 140) return; this.dentT = now;
-    this.hits.push({ imp, wx, wz, nx, nz, other });
+    this.hits.push({ imp, wx, wz, nx, nz, other }); if (imp > 4.5) this.hazard = true;
     this.bv += imp * 0.04 * (Math.random() < 0.5 ? 1 : -1);
     if (imp > 3) this.spinT = Math.max(this.spinT, Math.min(1.4, imp * 0.06));
     if (imp > 2.5) {
@@ -4795,6 +4778,19 @@ class Vehicle {
       if (imp > 7 && Math.abs(nlx) > 0.5) { this.rollV -= nlx * (imp - 7) * 0.32; this.vy += (imp - 7) * 0.05; }
       if (imp > 9 && Math.abs(nlz) > 0.6) { this.pitchV -= nlz * (imp - 9) * 0.1; this.vy += (imp - 9) * 0.04; }
       breakParts(this, lx, lz, imp);
+      if (V && imp > 6.5 && Math.abs(nlz) > 0.55) this.bendPanel(lz > 0 ? 1 : -1, Math.min(0.22, (imp - 6.5) * 0.02));
+    }
+  }
+  bendPanel(end, amt) { // hood (end 1) or trunk lid (end -1) folds up into a peak
+    const V = this.m.shape.V, z0 = end > 0 ? V.L2 - 1.6 : -V.L2 + 1.1, len = end > 0 ? 1.55 : 1.05;
+    for (const me of this.m.deform) {
+      const pa = me.geometry.attributes.position, a = pa.array; if (!a || !me.parent) continue; const o = me.userData.orig || (me.userData.orig = a.slice()), off = me.userData.off || [0, 0, 0]; let moved = false;
+      for (let i = 0; i < a.length; i += 3) {
+        const z = a[i + 2] + off[2], t = end > 0 ? (z - z0) / len : (z0 - z) / len; if (t <= 0 || t >= 1 || o[i + 1] < 0.62) continue;
+        const w = Math.max(0, 1 - Math.abs(a[i] + off[0]) / (V.HW * 0.95)), k = Math.sin(t * Math.PI) * w * amt;
+        a[i + 1] = Math.min(o[i + 1] + 0.5, a[i + 1] + k); a[i + 2] -= end * k * 0.35; moved = true;
+      }
+      if (moved) { pa.needsUpdate = true; me.geometry.computeVertexNormals(); }
     }
   }
   dent(lx, lz, nlx, nlz, depth, rad) {
@@ -4820,7 +4816,7 @@ class Vehicle {
     for (const me of this.m.deform) if (me.userData.orig) { me.geometry.attributes.position.array.set(me.userData.orig); me.geometry.attributes.position.needsUpdate = true; me.geometry.computeVertexNormals(); }
     for (const k in this.m.glass) { const gm = this.m.glass[k]; gm.visible = true; if (gm.userData.mat0) { gm.material = gm.userData.mat0; } gm.userData.state = 0; }
     for (const k in this.m.detach) { const d = this.m.detach[k]; if (d.userData.home) { d.userData.home.parent.add(d); d.position.copy(d.userData.home.pos); d.quaternion.copy(d.userData.home.q); d.userData.gone = false; } }
-    this.headBroken = false; this.wdmg = [0, 0, 0, 0]; this.hang = this.hangA = this.hangV = 0; this.burnT = 0; this.exploded = false;
+    this.headBroken = false; this.hazard = false; if (this.m.head.userData.c0 != null) { this.m.head.color.setHex(this.m.head.userData.c0); } this.wdmg = [0, 0, 0, 0]; this.hang = this.hangA = this.hangV = 0; this.burnT = 0; this.exploded = false;
     const pm = this.m.paint; if (pm.userData.c0 != null) { pm.color.setHex(pm.userData.c0); pm.roughness = pm.userData.r0; pm.metalness = pm.userData.m0; if (pm.clearcoat !== undefined) pm.clearcoat = pm.userData.cc0; }
     if (this.m.driverVis0 != null) this.m.driver.visible = this.m.driverVis0;
   }
@@ -4837,6 +4833,7 @@ class Vehicle {
     const wd = this.wdmg || [0, 0, 0, 0];
     this.m.wheels.forEach((w, i) => { w.spin.rotation.x = this.spin; const b = wd[i]; w.pivot.rotation.z = b * (i % 2 ? 1 : -1); w.pivot.rotation.y = (w.front ? -this.steer * 0.5 : 0) + b * 0.5 * Math.sin(this.spin); });
     this.m.tail.emissiveIntensity = this.brakeLit ? 2.2 : this.lightsOn ? 0.55 : 0.25;
+    if (this.m.amber) this.m.amber.emissiveIntensity = this.hazard ? ((performance.now() % 760) < 380 ? 4 : 0.05) : 0.2;
   }
 }
 const crackMat = () => std({ map: carTextures().crack, color: 0x8a9298, transparent: true, opacity: 0.85, roughness: 0.2, metalness: 0.2, side: THREE.DoubleSide, depthWrite: false });
@@ -4847,10 +4844,10 @@ function breakParts(v, lx, lz, imp) {
   for (const k in m.glass) {
     const gm = m.glass[k]; const p = win[k] || [0, 0];
     const d = Math.hypot(lx - p[0], lz - p[1]);
-    const thr = k === 'wind' || k === 'rear' ? 10 : 7.5;
-    if (d > 2.0 || imp < thr * 0.6) continue;
+    const thr = k === 'wind' || k === 'rear' ? 9 : 7;
+    if (d > 2.2 || imp < thr * 0.45) continue;
     const st = gm.userData.state || 0;
-    if (st === 0 && imp > thr * 0.6) { gm.userData.mat0 = gm.material; gm.material = crackMat(); gm.userData.state = 1; FX.glass(v, p[0], p[1], 10); }
+    if (st === 0 && imp > thr * 0.45) { gm.userData.mat0 = gm.material; gm.material = crackMat(); gm.userData.state = 1; FX.glass(v, p[0], p[1], 10); }
     if (st >= 1 && imp > thr || imp > thr * 1.6) { gm.visible = false; gm.userData.state = 2; FX.glass(v, p[0], p[1], 60); AU.glass(); }
   }
   // detachable parts fly off
@@ -4865,7 +4862,7 @@ function breakParts(v, lx, lz, imp) {
   off('mirrorR', lx < -0.5 && Math.abs(lz - 1.0) < 1.2 && imp > 6);
   off('plateF', lz > hl - 0.6 && imp > 11); off('intake', lz > hl - 0.6 && imp > 13);
   off('plateR', lz < -hl + 0.6 && imp > 11);
-  if (lz > hl - 0.7 && imp > 10 && !v.headBroken) { v.headBroken = true; m.head.emissiveIntensity = 0; m.drl.emissiveIntensity = 0; FX.glass(v, 0.6, hl, 25); }
+  if (lz > hl - 0.8 && imp > 6 && !v.headBroken) { v.headBroken = true; if (m.head.userData.c0 == null) m.head.userData.c0 = m.head.color.getHex(); m.head.color.setHex(0x2a2c30); m.head.emissiveIntensity = 0; m.drl.emissiveIntensity = 0; FX.glass(v, 0.6, hl, 25); FX.glass(v, -0.6, hl, 25); AU.glass && AU.glass(); }
 }
 function updateDebris(dt) {
   for (const d of debris) {
@@ -6173,6 +6170,7 @@ function currentInteraction() {
   { const ai = airInteraction(); if (ai) return ai; }
   { const ri = rideInteraction(); if (ri) return ri; }
   { const di = dealerInteraction(); if (di) return di; }
+  { const cj = carjackInteraction(); if (cj) return cj; }
   if (!P.inCar && nearBusDoor()) return { label: 'Get on the bus', tap: true, go: boardBus };
   if (!P.inCar && nearGunCounter()) return { label: 'Buy guns', tap: true, go: openShop };
   if (!P.inCar) { const d = nearestDoor(P.x, P.z); if (d) return { label: d.open ? 'Close door' : 'Open door', tap: true, go: () => toggleDoor(d) }; }
@@ -6266,6 +6264,11 @@ function bailOut() { // dive out of a moving car: tumble with the car's momentum
   restorePose(player); player.root.position.set(P.x, 0, P.z); player.root.rotation.set(0, P.h, 0); player.root.updateMatrixWorld(true);
   car.input = { steer: car.steer * 0.3, thr: 0, brk: 0, hand: 0 };
   const sx = Math.cos(car.h), sz = -Math.sin(car.h); // driver side
+  if (sp < 24) { // shoulder roll: tuck, tumble along with the car's momentum, come up on your feet
+    P.roll = { t: 0, dur: 0.9 + sp * 0.02, vx: vx * 0.7 + sx * 2.2, vz: vz * 0.7 + sz * 2.2, h: Math.atan2(vx * 0.7 + sx * 2.2, vz * 0.7 + sz * 2.2) };
+    AU.hit(0.4, 260, 0.15); shakeAmt = Math.max(shakeAmt, 0.12); if (sp > 14) { P.hp -= Math.min(25, (sp - 14) * 2.5); P.hurtT = 0; }
+    return;
+  }
   const pe = { m: player, x: P.x, z: P.z, h: P.h, kind: 'player' }; P.ent = pe;
   startRagdoll(pe, vx * 0.8 + sx * 2.5, 1.6, vz * 0.8 + sz * 2.5, 'ko', sp > 9 ? 1 : 0);
   P.bail = 1.6 + Math.min(1.2, sp * 0.05); AU.hit(0.5, 260, 0.2); shakeAmt = Math.max(shakeAmt, 0.15);
@@ -6542,6 +6545,22 @@ function updatePlayer(dt) {
   { const hv = $('hurt'); const cur = parseFloat(hv.style.opacity || 0); hv.style.opacity = Math.max(P.hp < 30 && !P.dead ? 0.3 : 0, cur - dt * 0.8); }
   updateWeapon(dt);
   if (P.dead) { if (P.ent && P.ent.rag) { P.x = P.ent.rag.p[0].x; P.z = P.ent.rag.p[0].z; } return; }
+  if (P.roll) { // tumbling out of the car
+    const r = P.roll; r.t += dt; const k = Math.min(1, r.t / r.dur), slow = Math.max(0, 1 - k * 1.1);
+    const p = { x: P.x + r.vx * slow * dt, z: P.z + r.vz * slow * dt }; pushCircle(p, 0.35); P.x = p.x; P.z = p.z; P.h = r.h;
+    player.update(dt, { spd: 0, crouch: true, t: gameT }); player.root.position.set(P.x, Math.sin(k * Math.PI) * 0.35, P.z); player.root.rotation.set(k < 0.85 ? k / 0.85 * Math.PI * 2 : 0, P.h, 0, 'YXZ');
+    if (Math.random() < dt * 20) FX.dust(P.x, P.z, 1);
+    if (r.t >= r.dur) { P.roll = null; player.root.rotation.set(0, P.h, 0); P.land = 1; }
+    return;
+  }
+  if (P.vault) { // climbing over a fence or low wall
+    const v = P.vault; v.t += dt; const k = Math.min(1, v.t / v.dur), e = k * k * (3 - 2 * k);
+    P.x = lerp(v.x0, v.x1, e); P.z = lerp(v.z0, v.z1, e); P.y = Math.sin(k * Math.PI) * (v.h + 0.35);
+    player.update(dt, { spd: 0, air: k > 0.15 && k < 0.85, vy: k < 0.5 ? 3 : -3, crouch: k < 0.15 || k > 0.85, t: gameT }); player.root.position.set(P.x, P.y, P.z); player.root.rotation.set(0, P.h, 0);
+    if (k >= 1) { P.vault = null; P.y = 0; P.land = 0.6; }
+    return;
+  }
+  if (JACK.a) { updateCarjack(dt); return; }
   if (AIR.board) { updateBoarding(dt); return; }
   if (P.air) { updateFlight(dt); return; }
   if (P.bail > 0) { // tumbling after bailing out
@@ -6600,7 +6619,8 @@ function updatePlayer(dt) {
   if (inp.punch && !swim) startPunch();
   if (inp.stomp && !swim) startStomp();
   // ---- jumping (gravity arc, air control, landing squash + dust)
-  if (inp.jump && !swim && P.y <= 0 && !player.busy() && (W.aim < 0.5) && !seq) {
+  if (inp.jump && !swim && P.y <= 0 && !seq && tryVault()) { /* vaulting */ }
+  else if (inp.jump && !swim && P.y <= 0 && !player.busy() && (W.aim < 0.5) && !seq) {
     if (P.crouch) P.crouch = false;
     P.vy = 3.7 + Math.min(Math.hypot(P.vx, P.vz), 6.5) * 0.08; P.y = 0.001; AU.hit(0.07, 500, 0.05);
   }
@@ -7928,6 +7948,18 @@ Object.assign(AU, {
       this.ring(t + 0.05, 4600, 18, 0.08 * a, 0.08, 0.05);
       this.casing(t, a * near);
     }
+    if (kind === 'shotgun') {   // big 12-gauge boom: wide low blast and a heavy chest hit
+      this.blast(t + 0.004, 0.5, 700, 0.9 * a, wet, 10); this.tone(t, 0.45, 'sine', 62, 0.9 * a, 28, wet);
+      this.burst(t, 0.09, 'lowpass', 1400, 0.7, 0.6 * a, 0.2);
+    } else if (kind === 'rifle') { // high-velocity crack, sharp supersonic snap and a long rolling tail
+      this.burst(t, 0.012, 'highpass', 5200, 0.6, 1.1 * a, 0.05); this.blast(t + 0.003, 0.6, 1100, 0.7 * a, wet + 0.15, 9);
+      this.tone(t, 0.32, 'sine', 80, 0.7 * a, 30, wet);
+      for (let k = 0; k < 4; k++) this.blast(t + 0.35 + k * 0.32, 0.6, 600 - k * 90, 0.22 * a / (k + 1), 0.7, 3);
+    } else if (kind === 'magnum') { // .50: deep, booming, with a ringing metallic tail
+      this.blast(t + 0.003, 0.4, 1300, 0.75 * a, wet, 9); this.tone(t, 0.36, 'sine', 70, 0.85 * a, 32, wet); this.ring(t + 0.02, 3100, 20, 0.12 * a, 0.25, 0.2);
+    } else {                      // 9mm: tight, snappy pop
+      this.burst(t, 0.018, 'bandpass', 3400, 1.2, 0.45 * a, 0.08);
+    }
     // outdoors the shot rolls off buildings and hills: a few low, delayed slaps
     if (!indoor) for (let k = 0; k < 3; k++) { const dt = 0.14 + k * (0.18 + Math.random() * 0.12); this.blast(t + dt, 0.35 + k * 0.1, 900 - k * 200, 0.32 * a / (k + 1.2), 0.5, 4); }
   },
@@ -8571,8 +8603,56 @@ function buildSniper() {
   const eject = new THREE.Object3D(); eject.position.set(0.03, 0.02, -0.02); g.add(eject);
   return { g, slide, muz, eject, mag, sup: new THREE.Object3D(), boltTravel: 0.06 };
 }
+// extra machining on every gun: triggers, hammers, rails, sight dots, stippled grips, screws and bevels
+function detailGun(k, G) {
+  const M = gunMats(), g = G.g, sl = G.slide;
+  const tritium = std({ color: 0x9aff6a, emissive: 0x4aff2a, emissiveIntensity: 0.8, roughness: 0.4 }), brass = std({ color: 0xb8902a, metalness: 1, roughness: 0.3 });
+  const trig = (y, z, m = M.dark) => { mk(new THREE.BoxGeometry(0.006, 0.022, 0.007), m, 0, y, z, g, 0.35); mk(new THREE.BoxGeometry(0.005, 0.008, 0.012), m, 0, y + 0.012, z - 0.004, g); };
+  const stipple = (y0, z0, h, n, tilt, w) => { for (let i = 0; i < n; i++) for (const s of [-1, 1]) mk(new THREE.BoxGeometry(0.002, h / n * 0.55, 0.04), M.dark, s * w, y0 - i * h / n, z0, g, tilt); };
+  if (k === 'glock') {
+    mk(new THREE.CylinderGeometry(0.014, 0.014, 0.186, 10, 1, false, -Math.PI / 2, Math.PI), M.steel, 0, 0.034, 0.005, sl, Math.PI / 2); // rounded slide top
+    mk(new THREE.CylinderGeometry(0.0065, 0.0065, 0.012, 10), M.dark, 0, 0.022, 0.095, sl, Math.PI / 2);          // barrel crown
+    mk(new THREE.CylinderGeometry(0.004, 0.004, 0.014, 8), M.black, 0, 0.022, 0.1, sl, Math.PI / 2);
+    for (const s of [-1, 1]) mk(new THREE.BoxGeometry(0.0025, 0.0025, 0.0025), tritium, s * 0.006, 0.047, -0.08, sl);  // rear dots
+    mk(new THREE.BoxGeometry(0.0025, 0.0025, 0.0025), tritium, 0, 0.047, 0.09, sl);                                 // front dot
+    for (let i = 0; i < 3; i++) mk(new THREE.BoxGeometry(0.031, 0.004, 0.008), M.dark, 0, -0.022, 0.05 + i * 0.012, g); // accessory rail
+    mk(new THREE.BoxGeometry(0.031, 0.014, 0.025), M.black, 0, -0.012, -0.075, g, -0.32);                          // beavertail
+    mk(new THREE.BoxGeometry(0.032, 0.012, 0.04), M.black, 0, -0.116, -0.077, g, -0.32);                           // mag base plate
+    mk(new THREE.BoxGeometry(0.033, 0.004, 0.012), M.dark, 0, 0.008, -0.012, g);                                   // slide stop
+    stipple(-0.035, -0.06, 0.07, 6, -0.32, 0.016); trig(-0.022, 0.0);
+  } else if (k === 'deagle') {
+    mk(new THREE.CylinderGeometry(0.008, 0.008, 0.004, 12), M.dark, 0, 0.028, 0.166, sl, Math.PI / 2);            // bore
+    mk(new THREE.BoxGeometry(0.012, 0.022, 0.012), M.steel, 0, 0.04, -0.105, g, -0.4);                             // hammer
+    mk(new THREE.CylinderGeometry(0.004, 0.004, 0.04, 8), M.steel, 0.019, 0.02, -0.06, g, 0, 0, Math.PI / 2);      // safety
+    for (const s of [-1, 1]) mk(new THREE.BoxGeometry(0.003, 0.1, 0.05), std({ color: 0x141414, roughness: 0.9 }), s * 0.018, -0.07, -0.06, g, -0.25); // grip panels
+    for (const s of [-1, 1]) mk(new THREE.CylinderGeometry(0.003, 0.003, 0.003, 8), M.chrome, s * 0.02, -0.045, -0.055, g, 0, 0, Math.PI / 2);   // screws
+    for (let i = 0; i < 5; i++) mk(new THREE.BoxGeometry(0.02, 0.003, 0.006), M.steel, 0, 0.051, -0.06 + i * 0.03, sl); // top rail
+    stipple(-0.04, -0.06, 0.06, 5, -0.25, 0.02); trig(-0.026, 0.008);
+  } else if (k === 'shotgun') {
+    for (let i = 0; i < 8; i++) mk(new THREE.BoxGeometry(0.03, 0.004, 0.022), M.black, 0, 0.033, 0.16 + i * 0.045, g);   // vented heat shield
+    mk(new THREE.BoxGeometry(0.03, 0.006, 0.36), M.dark, 0, 0.03, 0.3, g);
+    mk(new THREE.BoxGeometry(0.042, 0.03, 0.05), M.steel, 0, 0.0, 0.03, g);                                         // ejection port block
+    mk(new THREE.BoxGeometry(0.044, 0.014, 0.03), brass, 0.002, 0.006, 0.03, g);                                    // shell visible in the port
+    mk(new THREE.TorusGeometry(0.009, 0.002, 6, 12), M.steel, 0, 0.048, -0.06, g);                                  // ghost ring sight
+    mk(new THREE.BoxGeometry(0.008, 0.012, 0.01), tritium, 0, 0.034, 0.6, g);
+    mk(new THREE.TorusGeometry(0.01, 0.002, 6, 10), M.steel, 0, -0.03, 0.48, g, 0, Math.PI / 2);                   // sling swivel
+    mk(new THREE.BoxGeometry(0.006, 0.012, 0.012), M.steel, 0.022, -0.02, 0.0, g);                                 // pump release
+    trig(-0.028, -0.005);
+  } else if (k === 'sniper') {
+    for (let i = 0; i < 10; i++) mk(new THREE.BoxGeometry(0.026, 0.005, 0.01), M.dark, 0, 0.028, -0.1 + i * 0.022, g); // picatinny rail
+    for (let i = 0; i < 4; i++) mk(new THREE.BoxGeometry(0.032, 0.008, 0.005), M.black, 0, 0.012, 0.765 + i * 0.01, g); // brake ports
+    mk(new THREE.CylinderGeometry(0.023, 0.023, 0.012, 14), M.dark, 0, 0.065, 0.205, g, Math.PI / 2);              // scope caps
+    mk(new THREE.CylinderGeometry(0.02, 0.02, 0.012, 14), M.dark, 0, 0.065, -0.128, g, Math.PI / 2);
+    mk(new THREE.CircleGeometry(0.016, 14), std({ color: 0x3a1a0a, metalness: 0.9, roughness: 0.05 }), 0, 0.065, -0.135, g, 0, Math.PI);
+    for (let i = 0; i < 6; i++) mk(new THREE.BoxGeometry(0.0195, 0.002, 0.002), M.steel, 0, 0.098, 0.03 + (i - 2.5) * 0.004, g); // turret clicks
+    mk(new THREE.CylinderGeometry(0.012, 0.012, 0.015, 12), M.black, 0, 0.065, 0.0, g, Math.PI / 2);              // power ring
+    for (let i = 0; i < 6; i++) mk(new THREE.BoxGeometry(0.044, 0.003, 0.025), M.dark, 0, -0.001, 0.15 + i * 0.045, g); // handguard slots
+    trig(-0.03, -0.035); stipple(-0.04, -0.1, 0.06, 5, -0.4, 0.016);
+  }
+}
 function initGuns() {
   W.guns = { glock: W.gun, deagle: buildDeagle(), shotgun: buildShotgun(), sniper: buildSniper() };
+  for (const k of GUN_ORDER) detailGun(k, W.guns[k]);
   for (const k of ['deagle', 'shotgun', 'sniper']) { mountGun(player, W.guns[k]); W.guns[k].g.visible = false; }
   W.ammo = {}; for (const k of GUN_ORDER) W.ammo[k] = GUNS[k].mag;
   syncOwned();
@@ -9189,7 +9269,7 @@ function buildPlane(type, airline) {
   band(0.012, Math.PI * 0.42, Math.PI * 0.47, M.acc); band(0.012, Math.PI * 1.53, Math.PI * 1.58, M.acc); // cheatlines
   // passenger windows, doors, cockpit
   if (S.windows && !A.cargo) {
-    const wy = R * 0.32, wx = Math.sqrt(R * R - wy * wy) + 0.01, ang = Math.asin(wy / R);
+    const wy = R * 0.18, wx = Math.sqrt(R * R - wy * wy) + 0.015, ang = 0;
     const wg = new THREE.BoxGeometry(0.06, type === 'biz' ? 0.42 : 0.36, type === 'biz' ? 0.5 : 0.26);
     const z0 = L / 2 - R * 2.6 - 1.5, z1 = -L / 2 + L * 0.36, step = type === 'biz' ? 1.2 : 0.53;
     for (let z = z0; z > z1; z -= step) for (const s of [1, -1]) add(body, wg, M.dark, s * wx, cy + wy, z, 0, 0, s * ang);
@@ -9200,9 +9280,9 @@ function buildPlane(type, airline) {
     if (type !== 'biz') add(body, dg, M.grey, s * dx, cy + dy, -L / 2 + L * 0.37);
   }
   { // cockpit windscreen: curved glass panels that follow the nose, split by frames
-    const noseK = type === 'biz' ? 2.6 : 2.2, zN = L / 2 - R * noseK, t0 = type === 'biz' ? 0.4 : 0.5, t1 = type === 'biz' ? 0.54 : 0.6;
+    const noseK = type === 'biz' ? 2.6 : 2.2, zN = L / 2 - R * noseK, t0 = type === 'biz' ? 0.6 : 0.66, t1 = type === 'biz' ? 0.72 : 0.77;
     const pt = (t, psi) => { const z = zN + t * (L / 2 - zN), r = R * Math.sqrt(Math.max(0, 1 - Math.pow(t, 2.4))) + 0.02; return [r * Math.sin(psi), cy - R * 0.18 * t * t + r * Math.cos(psi), z]; };
-    for (const [a, b] of [[-1.02, -0.78], [-0.72, -0.4], [-0.35, -0.03], [0.03, 0.35], [0.4, 0.72], [0.78, 1.02]]) {
+    for (const [a, b] of [[-1.45, -1.12], [-1.06, -0.62], [-0.56, -0.04], [0.04, 0.56], [0.62, 1.06], [1.12, 1.45]]) {
       const pos = [], nu = 4, nv = 2;
       for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
         const q = (u, v) => pt(t0 + (t1 - t0) * v / nv, a + (b - a) * u / nu);
@@ -9626,7 +9706,7 @@ function planeStep(ac, dt, up, dn) {
   ac.thr = clamp(ac.thr + (up - dn) * dt * 0.6, 0, 1);
   const g = groundAt(ac.x, ac.z), V = ac.vel.dot(_af), spd = ac.vel.length();
   const wingF = (ac.wingL ? 0.5 : 0.05) + (ac.wingR ? 0.5 : 0.05), engF = S.rear ? 1 : (ac.wingL ? 0.5 : 0) + (ac.wingR ? 0.5 : 0);
-  const vL = S.vS * 1.05, pIn = clamp(inp.my, -1, 1), rIn = clamp(inp.mx, -1, 1);
+  const vL = S.vS * 1.05, pIn = -clamp(inp.my, -1, 1), rIn = clamp(inp.mx, -1, 1); // inverted: push up to dive, pull down to climb
   if (ac.onGround) {
     const brake = dn && ac.thr < 0.02 ? 5 : 0, roll = g.paved ? 0.25 : 0.9;
     let v = Math.max(0, V + (ac.thr * S.T * engF - roll - brake - S.T / (S.vMax * S.vMax) * V * V) * dt);
@@ -9700,11 +9780,11 @@ function heliStep(ac, dt, up, dn) {
     if (ac.rpm > 0.2) ac.h -= yIn * dt * 0.6 * ac.rpm;
     if (up && ac.rpm > 0.85) { ac.onGround = false; ac.y += 0.15; ac.vel.y = 2; }
   } else {
-    ac.pitchA = damp(ac.pitchA, pIn * 0.32, 2.4, dt); ac.rollA = damp(ac.rollA, -yIn * 0.2, 2.4, dt);
+    ac.pitchA = damp(ac.pitchA, pIn * 0.42, 3, dt); ac.rollA = damp(ac.rollA, -yIn * 0.25, 3, dt);
     ac.h -= yIn * 1.25 * dt;
-    const fx = Math.sin(ac.h), fz = Math.cos(ac.h), a = Math.sin(ac.pitchA) * 9.8 * 1.35;
-    ac.vel.x += (fx * a - ac.vel.x * 0.38) * dt; ac.vel.z += (fz * a - ac.vel.z * 0.38) * dt;
-    const climb = (up ? 7 : 0) - (dn ? 6 : 0);
+    const fx = Math.sin(ac.h), fz = Math.cos(ac.h), a = Math.sin(ac.pitchA) * 9.8 * 1.75;
+    ac.vel.x += (fx * a - ac.vel.x * 0.095) * dt; ac.vel.z += (fz * a - ac.vel.z * 0.095) * dt; // tops out near 70 m/s (about 140 knots)
+    const climb = (up ? 10 : 0) - (dn ? 8 : 0);
     ac.vel.y = damp(ac.vel.y, climb * ac.rpm, 1.6, dt);
     ac.x += ac.vel.x * dt; ac.y += ac.vel.y * dt; ac.z += ac.vel.z * dt;
     if (ac.y <= floor.y) {
@@ -9815,9 +9895,8 @@ function updateAirWorld(dt) {
     if (ac !== AIR.ac) ac.rpm = Math.max(0, ac.rpm - dt * 0.15);
     ac.m.rotor.rotation.y += ac.rpm * dt * 42; ac.m.tail.rotation.x += ac.rpm * dt * 70;
     ac.m.disc.material.opacity = clamp((ac.rpm - 0.45) * 0.7, 0, 0.32); for (const b of ac.m.rotor.children) if (b.isGroup) b.visible = ac.rpm < 0.75 || Math.random() < 0.5;
-    if (AU.ctx && ac.rpm > 0.1 && ac === AIR.ac && Math.random() < dt * ac.rpm * 22) AU.hit && AU.hit(0.03 * ac.rpm, 70, 0.04);
   }
-  updateWrecks(dt); updateSecurity(dt); updateWanted(dt);
+  updateWrecks(dt); updateSecurity(dt); updateWanted(dt); updateAirSound();
 }
 // ============================================================================
 //  WANTED LEVEL (stars only for now — no police yet)
@@ -10002,6 +10081,34 @@ function respawnAtHospital() {
 }
 window.__DEATH = DEATH; window.__dbgPX = () => [P.x, P.z];
 window.__HOSP = HOSPITAL_DOORS;
+
+// ---- aircraft sound: jet = broadband roar + turbine whine rising with thrust; helicopter = blade "chop" + turbine
+const ASND = { on: false };
+function airSoundInit() {
+  if (ASND.on || !AU.ctx) return; const c = AU.ctx; ASND.on = true;
+  const loop = (f) => { const s = c.createBufferSource(); s.buffer = AU.noise; s.loop = true; s.playbackRate.value = f; s.start(); return s; };
+  // jet
+  const roar = loop(1), rBp = c.createBiquadFilter(); rBp.type = 'bandpass'; rBp.Q.value = 0.7; const rG = c.createGain(); rG.gain.value = 0; roar.connect(rBp); rBp.connect(rG); rG.connect(AU.bus);
+  const rum = loop(0.5), uLp = c.createBiquadFilter(); uLp.type = 'lowpass'; uLp.frequency.value = 140; const uG = c.createGain(); uG.gain.value = 0; rum.connect(uLp); uLp.connect(uG); uG.connect(AU.bus);
+  const wh = c.createOscillator(); wh.type = 'sawtooth'; const wBp = c.createBiquadFilter(); wBp.type = 'bandpass'; wBp.Q.value = 12; const wG = c.createGain(); wG.gain.value = 0; wh.connect(wBp); wBp.connect(wG); wG.connect(AU.bus); wh.start();
+  // helicopter: noise thumps gated by a square LFO at the blade-pass rate
+  const ch = loop(0.8), cLp = c.createBiquadFilter(); cLp.type = 'lowpass'; cLp.frequency.value = 260; const cAm = c.createGain(); cAm.gain.value = 0; const cG = c.createGain(); cG.gain.value = 0;
+  const lfo = c.createOscillator(); lfo.type = 'square'; const lfoG = c.createGain(); lfoG.gain.value = 0.5; lfo.connect(lfoG); lfoG.connect(cAm.gain); lfo.start();
+  ch.connect(cLp); cLp.connect(cAm); cAm.connect(cG); cG.connect(AU.bus);
+  Object.assign(ASND, { rBp, rG, uG, wh, wBp, wG, lfo, cG, cAm });
+}
+function updateAirSound() {
+  if (!AU.ctx) return; airSoundInit(); const t = AU.ctx.currentTime, set = (p, v) => p.setTargetAtTime(v, t, 0.08);
+  const ac = AIR.ac, playing = state === 'play';
+  const jet = ac && playing && ac.kind !== 'heli' && ac.kind !== 'rocket' && !ac.dead, heli = playing && (ac && ac.kind === 'heli' ? ac : AIR.spawned.find(h => h.kind === 'heli' && h.rpm > 0.05 && Math.hypot(h.x - camera.position.x, h.z - camera.position.z) < 200));
+  const k = jet ? ac.thr : 0, big = jet && ac.kind !== 'biz' ? 1 : 0.7;
+  set(ASND.rG.gain, jet ? (0.05 + k * 0.22) * big : 0); set(ASND.rBp.frequency, 300 + k * 900);
+  set(ASND.uG.gain, jet ? (0.08 + k * 0.25) * big : 0);
+  set(ASND.wG.gain, jet ? 0.02 + k * 0.05 : 0); set(ASND.wh.frequency, jet ? (ac.kind === 'biz' ? 2400 : 1500) + k * 2600 : 800); set(ASND.wBp.frequency, jet ? (ac.kind === 'biz' ? 2400 : 1500) + k * 2600 : 800);
+  const r = heli ? heli.rpm : 0, att = heli && heli !== ac ? Math.max(0, 1 - Math.hypot(heli.x - camera.position.x, heli.z - camera.position.z) / 200) : 1;
+  set(ASND.lfo.frequency, 6 + r * 17); set(ASND.cG.gain, heli ? r * 0.5 * att : 0);
+  if (heli && !jet) { set(ASND.wG.gain, r * 0.025 * att); set(ASND.wh.frequency, 3200 + r * 1800); set(ASND.wBp.frequency, 3200 + r * 1800); }
+}
 
 // ============================================================================
 //  RIDES — a ride-hailing app: a driver comes to the road nearest you, you pick
@@ -10392,6 +10499,202 @@ EXT.redeem = async () => {
   save.codes[C.id] = true; save.cash += C.cash; store.set('sl.save', save);
   AU.beep(660, 0.08, 'triangle', 0.15); AU.beep(990, 0.12, 'triangle', 0.15, 0.08); toast('+$' + C.cash.toLocaleString('en-US'), 3);
 };
+
+// ============================================================================
+//  VAULTING: jump at a fence or low wall and you climb over it
+// ============================================================================
+function tryVault() {
+  const fx = Math.sin(P.h), fz = Math.cos(P.h);
+  let c = null; for (const d of [0.5, 0.8]) { for (const q of queryCols(P.x + fx * d, P.z + fz * d, 0.15)) if (q.on && !q.y0 && q.h > 0.5 && q.h < 2.6 && P.x + fx * d >= q.x1 - 0.15 && P.x + fx * d <= q.x2 + 0.15 && P.z + fz * d >= q.z1 - 0.15 && P.z + fz * d <= q.z2 + 0.15) { c = q; break; } if (c) break; }
+  if (!c) return false;
+  for (let d = 0.6; d < 3; d += 0.15) { const x = P.x + fx * d, z = P.z + fz * d; if (!pointBlocked(x, z, 0.5) && !pointBlocked(x + fx * 0.4, z + fz * 0.4, 0.5)) { P.vault = { t: 0, dur: 0.55 + c.h * 0.18, x0: P.x, z0: P.z, x1: x + fx * 0.45, z1: z + fz * 0.45, h: c.h }; AU.hit(0.12, 500, 0.05); return true; } }
+  return false;
+}
+// ============================================================================
+//  CARJACKING: open the door, drag the driver out, they run; the car is yours
+// ============================================================================
+const JACK = { a: null };
+function carjackInteraction() {
+  if (P.inCar || P.air || seq || JACK.a) return null;
+  for (const a of traffic) {
+    if (a.mode !== 'path' || a.cur > 3.5 || Math.abs(a.v.x - P.x) > 5 || Math.abs(a.v.z - P.z) > 5) continue;
+    const [dx, dz] = a.v.toWorld(a.v.m.W / 2 + 0.6, 0.4); if (Math.hypot(P.x - dx, P.z - dz) < 1.8) return { label: 'Steal the car', tap: true, go: () => startCarjack(a) };
+  }
+  return null;
+}
+function startCarjack(a) {
+  JACK.a = a; JACK.t = 0; JACK.pulled = false; a.mode = 'phys'; a.physT = -1e9; a.v.vx = a.v.vz = 0; a.v.input = { steer: 0, thr: 0, brk: 1, hand: 1 };
+  if (a.proxy) setLOD(a.proxy, false); AU.carDoor('open');
+}
+function updateCarjack(dt) {
+  const a = JACK.a, v = a.v; JACK.t += dt; const t = JACK.t;
+  const [sx, sz] = v.toWorld(v.m.W / 2 + 0.75, 0.3); const kk = Math.min(1, dt * 8); P.x += (sx - P.x) * kk; P.z += (sz - P.z) * kk; P.h = v.h - Math.PI / 2;
+  v.doorA = t < 0.45 ? t / 0.45 : t < 1.6 ? 1 : Math.max(0, 1 - (t - 1.6) / 0.3); v.sync();
+  player.update(dt, { spd: t < 0.3 ? 1.5 : 0, crouch: t > 0.45 && t < 0.9, t: gameT }); player.root.position.set(P.x, 0, P.z); player.root.rotation.set(0, P.h, 0);
+  if (!JACK.pulled && t > 0.7) { // drag the driver out and shove them away: they stumble, then run
+    JACK.pulled = true; v.m.driver.visible = false;
+    const [ox, oz] = v.toWorld(v.m.W / 2 + 1.1, 0.0), out = [Math.cos(v.h), -Math.sin(v.h)];
+    const po = { skin: SKIN[(Math.random() * SKIN.length) | 0], shirt: SHIRT[(Math.random() * SHIRT.length) | 0], pants: PANTS[(Math.random() * PANTS.length) | 0], shoes: 0x222222, hair: 0x15110e, lo: true, female: Math.random() < 0.4 };
+    const m = makePerson(po); scene.add(m.root);
+    const n = { m, female: po.female, x: ox, z: oz, h: v.h + Math.PI / 2, a: [ox, oz], b: [ox, oz], tgt: [ox, oz], state: 'flee', t: 0, hp: PED_HP, y: 0, vy: 0, vx: out[0] * 3.2, vz: out[1] * 3.2, fall: 0, fallDir: -1, spd: 0, home: { a: [ox, oz], b: [ox, oz] }, ws: 1.2, stagger: 0.7, fleeFrom: [P.x, P.z], recT: 0 };
+    n.proxy = personProxy(m.root, po); npcs.push(n); AU.scream(ox, oz, po.female); AU.hit(0.3, 180, 0.12);
+    addWanted(1);
+  }
+  if (t > 1.9) { // jump in and go
+    JACK.a = null; const i = traffic.indexOf(a); if (i >= 0) traffic.splice(i, 1);
+    JACK.proxy = a.proxy; const nv = adoptVehicle(v); nv.doorA = 0; seq = { kind: 'in', t: 0.3, from: [P.x, P.z] };
+  }
+}
+// the stolen car becomes a full player car of the same make and colour (traffic cars are light models)
+function adoptVehicle(v) {
+  let col = 0x3d4652; try { const pm = Array.isArray(v.m.paint) ? v.m.paint[0] : v.m.paint; if (pm && pm.color) col = pm.color.getHex(); } catch (e) {}
+  const tm = buildCar({ kind: v.m.kind, color: col, physical: QUAL[settings.quality].name !== 'Low', plate: 'TX ' + (1000 + (Math.random() * 8999 | 0)) });
+  seatDriver(tm, { skin: 0xa8795a, shirt: 0x121214, pants: 0x25282e, denim: true, shoes: 0xeeeeea, hair: 0x15110e, chain: true, watch: true, lo: true });
+  const old = car; scene.remove(old.m.group); scene.remove(v.m.group); if (JACK.proxy) setLOD(JACK.proxy, false), JACK.proxy.visible = false;
+  const nv = new Vehicle(tm, v.x, v.z, v.h); nv.snd = null;
+  tm.group.add(headL); tm.group.add(headTarget);
+  tm.flares = []; for (const s of [-1, 1]) { const sp = new THREE.Sprite(old.m.flare); sp.scale.set(0.8, 0.8, 1); sp.position.set(s * 0.66, 0.74, VT[tm.kind] ? VT[tm.kind].L2 - 0.1 : tm.L / 2 - 0.1); tm.body.add(sp); tm.flares.push(sp); } tm.flare = old.m.flare;
+  car = nv; document.body.classList.remove('roadster');
+  return nv;
+}
+// ============================================================================
+//  EMERGENCY VEHICLES: state trooper cruisers, ambulances and fire engines
+//  (one detailed model per type, cloned so every copy shares geometry)
+// ============================================================================
+const EMERG = { models: {}, lights: null, list: [] };
+function emergMats() {
+  if (EMERG.mats) return EMERG.mats;
+  const em = (c) => std({ color: c, emissive: c, emissiveIntensity: 0.2, roughness: 0.3 });
+  const M = EMERG.mats = {
+    white: std({ color: 0xf6f6f2, metalness: 0.25, roughness: 0.35 }), black: std({ color: 0x0e0f12, metalness: 0.35, roughness: 0.4 }), red: std({ color: 0xb80f1e, metalness: 0.3, roughness: 0.35 }),
+    chrome: std({ color: 0xd8dce0, metalness: 1, roughness: 0.18 }), alu: std({ color: 0xb8bcc0, metalness: 0.9, roughness: 0.35 }), rubber: std({ color: 0x151515, roughness: 0.9 }),
+    glass: std({ color: 0x1a2430, metalness: 0.6, roughness: 0.08, transparent: true, opacity: 0.82 }), lens: std({ color: 0xfff6e6, emissive: 0xfff2dd, emissiveIntensity: 0.25, roughness: 0.15 }),
+    tail: std({ color: 0x7a0a0a, emissive: 0x6a0808, emissiveIntensity: 0.4, roughness: 0.2 }), lr: em(0xff1a1a), lb: em(0x1a4aff), lw: em(0xffffff), amber: em(0xffa020),
+    yellow: std({ color: 0xe8d020, roughness: 0.4 }), grey: std({ color: 0x3a3d42, roughness: 0.6 }),
+  };
+  const decal = (w, h, draw) => std({ map: signTex(w, h, draw), transparent: true, roughness: 0.45, metalness: 0.1, alphaTest: 0.2 });
+  const star = (g, cx, cy, r, fill, stroke) => { g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.42 : r; g.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); } g.closePath(); g.fillStyle = fill; g.fill(); if (stroke) { g.lineWidth = r * 0.08; g.strokeStyle = stroke; g.stroke(); } };
+  M.trooper = decal(512, 256, (g, w, h) => { // door emblem: gold star badge inside a ring, STATE TROOPER, TEXAS
+    g.clearRect(0, 0, w, h); g.fillStyle = '#c8a040'; g.beginPath(); g.arc(128, 128, 104, 0, 7); g.fill(); g.fillStyle = '#10141a'; g.beginPath(); g.arc(128, 128, 90, 0, 7); g.fill();
+    star(g, 128, 132, 78, '#e0b848', '#7a5a18'); g.fillStyle = '#10141a'; g.font = '900 30px Arial'; g.textAlign = 'center'; g.fillText('TX', 128, 142);
+    g.fillStyle = '#10141a'; g.font = '900 64px Arial Black, Arial'; g.textAlign = 'left'; g.fillText('TEXAS', 250, 110); g.font = '900 40px Arial'; g.fillText('STATE TROOPER', 248, 168);
+    g.fillStyle = '#c8a040'; g.fillRect(250, 188, 250, 8);
+  });
+  M.policeRear = decal(512, 128, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = '#10141a'; g.font = '900 78px Arial Black, Arial'; g.textAlign = 'center'; g.fillText('POLICE', w / 2, 92); });
+  M.ambSide = decal(1024, 256, (g, w, h) => {
+    g.clearRect(0, 0, w, h); g.fillStyle = '#c8102e'; g.font = '900 112px Arial Black, Arial'; g.textAlign = 'left'; g.fillText('AMBULANCE', 250, 150);
+    g.font = '900 44px Arial'; g.fillText('EMERGENCY MEDICAL SERVICES', 254, 215);
+    g.fillStyle = '#1a4ab8'; g.save(); g.translate(120, 128); for (let i = 0; i < 3; i++) { g.rotate(Math.PI / 3); g.fillRect(-26, -100, 52, 200); } g.restore(); // star of life
+    g.fillStyle = '#fff'; g.fillRect(116, 60, 8, 136); g.beginPath(); g.arc(120, 90, 14, 0, 7); g.strokeStyle = '#fff'; g.lineWidth = 6; g.stroke();
+  });
+  M.ambFront = decal(512, 128, (g, w, h) => { g.clearRect(0, 0, w, h); g.save(); g.translate(w, 0); g.scale(-1, 1); g.fillStyle = '#c8102e'; g.font = '900 86px Arial Black, Arial'; g.textAlign = 'center'; g.fillText('AMBULANCE', w / 2, 96); g.restore(); });
+  M.fireSide = decal(1024, 256, (g, w, h) => {
+    g.clearRect(0, 0, w, h); g.fillStyle = '#e8c840'; g.font = '900 100px Arial Black, Arial'; g.textAlign = 'center'; g.fillText('FIRE RESCUE', w / 2, 120);
+    g.font = '900 46px Arial'; g.fillText('ENGINE 12', w / 2, 200); star(g, 90, 128, 70, '#e8c840', '#7a5a18'); star(g, w - 90, 128, 70, '#e8c840', '#7a5a18');
+  });
+  M.chev = decal(256, 256, (g, w, h) => { g.fillStyle = '#c8102e'; g.fillRect(0, 0, w, h); g.fillStyle = '#f2e020'; for (let i = -4; i < 8; i++) { g.beginPath(); g.moveTo(i * 64, h); g.lineTo(i * 64 + 32, h); g.lineTo(i * 64 + 32 + h, 0); g.lineTo(i * 64 + h, 0); g.fill(); } });
+  return M;
+}
+function emBox(p, w, h, d, m, x, y, z, rx = 0, ry = 0, rz = 0) { const o = new THREE.Mesh(boxG(w, h, d), m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); p.add(o); return o; }
+function emWheel(p, M, x, z, r, w = 0.3, dual = false) {
+  const g = new THREE.Group(); g.position.set(x, r, z); p.add(g);
+  const t = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 18), M.rubber); t.rotation.z = Math.PI / 2; g.add(t);
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.62, r * 0.62, w + 0.02, 14), dual ? M.alu : M.chrome); rim.rotation.z = Math.PI / 2; g.add(rim);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.2, r * 0.2, w + 0.05, 8), M.black); hub.rotation.z = Math.PI / 2; g.add(hub);
+  for (let i = 0; i < 6; i++) { const nut = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, w + 0.06, 6), M.chrome); nut.rotation.z = Math.PI / 2; nut.position.set(0, Math.cos(i * 1.047) * r * 0.32, Math.sin(i * 1.047) * r * 0.32); g.add(nut); }
+  if (dual) { const t2 = t.clone(); t2.position.x = -Math.sign(x) * (w + 0.04); g.add(t2); }
+  return g;
+}
+// light bar: alternating red / blue heads, white takedown lights, chrome base
+function emLightBar(p, M, y, z, w, d = 0.3) {
+  emBox(p, w, 0.05, d + 0.04, M.black, 0, y, z);
+  const n = 6, seg = (w - 0.1) / n;
+  for (let i = 0; i < n; i++) { const x = -w / 2 + 0.05 + seg * (i + 0.5), m = i < n / 2 ? (i % 2 ? M.lw : M.lr) : (i % 2 ? M.lw : M.lb); if (i === 0 || i === n - 1) emBox(p, seg * 0.94, 0.11, d, i === 0 ? M.lr : M.lb, x, y + 0.08, z); else emBox(p, seg * 0.94, 0.11, d, m, x, y + 0.08, z); }
+  emBox(p, w + 0.02, 0.012, d + 0.02, M.glass, 0, y + 0.14, z);
+}
+function buildEmergModel(type) {
+  const M = emergMats(), g = new THREE.Group();
+  if (type === 'police') { // full-size cruiser: black-and-white, light bar, push bar, spotlight, door emblems
+    const m = buildCar({ kind: 'sedan', color: 0x0e1014, physical: false, lite: true, plate: 'TX TROOPER' }); m.driver && (m.driver.visible = false);
+    g.add(m.group); const L = m.L, W = m.W, H = m.H || 1.45;
+    for (const s of [-1, 1]) { // white front doors with the emblem
+      emBox(g, 0.02, 0.5, L * 0.42, M.white, s * (W / 2 + 0.005), 0.74, 0.05);
+      const d = new THREE.Mesh(new THREE.PlaneGeometry(1.16, 0.58), M.trooper); d.position.set(s * (W / 2 + 0.02), 0.78, 0.15); d.rotation.y = s * Math.PI / 2; if (s < 0) d.scale.x = -1; g.add(d);
+    }
+    const rr = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.22), M.policeRear); rr.position.set(0, 0.82, -L / 2 - 0.02); rr.rotation.y = Math.PI; g.add(rr);
+    emLightBar(g, M, H + 0.03, -0.15, W * 0.78, 0.28);
+    emBox(g, W * 0.7, 0.05, 0.06, M.black, 0, 0.5, L / 2 + 0.16); emBox(g, W * 0.7, 0.05, 0.06, M.black, 0, 0.78, L / 2 + 0.16); // push bumper
+    for (const s of [-1, 1]) { emBox(g, 0.06, 0.4, 0.06, M.black, s * W * 0.3, 0.64, L / 2 + 0.16); emBox(g, 0.05, 0.06, 0.06, M.lr, s * W * 0.18, 0.66, L / 2 + 0.2); }
+    const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.12, 10), M.chrome); sp.rotation.x = Math.PI / 2; sp.position.set(-W / 2 - 0.06, H - 0.2, L * 0.12); g.add(sp); // A-pillar spotlight
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.6, 4), M.black); ant.position.set(0.2, H + 0.3, -L * 0.3); g.add(ant);
+    g.userData.L = L; g.userData.W = W; g.userData.H = H + 0.25;
+  } else if (type === 'ambulance') { // Type III box ambulance on a van chassis
+    const L = 6.6, W = 2.3, cabL = 1.9, boxL = L - cabL - 0.05;
+    const bz = -L / 2 + boxL / 2, cz = L / 2 - cabL / 2;
+    emBox(g, W, 2.3, boxL, M.white, 0, 1.75, bz); // patient box
+    for (const s of [-1, 1]) emBox(g, 0.03, 0.22, boxL, M.red, s * (W / 2 + 0.01), 1.32, bz); emBox(g, W + 0.02, 0.22, 0.03, M.red, 0, 1.32, -L / 2 - 0.01);
+    for (const s of [-1, 1]) { const d = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.9), M.ambSide); d.position.set(s * (W / 2 + 0.025), 2.05, bz); d.rotation.y = s * Math.PI / 2; if (s < 0) d.scale.x = -1; g.add(d); }
+    emBox(g, W - 0.1, 0.3, 0.2, M.black, 0, 0.45, -L / 2 - 0.05); emBox(g, W * 0.4, 0.9, 0.02, M.glass, 0, 2.2, -L / 2 - 0.015); // rear step + windows
+    emBox(g, 0.02, 1.9, 0.02, M.grey, 0, 1.65, -L / 2 - 0.02);
+    for (const s of [-1, 1]) { emBox(g, 0.18, 0.22, 0.04, M.tail, s * (W / 2 - 0.15), 1.0, -L / 2 - 0.02); emBox(g, 0.02, 0.6, 1.1, M.glass, s * (W / 2 + 0.01), 2.15, bz + boxL * 0.25); }
+    // light heads around the box roof
+    for (const [x, z, m] of [[-W / 2 + 0.2, bz + boxL / 2 - 0.06, M.lr], [W / 2 - 0.2, bz + boxL / 2 - 0.06, M.lr], [0, bz + boxL / 2 - 0.06, M.lw], [-W / 2 + 0.2, -L / 2 + 0.04, M.lr], [W / 2 - 0.2, -L / 2 + 0.04, M.lr], [0, -L / 2 + 0.04, M.amber]]) emBox(g, 0.32, 0.16, 0.08, m, x, 2.82, z);
+    for (const s of [-1, 1]) for (const z of [bz - boxL * 0.35, bz + boxL * 0.35]) emBox(g, 0.05, 0.16, 0.28, M.lr, s * (W / 2 + 0.03), 2.72, z);
+    // cab: hood, windshield, doors, grille, headlights
+    emBox(g, W - 0.1, 1.0, cabL, M.white, 0, 1.0, cz); emBox(g, W - 0.12, 0.5, cabL * 0.55, M.white, 0, 0.75, cz + cabL * 0.25);
+    const ws = emBox(g, W - 0.2, 0.75, 0.04, M.glass, 0, 1.75, cz + 0.2, -0.32); ws.scale.z = 1;
+    emBox(g, W - 0.12, 0.85, cabL * 0.55, M.white, 0, 1.85, cz - cabL * 0.2); // cab roof
+    for (const s of [-1, 1]) { emBox(g, 0.03, 0.6, 0.9, M.glass, s * (W / 2 - 0.04), 1.75, cz - 0.1); emBox(g, 0.12, 0.16, 0.22, M.black, s * (W / 2 + 0.05), 1.65, cz + 0.4); }
+    emBox(g, W * 0.55, 0.32, 0.04, M.chrome, 0, 0.85, L / 2 - 0.02); for (let i = 0; i < 4; i++) emBox(g, W * 0.52, 0.02, 0.045, M.black, 0, 0.74 + i * 0.07, L / 2 - 0.015);
+    for (const s of [-1, 1]) { emBox(g, 0.34, 0.2, 0.04, M.lens, s * (W / 2 - 0.35), 0.95, L / 2 - 0.02); emBox(g, 0.12, 0.08, 0.04, M.amber, s * (W / 2 - 0.12), 0.95, L / 2 - 0.02); emBox(g, 0.14, 0.06, 0.03, s < 0 ? M.lr : M.lw, s * 0.6, 0.62, L / 2 + 0.01); }
+    emBox(g, W, 0.24, 0.16, M.chrome, 0, 0.45, L / 2 + 0.02); emLightBar(g, M, 2.3, cz - cabL * 0.25, W * 0.7, 0.24);
+    const fd = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.35), M.ambFront); fd.position.set(0, 1.27, L / 2 + 0.005); g.add(fd);
+    emWheel(g, M, -W / 2 + 0.25, cz + 0.05, 0.42); emWheel(g, M, W / 2 - 0.25, cz + 0.05, 0.42);
+    emWheel(g, M, -W / 2 + 0.3, bz - boxL * 0.22, 0.42, 0.28, true); emWheel(g, M, W / 2 - 0.3, bz - boxL * 0.22, 0.42, 0.28, true);
+    emBox(g, W - 0.3, 0.3, L - 0.6, M.black, 0, 0.5, 0);
+    g.userData.L = L; g.userData.W = W; g.userData.H = 2.9;
+  } else { // fire engine: custom cab, pump panel, compartments, aerial ladder, chevrons
+    const L = 10, W = 2.5, cabL = 2.6, cz = L / 2 - cabL / 2;
+    emBox(g, W, 1.5, L - cabL - 0.6, M.red, 0, 1.45, -cabL / 2 - 0.2); // body compartments
+    for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { const z = -L / 2 + 1 + i * 1.6; emBox(g, 0.02, 1.2, 1.4, M.alu, s * (W / 2 + 0.01), 1.45, z); for (let k = 0; k < 6; k++) emBox(g, 0.025, 0.02, 1.36, M.grey, s * (W / 2 + 0.015), 0.92 + k * 0.2, z); emBox(g, 0.04, 0.04, 0.2, M.chrome, s * (W / 2 + 0.03), 1.45, z + 0.5); }
+    for (const s of [-1, 1]) { const d = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.9), M.fireSide); d.position.set(s * (W / 2 + 0.03), 2.0, cz - 0.1); d.rotation.y = s * Math.PI / 2; if (s < 0) d.scale.x = -1; g.add(d); }
+    for (const s of [-1, 1]) emBox(g, 0.035, 0.12, L - 0.2, M.white, s * (W / 2 + 0.02), 0.72, 0); // reflective stripe
+    { const ch = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.2, 0.9), M.chev); ch.position.set(0, 1.4, -L / 2 - 0.02); ch.rotation.y = Math.PI; g.add(ch); }
+    emBox(g, 0.9, 0.9, 0.5, M.alu, W / 2 - 0.45, 1.4, cz - cabL / 2 - 0.3); for (let i = 0; i < 6; i++) emBox(g, 0.1, 0.1, 0.04, i % 2 ? M.red : M.yellow, W / 2 + 0.02, 1.2 + (i % 3) * 0.2, cz - cabL / 2 - 0.5 + (i > 2 ? 0.25 : 0), 0, Math.PI / 2); // pump panel + gauges
+    // cab
+    emBox(g, W, 1.7, cabL, M.red, 0, 1.75, cz); emBox(g, W, 0.5, cabL * 0.85, M.red, 0, 2.85, cz - 0.12);
+    emBox(g, W - 0.15, 0.9, 0.04, M.glass, 0, 2.3, L / 2 + 0.005); for (const s of [-1, 1]) { emBox(g, 0.03, 0.7, 1.0, M.glass, s * (W / 2 + 0.005), 2.3, cz + 0.6); emBox(g, 0.03, 0.7, 0.8, M.glass, s * (W / 2 + 0.005), 2.3, cz - 0.6); }
+    emBox(g, W * 0.6, 0.55, 0.04, M.chrome, 0, 1.25, L / 2 + 0.01); for (let i = 0; i < 6; i++) emBox(g, W * 0.58, 0.025, 0.045, M.black, 0, 1.03 + i * 0.08, L / 2 + 0.015);
+    for (const s of [-1, 1]) { emBox(g, 0.32, 0.22, 0.04, M.lens, s * (W / 2 - 0.35), 1.15, L / 2 + 0.01); emBox(g, 0.2, 0.12, 0.04, M.lr, s * (W / 2 - 0.35), 1.45, L / 2 + 0.01); emBox(g, 0.12, 0.3, 0.12, M.chrome, s * (W / 2 - 0.25), 3.25, cz + 0.5); }
+    emBox(g, W + 0.1, 0.32, 0.22, M.chrome, 0, 0.6, L / 2 + 0.1); emLightBar(g, M, 3.1, cz + 0.6, W * 0.85, 0.3);
+    for (const s of [-1, 1]) emBox(g, 0.22, 0.14, 0.04, M.lr, s * (W / 2 - 0.15), 2.15, -L / 2 - 0.02);
+    // aerial ladder on the roof
+    emBox(g, 1.0, 0.3, L - cabL - 0.3, M.alu, 0, 2.35, -cabL / 2); const ld = new THREE.Group(); ld.position.set(0, 2.6, -cabL / 2 + 0.5); g.add(ld);
+    for (const s of [-1, 1]) emBox(ld, 0.06, 0.16, L - 1.2, M.alu, s * 0.45, 0, 0); for (let i = 0; i < 18; i++) emBox(ld, 0.86, 0.035, 0.035, M.alu, 0, 0.02, -L / 2 + 0.9 + i * 0.47);
+    const tt = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.6, 0.3, 14), M.chrome); tt.position.set(0, 2.55, -L / 2 + 1); g.add(tt);
+    for (const s of [-1, 1]) { const hr = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.45, 12), M.grey); hr.rotation.z = Math.PI / 2; hr.position.set(s * (W / 2 - 0.3), 2.45, -L / 2 + 3); g.add(hr); }
+    emWheel(g, M, -W / 2 + 0.3, cz - 0.1, 0.52, 0.34); emWheel(g, M, W / 2 - 0.3, cz - 0.1, 0.52, 0.34);
+    for (const z of [-L / 2 + 1.6, -L / 2 + 2.9]) { emWheel(g, M, -W / 2 + 0.32, z, 0.52, 0.3, true); emWheel(g, M, W / 2 - 0.32, z, 0.52, 0.3, true); }
+    emBox(g, W - 0.4, 0.4, L - 0.6, M.black, 0, 0.6, 0);
+    g.userData.L = L; g.userData.W = W; g.userData.H = 3.4;
+  }
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  freeOnUpload(g);
+  return g;
+}
+function emergVehicle(x, z, rot, type) {
+  if (!EMERG.models[type]) EMERG.models[type] = buildEmergModel(type);
+  const src = EMERG.models[type], g = src.parent ? src.clone(true) : src;
+  g.position.set(x, 0, z); g.rotation.y = rot; scene.add(g); EMERG.list.push(g);
+  if (!EMERG.lights) { // all emergency lights flash together: red then blue, with white strobes
+    EMERG.lights = true; const M = emergMats();
+    animated.push({ u() { const t = performance.now() % 900, a = t < 450; const blink = (t % 150) < 75; M.lr.emissiveIntensity = a ? (blink ? 5 : 1.5) : 0.15; M.lb.emissiveIntensity = !a ? (blink ? 5 : 1.5) : 0.15; M.lw.emissiveIntensity = (t % 300) < 40 ? 4 : 0.2; M.amber.emissiveIntensity = t < 450 ? 2 : 0.3; } });
+  }
+  return src.userData;
+}
+window.__EMERG = EMERG; window.__JACK = JACK; window.__startCarjack = a => startCarjack(a); window.__traffic = () => traffic; window.__tryVault = () => tryVault();
+window.__seq = () => seq;
+window.__ucj = dt => updateCarjack(dt);
 
 </script>
 <!-- Three.js r170 (MIT License, Copyright 2010-2024 three.js authors) -->
