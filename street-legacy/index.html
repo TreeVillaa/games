@@ -392,7 +392,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-2140</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-2158</div>
   </div>
 </div>
 
@@ -2347,7 +2347,7 @@ function hollowShell(L, o) {
   for (const dr of doors) {
     if (dr.x - dr.w / 2 > x + 0.05) wall(x, zf - t, dr.x - dr.w / 2, zf, 0, h);
     wall(dr.x - dr.w / 2, zf - t, dr.x + dr.w / 2, zf, dr.h, h);
-    if (dr.w <= 7.6 && dr.h <= 4.2 && L.rot != null) addGlassDoor(L, dr.x, zf - t / 2, dr.w, dr.h);
+    if (!o.openBays && dr.w <= 7.6 && dr.h <= 4.2 && L.rot != null) addGlassDoor(L, dr.x, zf - t / 2, dr.w, dr.h);
     x = dr.x + dr.w / 2;
   }
   if (x < w / 2 - 0.05) wall(x, zf - t, w / 2, zf, 0, h);
@@ -11174,7 +11174,7 @@ function buildMansion(c, idx, R) {
   { const pv = W(4, 26); PAVED.push([pv[0] - 4, pv[1] - 4, pv[0] + 4, pv[1] + 4]); }
   for (const s of [-1, 1]) { P('paint', boxG(1.2, 0.9, 30), s * 30.5, 0.45, 15 - 30, 0x2a5a2a); col(s * 30.5 - 0.6, -30, s * 30.5 + 0.6, 0, 1); P('paint', boxG(20.5, 0.9, 1.2), s * 19.75, 0.45, 31.5, 0x2a5a2a); col(s * 19.75 - 10.25, 30.9, s * 19.75 + 10.25, 32.1, 1); }
   for (const s of [-1, 1]) { P('concreteBox', boxG(1.1, 2.2, 1.1), s * 8.8, 1.1, 31.5, S.accent === 0xf4f2ee ? 0xe8e4dc : 0xd8d0c0); P('emitWarm', new THREE.SphereGeometry(0.22, 10, 8), s * 8.8, 2.4, 31.5, 0xfff0c8); col(s * 8.8 - 0.55, 30.95, s * 8.8 + 0.55, 32.05, 2.2); }
-  for (const [x, zz] of [[-24, 26], [24, 26], [-24, 10], [24, 10], [-12, 28], [12, 28]]) { const t = W(x, zz); lotTrees.push([t[0], t[1], R() < 0.6 ? 'palm' : 'oak']); }
+  for (const [x, zz] of [[-24, 26], [27, 26], [-24, 10], [-12, 28]]) { const t = W(x, zz); lotTrees.push([t[0], t[1], R() < 0.6 ? 'palm' : 'oak']); }
   P('concreteBox', new THREE.CylinderGeometry(1.6, 1.8, 0.6, 20), -8, 0.3, 18, 0xd8d0c0); P('poolWater', new THREE.CylinderGeometry(1.4, 1.4, 0.05, 20), -8, 0.6, 18, 0x3ab0e0); P('concreteBox', new THREE.CylinderGeometry(0.25, 0.35, 1.6, 10), -8, 1.1, 18, 0xd8d0c0); col(-9.8, 16.2, -6.2, 19.8, 0.7); // fountain
   // ground floor (walk-in, glass doors) + upper floor + roof, in this mansion's style
   const shell = hollowShell(L, { w, d, h, z0, key: S.key, tint: S.tint, doors: [{ x: -2, w: 2.6, h: 3.0 }, { x: w / 2 - 4, w: 2.4, h: 2.8 }], windows: false, floor: idx % 2 ? 0xf4f0e8 : 0xe8e2d8, roof: 0x5a5e64, ceil: h - 0.4 });
@@ -11238,9 +11238,16 @@ function buildMansion(c, idx, R) {
   const owned = !!(save.mansions && save.mansions[idx]);
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 1.25), owned ? SOLD_MAT : SALE_MAT); sign.position.set(sgx, 1.45, sgz); sign.rotation.y = c.rot; scene.add(sign);
   const sign2 = sign.clone(); sign2.rotation.y = c.rot + Math.PI; sign2.position.set(sgx, 1.45, sgz); scene.add(sign2);
+  // ---- 5-car garage in the front right of the lot: open bays, lights, an apron to the driveway
+  const gz0 = 5.5, gd = 9, gw = 22, gcx = 19.5, gh = 3.8, bays = [];
+  { const G = localPlacer(...W(gcx, 0), c.rot);
+    const gs = hollowShell(G, { w: gw, d: gd, h: gh, z0: gz0, key: S.key, tint: S.tint, doors: [0, 1, 2, 3, 4].map(k => ({ x: -gw / 2 + 2.2 + k * 4.4, w: 3.7, h: 2.9 })), windows: false, floor: 0xb8b8b4, tile: false, roof: 0x4a4e54, ceil: 3.3, openBays: true });
+    for (let k = 0; k < 5; k++) { const bx = -gw / 2 + 2.2 + k * 4.4; G.P('paint', planeG(0.12, gd - 1, 1, 1), bx + 2.2, 0.07, gz0 + gd / 2, 0xf2f2ee); bays.push(W(gcx + bx, gz0 + gd / 2 - 0.4)); }
+    G.P('concrete', planeG(gw, 7, 4, 2), 0, 0.034, gs.zf + 3.5, 0xd8d4cb); }
+  P('concrete', planeG(gcx - gw / 2 - 4, 6, 2, 2), (gcx - gw / 2 + 4) / 2 + 1.5, 0.033, gz0 + gd + 3.5, 0xd8d4cb);
   const [bdx, bdz] = W(X(-w / 2 + 3), z0 + 4.2);
   const [ox, oz] = W(4, 24);
-  MANSIONS.push({ id: idx, x: c.x, z: c.z, rot: c.rot, style: S.name, sign: [sign, sign2], sx: sgx, sz: sgz, bed: { x: bdx, z: bdz }, out: { x: ox, z: oz } });
+  MANSIONS.push({ id: idx, x: c.x, z: c.z, rot: c.rot, style: S.name, sign: [sign, sign2], sx: sgx, sz: sgz, bed: { x: bdx, z: bdz }, out: { x: ox, z: oz }, bays: bays.map(([x, z]) => ({ x, z, h: c.rot, g: null, id: null })) });
   SPECIAL_LOG.push({ sp: 'mansion', x: c.x, z: c.z, name: S.name + ' mansion' });
 }
 const POOLS = [];
@@ -11249,6 +11256,7 @@ function mansionInteraction() {
   for (const m of MANSIONS) {
     const own = save.mansions && save.mansions[m.id];
     if (Math.hypot(P.x - m.sx, P.z - m.sz) < 2.6) return own ? { label: 'Your ' + m.style + ' mansion', tap: true, go: () => toast('YOU OWN THIS MANSION', 1.6) } : { label: 'Buy mansion — $9,000,000', tap: true, go: () => buyMansion(m) };
+    if (own) for (const b of m.bays) if (b.g && Math.hypot(P.x - b.x, P.z - b.z) < 3.0) { const cc = CARMAP[b.id]; return { label: 'Drive the ' + cc.name, tap: true, go: () => driveFromGarage(m, b) }; }
     if (own && Math.hypot(P.x - m.bed.x, P.z - m.bed.z) < 2.4) return { label: 'Sleep (save game)', tap: true, go: () => { saveGame(); toast('YOU SLEPT IN YOUR MANSION · GAME SAVED', 2.2); P.hp = 100; } };
   }
   return null;
@@ -11260,8 +11268,30 @@ function buyMansion(m) {
   save.cash -= MANSION_PRICE; save.mansions[m.id] = true; store.set('sl.save', save);
   for (const s of m.sign) s.material = SOLD_MAT;
   AU.beep && (AU.beep(660, 0.08, 'triangle', 0.15), AU.beep(990, 0.12, 'triangle', 0.15, 0.08));
-  toast('YOU BOUGHT THE ' + m.style.toUpperCase() + ' MANSION! SLEEP IN THE BED TO SAVE', 3);
+  GAR.t = 0; toast('MANSION BOUGHT! YOUR CARS ARE IN THE GARAGE', 3);
 }
+// ---- the garage fills with every car you own (up to five, priciest first; the one you're driving stays with you)
+const GAR = { t: 0 };
+function ownedCarList() { const own = Object.assign({ corolla: true }, save.cars || {}); return CARS.filter(c => own[c.id] && !(car && car.spec && car.spec.id === c.id) && !(car && !car.spec && c.id === 'corolla')).sort((a, b) => b.price - a.price).slice(0, 5); }
+function updateMansionGarages(dt) {
+  GAR.t -= dt; if (GAR.t > 0) return; GAR.t = 0.6;
+  const px = P.inCar ? car.x : P.x, pz = P.inCar ? car.z : P.z; let list = null;
+  for (const m of MANSIONS) {
+    const show = save.mansions && save.mansions[m.id] && Math.hypot(m.x - px, m.z - pz) < 160;
+    if (show && !list) list = ownedCarList();
+    // cars already parked stay in their bay; empty bays take the next car you own
+    const want = show ? list.map(c => c.id) : [];
+    for (const b of m.bays) if (b.id && !want.includes(b.id)) { if (b.g) scene.remove(b.g); b.g = null; b.id = null; }
+    for (const id of want) { if (m.bays.some(b => b.id === id)) continue; const b = m.bays.find(q => !q.id); if (!b) break; b.id = id; b.g = displayCar(CARMAP[id], b.x, b.z, b.h, false); }
+  }
+}
+function driveFromGarage(m, b) {
+  const id = b.id; if (!id) return;
+  scene.remove(b.g); b.g = null; b.id = null;
+  swapPlayerCar(id, b.x, b.z, b.h); GAR.t = 0;
+  P.x = b.x + Math.cos(b.h) * 1.6; P.z = b.z - Math.sin(b.h) * 1.6; beginEnter();
+}
+animated.push({ u(dt) { if (MANSIONS.length) updateMansionGarages(dt); } });
 window.__MANSIONS = MANSIONS; window.__buyMansion = i => buyMansion(MANSIONS[i]);
 window.__INTERIORS = INTERIORS;
 
