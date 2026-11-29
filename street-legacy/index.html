@@ -164,6 +164,12 @@
   body.roadster.incar #tThrust, body.roadster.inair #tThrust { display: flex !important; }
   #tHop { display: none; right: 214px; bottom: max(18px, env(safe-area-inset-bottom)); width: 76px; height: 76px; border-radius: 16px; background: rgba(150,40,200,.6); font: 900 .8rem system-ui; }
   body.hydro.incar #tHop { display: flex !important; }
+  /* lowrider switch box: each switch raises that side and keeps it up (lit = up) */
+  #hydBox { display: none; position: fixed; right: 190px; bottom: calc(max(18px, env(safe-area-inset-bottom)) + 84px); width: 124px; height: 124px; z-index: 30; }
+  body.hydro.incar #hydBox { display: block; }
+  #hydBox .hs { position: absolute; width: 58px; height: 40px; border-radius: 10px; border: 2px solid rgba(255,255,255,.35); background: rgba(40,10,60,.65); color: #fff; font: 900 .62rem system-ui; letter-spacing: .05em; touch-action: none; pointer-events: auto; }
+  #hydBox .hs.on { background: rgba(190,60,255,.9); border-color: #ffd6ff; box-shadow: 0 0 12px #d070ff; }
+  #hs_f { left: 33px; top: 0; } #hs_b { left: 33px; bottom: 0; } #hs_l { left: 0; top: 42px; } #hs_r { right: 0; top: 42px; }
   #busPill { position: absolute; left: 50%; top: max(10px, env(safe-area-inset-top)); transform: translateX(-50%); padding: 7px 14px; border-radius: 999px; background: rgba(28,90,200,.9); color: #fff; font: 900 .8rem system-ui, sans-serif; letter-spacing: .08em; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
   .phone { width: min(300px, 86vw); max-height: 92vh; overflow: auto; border-radius: 34px; padding: 12px 14px 16px; background: linear-gradient(180deg, #1b1430, #0d0a18); border: 3px solid #3a3050; box-shadow: 0 20px 60px rgba(0,0,0,.6), inset 0 0 0 2px #000; }
   .pbar { display: flex; justify-content: space-between; color: #cfc6e0; font: 800 .75rem system-ui, sans-serif; padding: 2px 10px 10px; }
@@ -386,7 +392,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-2036</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-2109</div>
   </div>
 </div>
 
@@ -546,6 +552,7 @@
   <button class="tb" id="tStomp"><svg viewBox="0 0 32 32" aria-hidden="true" class="ic"><path fill="currentColor" d="M9 3h8v12l8 4c2 1 3 2.5 3 4.5V26H6V20c0-2 1-3 3-4z"/><rect x="5" y="26" width="24" height="3" rx="1" fill="currentColor" opacity=".7"/></svg><span>STOMP</span></button>
   <button class="tb" id="tThrust"><span>THRUST</span></button>
   <button class="tb" id="tHop"><span>HOP</span></button>
+  <div id="hydBox"><button id="hs_f" class="hs">FRONT</button><button id="hs_l" class="hs">LEFT</button><button id="hs_r" class="hs">RIGHT</button><button id="hs_b" class="hs">BACK</button></div>
   <button class="tb" id="tLeft"><svg viewBox="0 0 32 32" aria-hidden="true" class="ic" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L10 16l10 10"/></svg></button>
   <button class="tb" id="tRight"><svg viewBox="0 0 32 32" aria-hidden="true" class="ic" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6l10 10-10 10"/></svg></button>
 </div>
@@ -10868,8 +10875,9 @@ function classicTrim(m, c) {
 const _buildCarOf = buildCarOf;
 buildCarOf = function (c, o = {}) { const m = _buildCarOf(c, o); if (c.classic) classicTrim(m, c); return m; };
 // ---- lumpy cam: classic V8s idle with a lope (handled in the engine sound via snd.lope)
-// ---- HYDRAULICS: tap HOP (Y key / Y button). Stick forward = nose up, back = rear hop, left/right = side to side, centred = all four
-const HYD = { edge: false, padPrev: false, charge: 0 };
+// ---- HYDRAULICS (lowrider versions). HOP: Y key / Y button / HOP (stick forward = nose up, back = rear, left/right = side, centred = all four).
+// The switch box raises each side and keeps it up: FRONT / BACK / LEFT / RIGHT (touch buttons, keys I K U O, or controller X + stick; X alone = all up / all down)
+const HYD = { edge: false, padPrev: false, xPrev: false, sw: null };
 const _sync = Vehicle.prototype.sync;
 Vehicle.prototype.sync = function () {
   _sync.call(this);
@@ -10877,32 +10885,52 @@ Vehicle.prototype.sync = function () {
   this.m.body.position.y += hy.y; this.m.body.rotation.x += hy.p; this.m.body.rotation.z += hy.r; this.m.group.position.y += hy.lift;
 };
 function hydOn(v) { return v && v.spec && v.spec.hyd; }
+function hydSound(up) { if (!AU.ctx) return; const t = AU.ctx.currentTime; if (up) AU.tone && AU.tone(t, 0.35, 'sawtooth', 160, 0.1, 420, 0.05); else AU.burst && AU.burst(t, 0.4, 'highpass', 2600, 0.6, 0.12, 0.1); AU.hit && AU.hit(0.2, 110, 0.08); }
+function hydSwitch(which) { // toggle one side up / down (or everything)
+  if (!P.inCar || !hydOn(car) || state !== 'play') return;
+  const hy = car.hyd; if (!hy) return; const st = hy.st;
+  if (which === 'all') { const anyUp = st.f || st.b || st.l || st.r; st.f = st.b = st.l = st.r = !anyUp; hydSound(!anyUp); }
+  else { st[which] = !st[which]; hydSound(st[which]); }
+  renderHydSwitch();
+}
+function renderHydSwitch() { const st = car && car.hyd ? car.hyd.st : {}; for (const k of ['f', 'b', 'l', 'r']) { const b = $('hs_' + k); if (b) b.classList.toggle('on', !!st[k]); } }
 function updateHydraulics(dt) {
-  document.body.classList.toggle('hydro', !!(P.inCar && hydOn(car)));
+  const on = !!(P.inCar && hydOn(car));
+  if (document.body.classList.contains('hydro') !== on) { document.body.classList.toggle('hydro', on); renderHydSwitch(); }
   if (!hydOn(car)) { if (car && car.hyd) car.hyd = null; return; }
-  const hy = car.hyd || (car.hyd = { y: -0.07, vy: 0, p: 0, vp: 0, r: 0, vr: 0, lift: 0, vl: 0, last: 0 });
-  // controller Y
-  let padY = false; try { for (const p of navigator.getGamepads ? navigator.getGamepads() : []) if (p && p.buttons[3] && p.buttons[3].pressed) padY = true; } catch (e) {}
+  const hy = car.hyd || (car.hyd = { y: -0.07, vy: 0, p: 0, vp: 0, r: 0, vr: 0, lift: 0, vl: 0, last: -9, cool: 0, st: { f: false, b: false, l: false, r: false } });
+  // controller: Y = hop, X (+ stick) = switch box
+  let padY = false, padX = false; try { for (const p of navigator.getGamepads ? navigator.getGamepads() : []) if (p) { if (p.buttons[3] && p.buttons[3].pressed) padY = true; if (p.buttons[2] && p.buttons[2].pressed) padX = true; } } catch (e) {}
   if (padY && !HYD.padPrev && P.inCar) HYD.edge = true; HYD.padPrev = padY;
-  if (HYD.edge && P.inCar && state === 'play') {
-    HYD.edge = false; const now = performance.now(), combo = now - hy.last < 900; hy.last = now;
-    const big = combo ? 1.35 : 1, slow = car.speed < 6 ? 1 : 0.5;
-    if (inp.my > 0.5) { hy.vp -= 4.2 * big; hy.vl += 1.6 * big * slow; }           // three-wheel nose up
-    else if (inp.my < -0.5) { hy.vp += 4.2 * big; hy.vl += 1.6 * big * slow; }      // rear hop
-    else if (Math.abs(inp.mx) > 0.5) { hy.vr += 3.8 * big * Math.sign(inp.mx); hy.vl += 0.9 * slow; } // side to side
-    else { hy.vy += 2.4; hy.vl += 3.1 * big * slow; }                                // all four off the ground
-    AU.hit && AU.hit(0.45, 120, 0.12); if (AU.ctx) { const t = AU.ctx.currentTime; AU.tone && AU.tone(t, 0.18, 'sawtooth', 220, 0.12, 520, 0.05); } // pump whine + clunk
+  if (padX && !HYD.xPrev && P.inCar) hydSwitch(inp.my > 0.5 ? 'f' : inp.my < -0.5 ? 'b' : inp.mx < -0.5 ? 'l' : inp.mx > 0.5 ? 'r' : 'all'); HYD.xPrev = padX;
+  hy.cool -= dt;
+  if (HYD.edge) {
+    HYD.edge = false;
+    // only from the ground, and the pumps need a moment to recharge: no more stacking hops in mid-air
+    if (P.inCar && state === 'play' && hy.lift < 0.03 && hy.cool <= 0) {
+      const now = gameT, combo = now - hy.last < 1.4 ? 1.25 : 1; hy.last = now; hy.cool = 0.75;
+      const slow = car.speed < 6 ? 1 : 0.5;
+      if (inp.my > 0.5) { hy.vp = Math.min(hy.vp, -4.2 * combo); hy.vl = 1.5 * combo * slow; }            // nose up (three-wheel)
+      else if (inp.my < -0.5) { hy.vp = Math.max(hy.vp, 4.2 * combo); hy.vl = 1.5 * combo * slow; }       // rear hop
+      else if (Math.abs(inp.mx) > 0.5) { hy.vr = 3.8 * combo * Math.sign(-inp.mx); hy.vl = 0.9 * slow; }   // side to side
+      else { hy.vy = 2.2; hy.vl = 3.0 * combo * slow; }                                                    // all four off the ground
+      AU.hit && AU.hit(0.45, 120, 0.12); hydSound(true);
+    }
   }
+  // the stance the switches ask for: each corner raised 0.26 m (front + left = front-left corner highest)
+  const st = hy.st, U = 0.26, fl = U * ((st.f ? 1 : 0) + (st.l ? 1 : 0)), fr = U * ((st.f ? 1 : 0) + (st.r ? 1 : 0)), rl = U * ((st.b ? 1 : 0) + (st.l ? 1 : 0)), rr = U * ((st.b ? 1 : 0) + (st.r ? 1 : 0));
+  const yT = -0.07 + (fl + fr + rl + rr) / 4, pT = -(((fl + fr) - (rl + rr)) / 2) / 2.6, rT = (((fl + rl) - (fr + rr)) / 2) / 1.7;
   // springs (soft and bouncy, like coils on a lowrider) and the whole car lifting off its wheels
-  hy.vy += (-60 * (hy.y + 0.07) - 4 * hy.vy) * dt; hy.y += hy.vy * dt;
-  hy.vp += (-55 * hy.p - 3.2 * hy.vp) * dt; hy.p += hy.vp * dt; hy.p = clamp(hy.p, -0.5, 0.5);
-  hy.vr += (-55 * hy.r - 3.2 * hy.vr) * dt; hy.r += hy.vr * dt; hy.r = clamp(hy.r, -0.35, 0.35);
-  hy.vl -= 9.8 * dt; hy.lift += hy.vl * dt;
-  if (hy.lift <= 0) { if (hy.vl < -2.2) { hy.vl = -hy.vl * 0.32; hy.vy -= 1.5; shakeAmt = Math.max(shakeAmt, 0.12); AU.hit && AU.hit(0.35, 90, 0.2); } else hy.vl = 0; hy.lift = 0; }
+  hy.vy += (-60 * (hy.y - yT) - 4 * hy.vy) * dt; hy.y += hy.vy * dt;
+  hy.vp += (-55 * (hy.p - pT) - 3.2 * hy.vp) * dt; hy.p += hy.vp * dt; hy.p = clamp(hy.p, -0.5, 0.5);
+  hy.vr += (-55 * (hy.r - rT) - 3.2 * hy.vr) * dt; hy.r += hy.vr * dt; hy.r = clamp(hy.r, -0.35, 0.35);
+  hy.vl -= 9.8 * dt; hy.lift += hy.vl * dt; hy.lift = Math.min(hy.lift, 0.75);
+  if (hy.lift <= 0) { if (hy.vl < -2.2) { hy.vl = -hy.vl * 0.3; hy.vy -= 1.5; shakeAmt = Math.max(shakeAmt, 0.12); AU.hit && AU.hit(0.35, 90, 0.2); } else hy.vl = 0; hy.lift = 0; }
 }
 animated.push({ u(dt) { updateHydraulics(dt); } });
 $('tHop').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); HYD.edge = true; });
-addEventListener('keydown', e => { if (e.code === 'KeyY' && !e.repeat && P.inCar) HYD.edge = true; });
+for (const k of ['f', 'b', 'l', 'r']) $('hs_' + k).addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); hydSwitch(k); });
+addEventListener('keydown', e => { if (e.repeat || !P.inCar) return; const m = { KeyY: 'hop', KeyI: 'f', KeyK: 'b', KeyU: 'l', KeyO: 'r' }[e.code]; if (!m) return; if (m === 'hop') HYD.edge = true; else hydSwitch(m); });
 // ============================================================================
 //  DON'S CLASSICS — a warehouse showroom in Redneck County
 // ============================================================================
