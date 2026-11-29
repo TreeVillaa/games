@@ -366,12 +366,13 @@
     <button class="btn step" data-cycle="sens"><span class="lbl">Look sensitivity</span><span class="stepper"><span class="sb" data-d="-1">&minus;</span><span class="val" id="vSens"></span><span class="sb" data-d="1">+</span></span></button>
     <button class="btn step" data-cycle="aimSens"><span class="lbl">Aim sensitivity</span><span class="stepper"><span class="sb" data-d="-1">&minus;</span><span class="val" id="vAimSens"></span><span class="sb" data-d="1">+</span></span></button>
     <button class="btn" data-cycle="autoAim">Auto aim (lock onto targets): <span class="val" id="vAutoAim"></span></button>
+    <button class="btn" data-act="x:redeem">Redeem a code</button>
     <button class="btn" data-cycle="fps">Show FPS: <span class="val" id="vFps"></span></button>
     <button class="btn" data-cycle="gore">Gore: <span class="val" id="vGore"></span></button>
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-0656</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-0707</div>
   </div>
 </div>
 
@@ -10379,6 +10380,18 @@ window.__CARS = CARS; window.__DEALERS = DEALERS; window.__swapCar = swapPlayerC
 
 $('tThrust').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); THRUST.edge = true; });
 addEventListener('keydown', e => { if (e.code === 'KeyV' && !e.repeat) THRUST.edge = true; });
+
+// ---- private codes: only the hash is stored here, so the code itself can't be read from the game files
+const CODES = { 'dee40de6b70ad422179696353b8a9a81b4aff270fc2c073f0df5d9adb4e1950c': { id: 'owner2b', cash: 2000000000 } };
+EXT.redeem = async () => {
+  const code = (prompt('Enter your code') || '').trim().toUpperCase(); if (!code) return;
+  let hex = '';
+  try { const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code)); hex = [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join(''); } catch (_) { toast('CODES NEED A SECURE CONNECTION', 1.8); return; }
+  const C = CODES[hex]; if (!C) { toast('INVALID CODE', 1.4); AU.beep(200, 0.2, 'square', 0.08); return; }
+  save.codes = save.codes || {}; if (save.codes[C.id]) { toast('CODE ALREADY USED ON THIS SAVE', 1.8); return; }
+  save.codes[C.id] = true; save.cash += C.cash; store.set('sl.save', save);
+  AU.beep(660, 0.08, 'triangle', 0.15); AU.beep(990, 0.12, 'triangle', 0.15, 0.08); toast('+$' + C.cash.toLocaleString('en-US'), 3);
+};
 
 </script>
 <!-- Three.js r170 (MIT License, Copyright 2010-2024 three.js authors) -->
