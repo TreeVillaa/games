@@ -384,7 +384,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-1946</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-2001</div>
   </div>
 </div>
 
@@ -986,8 +986,8 @@ function inInterior(x, z, y) {
 // instead of keeping thousands of little geometries alive until the end: far less memory while the world is built
 function packGrow(b, need) {
   if (b.n + need <= b.cap) return;
-  const cap = Math.max(256, Math.ceil((b.n + need) * 1.4)), P = new Float32Array(cap * 3), N = new Int8Array(cap * 3), U = new Float32Array(cap * 2), C = new Uint8Array(cap * 3);
-  if (b.P) { P.set(b.P.subarray(0, b.n * 3)); N.set(b.N.subarray(0, b.n * 3)); U.set(b.U.subarray(0, b.n * 2)); C.set(b.C.subarray(0, b.n * 3)); }
+  const cap = Math.max(256, Math.ceil((b.n + need) * 1.4)), P = new Float32Array(cap * 3), N = new Int8Array(cap * 4), U = new Float32Array(cap * 2), C = new Uint8Array(cap * 4);
+  if (b.P) { P.set(b.P.subarray(0, b.n * 3)); N.set(b.N.subarray(0, b.n * 4)); U.set(b.U.subarray(0, b.n * 2)); C.set(b.C.subarray(0, b.n * 4)); }
   b.P = P; b.N = N; b.U = U; b.C = C; b.cap = cap;
 }
 const _bc = new THREE.Color();
@@ -1006,10 +1006,11 @@ function addB(key, geo, m, color = 0xffffff) {
   const pa = g.attributes.position, c = pa.count; packGrow(b, c);
   const o = b.n, na = g.attributes.normal.array, ua = g.attributes.uv ? g.attributes.uv.array : null;
   b.P.set(pa.array, o * 3);
-  for (let i = 0; i < c * 3; i++) b.N[o * 3 + i] = Math.round(clamp(na[i], -1, 1) * 127);
+  // normals and colours use 4 bytes per vertex (not 3): phone GPUs (Metal) can't read 3-byte vertex data and would quietly convert it to big floats
+  for (let i = 0; i < c; i++) { const s = (o + i) * 4; b.N[s] = Math.round(clamp(na[i * 3], -1, 1) * 127); b.N[s + 1] = Math.round(clamp(na[i * 3 + 1], -1, 1) * 127); b.N[s + 2] = Math.round(clamp(na[i * 3 + 2], -1, 1) * 127); }
   if (ua) b.U.set(ua, o * 2);
   _bc.set(color); const r = Math.round(_bc.r * 255), gg = Math.round(_bc.g * 255), bl = Math.round(_bc.b * 255);
-  for (let i = 0; i < c; i++) { b.C[(o + i) * 3] = r; b.C[(o + i) * 3 + 1] = gg; b.C[(o + i) * 3 + 2] = bl; }
+  for (let i = 0; i < c; i++) { const s = (o + i) * 4; b.C[s] = r; b.C[s + 1] = gg; b.C[s + 2] = bl; b.C[s + 3] = 255; }
   b.n += c;
   g.dispose();
 }
@@ -1021,9 +1022,10 @@ function flushBatches() {
     const geo = new THREE.BufferGeometry();
     // views, not copies: the build buffers go straight to the graphics chip and are dropped after upload
     geo.setAttribute('position', new THREE.BufferAttribute(b.P.subarray(0, n * 3), 3));
-    geo.setAttribute('normal', new THREE.BufferAttribute(b.N.subarray(0, n * 3), 3, true));
-    geo.setAttribute('uv', new THREE.BufferAttribute(b.U.subarray(0, n * 2), 2));
-    geo.setAttribute('color', new THREE.BufferAttribute(b.C.subarray(0, n * 3), 3, true));
+    geo.setAttribute('normal', new THREE.BufferAttribute(b.N.subarray(0, n * 4), 4, true));
+    // texture coordinates only where the material actually has a texture
+    if (!material || material.map || material.normalMap || material.roughnessMap || material.bumpMap || material.alphaMap || material.emissiveMap || material.aoMap || material.metalnessMap) geo.setAttribute('uv', new THREE.BufferAttribute(b.U.subarray(0, n * 2), 2));
+    geo.setAttribute('color', new THREE.BufferAttribute(b.C.subarray(0, n * 4), 4, true));
     b.P = b.N = b.U = b.C = null;
     geo.computeBoundingSphere(); geo.computeBoundingBox();
     for (const k in geo.attributes) geo.attributes[k].onUpload(freeArray);
@@ -3726,6 +3728,19 @@ const HH_DOORS = [];
 // ============================================================================
 const sm01 = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
+// identical shapes (same vertices) are stored once on the graphics chip and shared between people
+const GEO_SHARE = new Map();
+function shareGeos(root) {
+  root.traverse(o => {
+    const g = o.geometry; if (!o.isMesh || !g || !g.attributes.position || g.userData.shared) return;
+    for (const k in g.attributes) if (g.attributes[k].usage !== THREE.StaticDrawUsage) return;
+    const p = g.attributes.position.array; if (!p) return;
+    let h = p.length * 7 + (g.index ? g.index.count : 0) * 13 + (g.attributes.uv ? 1 : 0) + (g.attributes.color ? 2 : 0);
+    for (let i = 0; i < p.length; i++) h = (Math.imul(h, 31) + Math.round(p[i] * 2e4)) | 0;
+    const key = h + ':' + p.length, s = GEO_SHARE.get(key);
+    if (s) { o.geometry = s; g.dispose(); } else { g.userData.shared = true; GEO_SHARE.set(key, g); }
+  });
+}
 function mergeChildren(group) {
   for (const c of [...group.children]) if (!c.isMesh && !c.isSprite && c.children.length) mergeChildren(c);
   const byMat = new Map();
@@ -3817,7 +3832,7 @@ function makePerson(o) {
   const eyeWhite = std({ color: 0xf2eee6, roughness: 0.15 }), iris = std({ color: o.eyes ?? IRIS[((o.skin * 7) >>> 0) % IRIS.length], roughness: 0.2 });
   const mesh = (geo, m, x, y, z, p) => { const me = new THREE.Mesh(geo, m); me.position.set(x, y, z); me.castShadow = true; p.add(me); return me; };
   const cap = (r, l) => new THREE.CapsuleGeometry(r, l, o.lo ? 3 : 6, o.lo ? 7 : 12);
-  const bulk = o.bulk ?? 1;
+  const bulk = Math.round((o.bulk ?? 1) * 10) / 10; // a few body sizes, so people who look alike share the same shapes
   let pendant = null;
 
   const hips = new THREE.Group(); hips.position.y = 0.97; root.add(hips);
@@ -3923,7 +3938,7 @@ function makePerson(o) {
     mesh(new THREE.BoxGeometry(0.115, 0.03, 0.29), sole, 0, -0.03, 0.035, foot);
     legs[s > 0 ? 'L' : 'R'] = { hip: hipG, kn: kG, foot, s };
   }
-  mergeChildren(root);
+  mergeChildren(root); shareGeos(root);
   const hairSpec = o.longHair ? { n: o.lo ? 44 : 90, len: o.pony ? 0.3 : 0.34, pony: !!o.pony, color: o.hair } : null;
   const sh2 = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), M.shadow); sh2.rotation.x = -Math.PI / 2; sh2.position.y = 0.02; root.add(sh2);
 
