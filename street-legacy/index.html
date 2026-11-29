@@ -363,7 +363,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-0443</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-0454</div>
   </div>
 </div>
 
@@ -938,8 +938,18 @@ function inInterior(x, z, y) {
   for (const I of l) if (x > I.x1 && x < I.x2 && z > I.z1 && z < I.z2 && y < I.ceil) return true;
   return false;
 }
+// every batch packs its vertices straight into one growing buffer (compact: float positions + uvs, byte normals + colours)
+// instead of keeping thousands of little geometries alive until the end: far less memory while the world is built
+function packGrow(b, need) {
+  if (b.n + need <= b.cap) return;
+  const cap = Math.max(256, Math.ceil((b.n + need) * 1.4)), P = new Float32Array(cap * 3), N = new Int8Array(cap * 3), U = new Float32Array(cap * 2), C = new Uint8Array(cap * 3);
+  if (b.P) { P.set(b.P.subarray(0, b.n * 3)); N.set(b.N.subarray(0, b.n * 3)); U.set(b.U.subarray(0, b.n * 2)); C.set(b.C.subarray(0, b.n * 3)); }
+  b.P = P; b.N = N; b.U = U; b.C = C; b.cap = cap;
+}
+const _bc = new THREE.Color();
 function addB(key, geo, m, color = 0xffffff) {
-  const g = prep(geo, m, color);
+  const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  g.applyMatrix4(m); if (!g.attributes.normal) g.computeVertexNormals();
   const cx = Math.floor(m.elements[12] / CHUNK), cz = Math.floor(m.elements[14] / CHUNK);
   let tier = 0;
   if (!TIER_SKIP.test(key)) {
@@ -948,14 +958,30 @@ function addB(key, geo, m, color = 0xffffff) {
     else if (sz < 9 && inInterior((b.min.x + b.max.x) / 2, (b.min.z + b.max.z) / 2, b.min.y)) tier = 2;
   }
   const k = key + '|' + cx + ',' + cz + '|' + tier;
-  if (!batches.has(k)) batches.set(k, { key, list: [], tier });
-  batches.get(k).list.push(g);
+  let b = batches.get(k); if (!b) batches.set(k, b = { key, tier, n: 0, cap: 0 });
+  const pa = g.attributes.position, c = pa.count; packGrow(b, c);
+  const o = b.n, na = g.attributes.normal.array, ua = g.attributes.uv ? g.attributes.uv.array : null;
+  b.P.set(pa.array, o * 3);
+  for (let i = 0; i < c * 3; i++) b.N[o * 3 + i] = Math.round(clamp(na[i], -1, 1) * 127);
+  if (ua) b.U.set(ua, o * 2);
+  _bc.set(color); const r = Math.round(_bc.r * 255), gg = Math.round(_bc.g * 255), bl = Math.round(_bc.b * 255);
+  for (let i = 0; i < c; i++) { b.C[(o + i) * 3] = r; b.C[(o + i) * 3 + 1] = gg; b.C[(o + i) * 3 + 2] = bl; }
+  b.n += c;
+  g.dispose();
 }
 const worldMeshes = [];
 function flushBatches() {
-  for (const { key, list, tier } of batches.values()) {
+  for (const b of batches.values()) {
+    const { key, tier, n } = b; if (!n) continue;
     const material = M[key] || M.signs[key];
-    const geo = mergeGeos(list); for (const k in geo.attributes) geo.attributes[k].onUpload(freeArray);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(b.P.slice(0, n * 3), 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(b.N.slice(0, n * 3), 3, true));
+    geo.setAttribute('uv', new THREE.BufferAttribute(b.U.slice(0, n * 2), 2));
+    geo.setAttribute('color', new THREE.BufferAttribute(b.C.slice(0, n * 3), 3, true));
+    b.P = b.N = b.U = b.C = null;
+    geo.computeBoundingSphere(); geo.computeBoundingBox();
+    for (const k in geo.attributes) geo.attributes[k].onUpload(freeArray);
     const mesh = new THREE.Mesh(geo, material);
     const flat = /^(road_|asphalt|lawn|gravel|concrete$|glowPool|fairway|signAtlas|adScreen)/.test(key);
     mesh.castShadow = !flat && tier !== 2; mesh.receiveShadow = true;
