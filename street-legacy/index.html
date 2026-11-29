@@ -363,7 +363,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-0454</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-0512</div>
   </div>
 </div>
 
@@ -546,6 +546,15 @@ if (isTouch) document.body.classList.add('touch');
 // phones & tablets get a lighter world so they stay inside the browser's memory limit
 const LITE = isTouch || (navigator.deviceMemory && navigator.deviceMemory <= 4);
 const freeArray = function () { this.array = null; }; // drop the CPU copy once the GPU has it
+// geometry that never changes on the CPU: keep only the GPU copy once it has been uploaded
+function freeOnUpload(root, keep) {
+  root.traverse(o => {
+    const g = o.geometry; if (!g || !(o.isMesh || o.isLineSegments) || o.isInstancedMesh || (keep && keep.has(g)) || g.userData.freeSet) return;
+    if (!g.attributes.position || !g.attributes.position.array) return;
+    g.userData.freeSet = true; if (!g.boundingSphere) g.computeBoundingSphere(); if (!g.boundingBox) g.computeBoundingBox();
+    for (const k in g.attributes) g.attributes[k].onUpload(freeArray); if (g.index) g.index.onUpload(freeArray);
+  });
+}
 
 function rng(seed) {
   let a = seed >>> 0 || 1;
@@ -598,6 +607,10 @@ function tex(w, h, draw, o = {}) {
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   if (o.srgb !== false) t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = ANISO;
+  // once the picture is on the GPU the canvas is only a second copy: shrink it to free the memory
+  // (textures that get cloned share the picture, so those keep it)
+  t.onUpdate = () => { if (t.userData.keepImage || o.keep) return; const im = t.image; if (im && im.getContext && im.width > 1) { im.width = 1; im.height = 1; } };
+  const cl = t.clone.bind(t); t.clone = () => { t.userData.keepImage = true; const c2 = cl(); c2.userData.keepImage = true; return c2; };
   return t;
 }
 function speckle(g, w, h, n, colors, smin, smax, R, alpha = 1) {
@@ -1519,7 +1532,7 @@ function buildGround() {
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.computeVertexNormals();
-    const m = new THREE.Mesh(g, gm); m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); scene.add(m);
+    const m = new THREE.Mesh(g, gm); m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); scene.add(m); freeOnUpload(m);
   }
   // water only where there is water (no plane under the land, so no depth fighting far away)
   const wn = waterNormals();
@@ -3061,7 +3074,7 @@ function buildLandmarks() {
     const flag = new THREE.Mesh(fg, std({ map: ft, side: THREE.DoubleSide, roughness: 0.8 }));
     flag.position.set(gx - 18 + 1.5, 9.9, gz + 16); flag.castShadow = true; scene.add(flag);
     const base = fg.attributes.position.array.slice();
-    animated.push({ u(dt, t) { const p = fg.attributes.position; for (let i = 0; i < p.count; i++) { const x = base[i * 3] + 1.5; p.setZ(i, Math.sin(x * 2.2 - t * 5) * 0.12 * x); } p.needsUpdate = true; fg.computeVertexNormals(); } });
+    fg.userData.freeSet = true; animated.push({ u(dt, t) { const p = fg.attributes.position; for (let i = 0; i < p.count; i++) { const x = base[i * 3] + 1.5; p.setZ(i, Math.sin(x * 2.2 - t * 5) * 0.12 * x); } p.needsUpdate = true; fg.computeVertexNormals(); } });
   }
   // --- water tower
   {
@@ -4017,6 +4030,7 @@ function makePerson(o) {
       return event;
     }
   };
+  freeOnUpload(root, new Set(cloth.map(c => c.m.geometry)));
   return P;
 }
 
@@ -4473,7 +4487,7 @@ function buildCar(o = {}) {
     wheels.push({ pivot, spin, front: wz > 0 });
   }
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.9, L + 0.9), M.shadow); shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.03; g.add(shadow);
-  for (const me of deform) me.userData.orig = me.geometry.attributes.position.array.slice();
+  { const keep = new Set(deform.map(me => me.geometry)); for (const k in glass) if (glass[k]) keep.add(glass[k].geometry); freeOnUpload(g, keep); }
   const H = Math.max(...V.gh.map(p => p[1]));
   return { group: g, body, wheels, paint, head, tail, drl, driver, L, W, H, wb: Math.abs(V.WZ[0] - V.WZ[1]) / 2, wr, deform, glass, detach, kind: type, door, doorZ: V.door, hinge, shape: shp };
 }
@@ -4546,7 +4560,7 @@ class Vehicle {
   crashRoof(hit) {
     // crush the roof and pop the glass when it lands upside down
     for (const me of this.m.deform) {
-      const a = me.geometry.attributes.position.array, o = me.userData.orig; if (!o) continue; let moved = false;
+      const a = me.geometry.attributes.position.array; if (!a) continue; const o = me.userData.orig || (me.userData.orig = a.slice()); let moved = false;
       for (let i = 0; i < a.length; i += 3) if (a[i + 1] > 1.1) { const k = Math.min(0.22, hit * 0.03) * (a[i + 1] - 1.1) / 0.4 * (0.8 + hash2(i, 3) * 0.4); a[i + 1] -= k; moved = true; }
       if (moved) { me.geometry.attributes.position.needsUpdate = true; me.geometry.computeVertexNormals(); }
     }
@@ -4717,8 +4731,8 @@ class Vehicle {
   dent(lx, lz, nlx, nlz, depth, rad) {
     const py = 0.62;
     for (const me of this.m.deform) {
-      if (!me.parent || !me.userData.orig) continue;
-      const pa = me.geometry.attributes.position, a = pa.array, o = me.userData.orig, off = me.userData.off || [0, 0, 0];
+      if (!me.parent || !me.geometry.attributes.position.array) continue;
+      const pa = me.geometry.attributes.position, a = pa.array, o = me.userData.orig || (me.userData.orig = a.slice()), off = me.userData.off || [0, 0, 0];
       let moved = false;
       for (let i = 0; i < a.length; i += 3) {
         const dx = a[i] + off[0] - lx, dy = (a[i + 1] - py) * 0.7, dz = a[i + 2] + off[2] - lz, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
@@ -5921,7 +5935,7 @@ function snapshotStatics() { // loose signs, parked props and terrain tiles that
     if (o.isMesh && o.frustumCulled === false) continue;
     box.setFromObject(o); if (box.isEmpty()) continue; box.getBoundingSphere(sp);
     if (!Number.isFinite(sp.radius) || sp.radius > 1500) continue;
-    STATIC_EXTRA.push({ o, x: sp.center.x, z: sp.center.z, r: sp.radius, big: sp.radius > 20 });
+    STATIC_EXTRA.push({ o, x: sp.center.x, z: sp.center.z, r: sp.radius, big: sp.radius > 20 }); freeOnUpload(o);
   }
 }
 function updateStreaming(dt, force) {
