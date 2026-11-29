@@ -392,7 +392,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-2158</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-2321</div>
   </div>
 </div>
 
@@ -8393,7 +8393,7 @@ function drawScaleBar(g, x, y) {
 }
 function drawLegend(g, x, y) {
   const items = [['#3ad16a', 'Safehouse'], ['#ffd23f', 'Mission'], ['#c86bff', 'Waypoint'], ['#ffffff', 'You']];
-  const pk = ['gas', 'police', 'fire', 'hospital', 'gun', 'market', 'food', 'bus'];
+  const pk = ['gas', 'police', 'fire', 'hospital', 'gun', 'market', 'food', 'bus', 'mansion', 'home'];
   g.fillStyle = 'rgba(12,18,30,0.6)'; g.fillRect(x, y, 122, 20 + (items.length + pk.length) * 17);
   pk.forEach((k, i) => { drawPOI(g, x + 15, y + 28 + (items.length + i) * 17, k, 6.5); g.fillStyle = '#fff'; g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(POI_STYLE[k][1].replace('STATION', '').trim().toLowerCase().replace(/^./, c => c.toUpperCase()), x + 27, y + 28 + (items.length + i) * 17); });
   g.font = '900 10px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = '#ffd23f'; g.fillText('MAP KEY', x + 10, y + 11);
@@ -8798,7 +8798,7 @@ window.__equip = equipGun;
 // ============================================================================
 const POI_STYLE = {
   gas: ['#1c4aa8', 'GAS STATION'], police: ['#123a8a', 'POLICE'], fire: ['#c8102e', 'FIRE STATION'], hospital: ['#ffffff', 'HOSPITAL'],
-  gun: ['#1c1c1e', 'GUN STORE'], bus: ['#1c5ac8', 'BUS STOP'], air: ['#16305e', 'AIRPORT'], dealer: ['#c8102e', 'CAR DEALER'], heli: ['#e8a020', 'HELIPAD'], market: ['#1e7a3a', 'MARKET'], food: ['#e8a020', 'FAST FOOD'], store: ['#6a6e78', 'STORE'],
+  gun: ['#1c1c1e', 'GUN STORE'], bus: ['#1c5ac8', 'BUS STOP'], air: ['#16305e', 'AIRPORT'], dealer: ['#c8102e', 'CAR DEALER'], mansion: ['#b8902a', 'MANSION'], home: ['#2a7a3a', 'HOME'], heli: ['#e8a020', 'HELIPAD'], market: ['#1e7a3a', 'MARKET'], food: ['#e8a020', 'FAST FOOD'], store: ['#6a6e78', 'STORE'],
 };
 let POIS = null, BEACH_LABELS = null;
 function buildPOIs() {
@@ -8810,6 +8810,8 @@ function buildPOIs() {
   for (const s of (typeof BUS_STOPS !== 'undefined' ? BUS_STOPS : [])) POIS.push({ k: 'bus', x: s.x, z: s.z, name: s.name.toUpperCase() });
   for (const d of (typeof DEALERS !== 'undefined' ? DEALERS : [])) POIS.push({ k: 'dealer', x: d.x, z: d.z, name: d.name.toUpperCase() });
   for (const a of AIRPORTS) POIS.push({ k: 'air', x: a.x, z: a.z, name: a.name.toUpperCase() });
+  for (const m of (typeof MANSIONS !== 'undefined' ? MANSIONS : [])) POIS.push({ k: 'mansion', x: m.x, z: m.z, name: save.mansions && save.mansions[m.id] ? 'YOUR MANSION' : m.id === 0 ? 'MANSION ROW · $9M EACH' : '' });
+  if (typeof HOME !== 'undefined') POIS.push({ k: 'home', x: HOME.x, z: HOME.z, name: 'YOUR HOUSE' });
   for (const h of HELIPADS) POIS.push({ k: 'heli', x: h.x, z: h.z, name: 'HELIPAD' });
   // beaches: group the sandy coast into stretches and label each one
   const cells = new Map();
@@ -8830,6 +8832,7 @@ function poiGlyph(g, k, r) {
   else if (k === 'bus') { g.fillRect(-s * 0.7, -s * 0.75, s * 1.4, s * 1.25); g.fillStyle = POI_STYLE.bus[0]; g.fillRect(-s * 0.55, -s * 0.6, s * 1.1, s * 0.5); g.fillStyle = '#fff'; g.beginPath(); g.arc(-s * 0.38, s * 0.62, s * 0.18, 0, TAU); g.arc(s * 0.38, s * 0.62, s * 0.18, 0, TAU); g.fill(); }
   else if (k === 'air') { g.save(); g.rotate(-Math.PI / 4); g.beginPath(); g.moveTo(0, -s); g.lineTo(s * 0.18, -s * 0.6); g.lineTo(s * 0.18, -s * 0.15); g.lineTo(s, s * 0.25); g.lineTo(s, s * 0.45); g.lineTo(s * 0.18, s * 0.2); g.lineTo(s * 0.15, s * 0.7); g.lineTo(s * 0.4, s * 0.9); g.lineTo(-s * 0.4, s * 0.9); g.lineTo(-s * 0.15, s * 0.7); g.lineTo(-s * 0.18, s * 0.2); g.lineTo(-s, s * 0.45); g.lineTo(-s, s * 0.25); g.lineTo(-s * 0.18, -s * 0.15); g.lineTo(-s * 0.18, -s * 0.6); g.closePath(); g.fill(); g.restore(); }
   else if (k === 'dealer') { g.beginPath(); g.moveTo(-s, s * 0.3); g.lineTo(-s * 0.8, -s * 0.15); g.lineTo(-s * 0.45, -s * 0.2); g.lineTo(-s * 0.2, -s * 0.6); g.lineTo(s * 0.4, -s * 0.6); g.lineTo(s * 0.7, -s * 0.2); g.lineTo(s, -s * 0.1); g.lineTo(s, s * 0.3); g.closePath(); g.fill(); g.fillStyle = POI_STYLE.dealer[0]; g.beginPath(); g.arc(-s * 0.5, s * 0.35, s * 0.22, 0, TAU); g.arc(s * 0.5, s * 0.35, s * 0.22, 0, TAU); g.fill(); }
+  else if (k === 'mansion' || k === 'home') { g.beginPath(); g.moveTo(0, -s * 0.95); g.lineTo(s, -s * 0.1); g.lineTo(s * 0.72, -s * 0.1); g.lineTo(s * 0.72, s * 0.8); g.lineTo(-s * 0.72, s * 0.8); g.lineTo(-s * 0.72, -s * 0.1); g.lineTo(-s, -s * 0.1); g.closePath(); g.fill(); g.fillStyle = POI_STYLE[k][0]; g.fillRect(-s * 0.2, s * 0.2, s * 0.4, s * 0.6); if (k === 'mansion') for (const x of [-0.5, 0.5]) g.fillRect(x * s - s * 0.09, -s * 0.02, s * 0.18, s * 0.82); }
   else if (k === 'heli') { g.font = '900 ' + Math.round(s * 1.8) + 'px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('H', 0, s * 0.08); }
   else if (k === 'food') { g.beginPath(); g.ellipse(0, -s * 0.25, s * 0.85, s * 0.45, 0, Math.PI, 0); g.fill(); g.fillRect(-s * 0.85, -s * 0.05, s * 1.7, s * 0.22); g.fillRect(-s * 0.8, s * 0.3, s * 1.6, s * 0.3); }
   else { g.fillRect(-s * 0.7, -s * 0.4, s * 1.4, s); g.beginPath(); g.moveTo(-s * 0.4, -s * 0.4); g.arc(0, -s * 0.4, s * 0.4, Math.PI, 0); g.stroke(); }
@@ -8847,11 +8850,10 @@ function drawMapPOIs(g) {
   const z = BM.z / bmFit(), r = clamp(6 + z * 1.6, 7, 13);
   g.font = '900 10px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   for (const b of BEACH_LABELS) { const [sx, sy] = bmToScreen(...toMapPx(b.x, b.z)); if (sx < -60 || sy < -20 || sx > BM.W + 60 || sy > BM.H + 20) continue; g.font = `900 ${Math.round(9 + z)}px system-ui, sans-serif`; g.lineWidth = 3; g.strokeStyle = 'rgba(10,30,50,.8)'; g.strokeText(b.name, sx, sy); g.fillStyle = '#ffe9a8'; g.fillText(b.name, sx, sy); }
-  for (const p of POIS) {
-    const [sx, sy] = bmToScreen(...toMapPx(p.x, p.z)); if (sx < -20 || sy < -20 || sx > BM.W + 20 || sy > BM.H + 20) continue;
-    drawPOI(g, sx, sy, p.k, r);
-    if (z > 3.2) { g.font = '800 10px system-ui, sans-serif'; g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.75)'; g.strokeText(p.name, sx, sy + r + 9); g.fillStyle = '#fff'; g.fillText(p.name, sx, sy + r + 9); }
-  }
+  const vis = [];
+  for (const p of POIS) { const [sx, sy] = bmToScreen(...toMapPx(p.x, p.z)); if (sx < -20 || sy < -20 || sx > BM.W + 20 || sy > BM.H + 20) continue; drawPOI(g, sx, sy, p.k, r); vis.push([p, sx, sy]); }
+  if (z > 3.2) for (const [p, sx, sy] of vis) if (p.name) { g.font = '800 10px system-ui, sans-serif'; g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.75)'; g.strokeText(p.name, sx, sy + r + 9); g.fillStyle = '#fff'; g.fillText(p.name, sx, sy + r + 9); }
+
 }
 // minimap: nearby icons in world units (the minimap context is already rotated & scaled around the player)
 function drawMiniPOIs(g, px, pz, k, rad) {
@@ -9749,7 +9751,7 @@ function enterAircraft(ac) {
     document.body.classList.add('inair'); $('airHud').classList.remove('hidden');
     camYaw = ac.h + Math.PI; camPitch = 0.2; camIdle = 99;
     setFlightView(true); fadeIn();
-    toast(ac.kind === 'heli' ? 'GAS: CLIMB · BRAKE: DESCEND · STICK: FLY' : 'GAS: THROTTLE UP · BRAKE: THROTTLE DOWN · STICK: PITCH & ROLL', 3.2);
+    toast(ac.kind === 'heli' ? 'GAS: CLIMB · BRAKE: DESCEND · STICK: FLY' : 'GAS: THROTTLE · BRAKE: SLOW / REVERSE · PULL STICK DOWN TO TAKE OFF', 3.4);
   });
 }
 function exitAircraft(force) {
@@ -9792,12 +9794,20 @@ function planeStep(ac, dt, up, dn) {
   const wingF = (ac.wingL ? 0.5 : 0.05) + (ac.wingR ? 0.5 : 0.05), engF = S.rear ? 1 : (ac.wingL ? 0.5 : 0) + (ac.wingR ? 0.5 : 0);
   const vL = S.vS * 1.05, pIn = -clamp(inp.my, -1, 1), rIn = clamp(inp.mx, -1, 1); // inverted: push up to dive, pull down to climb
   if (ac.onGround) {
+    // speed along the ground (not along the raised nose: measuring it that way bled speed away and airliners could never reach take-off speed)
+    const V = ac.vel.x * Math.sin(ac.h) + ac.vel.z * Math.cos(ac.h);
     const brake = dn && ac.thr < 0.02 ? 5 : 0, roll = g.paved ? 0.25 : 0.9;
-    let v = Math.max(0, V + (ac.thr * S.T * engF - roll - brake - S.T / (S.vMax * S.vMax) * V * V) * dt);
-    ac.h -= rIn * dt * 0.55 * clamp(1 - v / 70, 0.12, 1) * (v > 0.3 ? 1 : 0.3);
+    let v;
+    // reverse: stopped, throttle at idle, hold BRAKE and the engines push you backwards (out of a gate, away from a wall)
+    if (dn && ac.thr < 0.02 && V < 0.6) { v = Math.max(-6, Math.min(V, 0) - 2.2 * dt); if (!ac.revMsg) { ac.revMsg = true; toast('REVERSING · STEER WITH THE STICK', 1.6); } }
+    else if (V < -0.05) v = Math.min(0, V + 4 * dt); // let go of brake: roll to a stop
+    else v = Math.max(0, V + (ac.thr * S.T * engF - roll - brake - S.T / (S.vMax * S.vMax) * V * V) * dt);
+    if (v >= 0) ac.revMsg = false;
+    const av = Math.abs(v);
+    ac.h -= rIn * dt * 0.55 * clamp(1 - av / 70, 0.12, 1) * (av > 0.3 ? 1 : 0.35) * (v < -0.05 ? -1 : 1);
     ac.gp = damp(ac.gp, v > S.vS * 0.8 && pIn > 0.25 ? 0.17 : 0, 3, dt);
     ac.q.setFromEuler(_ae.set(-ac.gp, ac.h, 0, 'YXZ')); acAxes(ac);
-    ac.vel.copy(_af).multiplyScalar(v); ac.vel.y = 0;
+    ac.vel.set(Math.sin(ac.h) * v, 0, Math.cos(ac.h) * v);
     ac.x += ac.vel.x * dt; ac.z += ac.vel.z * dt; ac.y = g.y;
     if (g.water) return crashAircraft(ac, 'water');
     if (!g.paved && v > 20) { ac.hp -= (v - 20) * dt * 1.3; shakeAmt = Math.max(shakeAmt, 0.12); if (ac.hp <= 0) return crashAircraft(ac, 'rough'); }
@@ -11268,7 +11278,7 @@ function buyMansion(m) {
   save.cash -= MANSION_PRICE; save.mansions[m.id] = true; store.set('sl.save', save);
   for (const s of m.sign) s.material = SOLD_MAT;
   AU.beep && (AU.beep(660, 0.08, 'triangle', 0.15), AU.beep(990, 0.12, 'triangle', 0.15, 0.08));
-  GAR.t = 0; toast('MANSION BOUGHT! YOUR CARS ARE IN THE GARAGE', 3);
+  GAR.t = 0; POIS = null; toast('MANSION BOUGHT! YOUR CARS ARE IN THE GARAGE', 3);
 }
 // ---- the garage fills with every car you own (up to five, priciest first; the one you're driving stays with you)
 const GAR = { t: 0 };
@@ -11294,6 +11304,7 @@ function driveFromGarage(m, b) {
 animated.push({ u(dt) { if (MANSIONS.length) updateMansionGarages(dt); } });
 window.__MANSIONS = MANSIONS; window.__buyMansion = i => buyMansion(MANSIONS[i]);
 window.__INTERIORS = INTERIORS;
+window.__stealPlane = pl => stealPlane(pl);
 
 </script>
 <!-- Three.js r170 (MIT License, Copyright 2010-2024 three.js authors) -->
