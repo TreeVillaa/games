@@ -392,7 +392,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-2109</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-2140</div>
   </div>
 </div>
 
@@ -2984,8 +2984,8 @@ function buildHouse(x, z, rotY, R, opt = {}) {
   const front = d / 2, garW = 6.4, garX = w / 2 - garW / 2 - 0.4;
   const yard = opt.yard ?? 9;
   // foundation + walls
-  P('concreteBox', boxG(w + 0.3, 0.35, d + 0.3, 2), 0, 0.17, 0, 0xd0ccc4);
-  P(wallKey, boxG(w, wallH, d, 2), 0, 0.35 + wallH / 2, 0, wallTint);
+  if (!opt.interior) { P('concreteBox', boxG(w + 0.3, 0.35, d + 0.3, 2), 0, 0.17, 0, 0xd0ccc4);
+  P(wallKey, boxG(w, wallH, d, 2), 0, 0.35 + wallH / 2, 0, wallTint); }
   // roof
   const roofH = 2.0 + R() * 0.8;
   P('shingle', hipRoof(w + 1.0, d + 1.0, roofH, 2), 0, 0.35 + wallH, 0, roofTint);
@@ -2995,9 +2995,9 @@ function buildHouse(x, z, rotY, R, opt = {}) {
   P('trim', boxG(garW - 0.6, 0.15, 0.1), garX, 0.35 + 2.3, front + 0.04);
   // porch & front door
   const doorX = -w / 2 + 4.2 + R() * 2;
-  P('door', boxG(1.0, 2.15, 0.08), doorX, 0.35 + 1.08, front + 0.03);
+  if (opt.interior) homeInterior(x, z, rotY, w, d, wallH, doorX, garX, garW, wallKey, wallTint); else P('door', boxG(1.0, 2.15, 0.08), doorX, 0.35 + 1.08, front + 0.03);
   P('trim', boxG(1.3, 2.35, 0.05), doorX, 0.35 + 1.15, front + 0.01);
-  P('concreteBox', boxG(3.2, 0.2, 1.8, 2), doorX, 0.1, front + 1.0, 0xd9d5cc);
+  P('concreteBox', boxG(3.2, opt.interior ? 0.06 : 0.2, 1.8, 2), doorX, opt.interior ? 0.03 : 0.1, front + 1.0, 0xd9d5cc);
   for (const s of [-1, 1]) P('trim', boxG(0.2, wallH, 0.2), doorX + s * 1.45, 0.35 + wallH / 2, front + 1.65);
   // windows
   const lit = R();
@@ -3030,7 +3030,7 @@ function buildHouse(x, z, rotY, R, opt = {}) {
   // transform helpers for world AABBs
   const toW = (lx, lz) => { const c = Math.cos(rotY), s = Math.sin(rotY); return [x + lx * c + lz * s, z - lx * s + lz * c]; };
   const a = toW(-w / 2 - 0.2, -d / 2 - 0.2), b = toW(w / 2 + 0.2, d / 2 + 1.8);
-  addCol(a[0], a[1], b[0], b[1], 5.5, 'house');
+  if (!opt.interior) addCol(a[0], a[1], b[0], b[1], 5.5, 'house'); else { const p1 = toW(-w / 2, d / 2), p2 = toW(w / 2, d / 2 + 1.8); }
   const f1 = toW(-w / 2 - 3, -front - 9), f2 = toW(w / 2 + 3, -front - 8.9);
   if (!opt.noFence) {
     addCol(f1[0], f1[1], f2[0], f2[1], 1.9, 'fence');
@@ -3048,7 +3048,7 @@ function placeHouses() {
   const R = rng(77);
   // Travis Morgan's house first (Westlake County, Bluebonnet Ln, south side)
   const SZ = -1920, HX = -1600, z = SZ + 3.5 + 1.5 + 8 + 6.0;
-  const home = buildHouse(HX, z, Math.PI, rng(4040), { w: 18, d: 12, brick: true, wallTint: 0xf1e4d2, roofTint: 0x5d6066, yard: 8, noTree: false });
+  const home = buildHouse(HX, z, Math.PI, rng(4040), { w: 18, d: 12, brick: true, wallTint: 0xf1e4d2, roofTint: 0x5d6066, yard: 8, noTree: false, interior: true });
   HOME.x = home.driveway[0]; HOME.z = SZ + 3.5 + 2.2;
   reserve(HX - 14, z - 20, HX + 14, z + 9);
   HOUSE_SPOTS.push([HX, z]);
@@ -6218,6 +6218,7 @@ function currentInteraction() {
   { const ri = rideInteraction(); if (ri) return ri; }
   { const di = dealerInteraction(); if (di) return di; }
   { const cj = carjackInteraction(); if (cj) return cj; }
+  { const mi = mansionInteraction(); if (mi) return mi; }
   if (!P.inCar && nearBusDoor()) return { label: 'Get on the bus', tap: true, go: boardBus };
   if (!P.inCar && nearGunCounter()) return { label: 'Buy guns', tap: true, go: openShop };
   if (!P.inCar) { const d = nearestDoor(P.x, P.z); if (d) return { label: d.open ? 'Close door' : 'Open door', tap: true, go: () => toggleDoor(d) }; }
@@ -10423,8 +10424,9 @@ function buildDealerships() {
   const near = cands.filter(c => Math.hypot(c.x - fx, c.z - fz) < 2600).sort((a, b) => Math.hypot(a.x - fx, a.z - fz) - Math.hypot(b.x - fx, b.z - fz));
   for (const c of near) if (ok(c, 26)) { buildDealer(c, true, R); break; }
   // Don's Classics: the one classic-car lot, in Redneck County (near the middle of the map, away from Ritter's and home)
-  { const rc = cands.filter(c => Math.hypot(c.x, c.z) < 1400 && Math.hypot(c.x - PLAYER_START.x, c.z - PLAYER_START.z) > 260 && Math.hypot(c.x - HOME.x, c.z - HOME.z) > 160).sort((a, b) => Math.hypot(a.x - 300, a.z + 250) - Math.hypot(b.x - 300, b.z + 250));
+  { const rc = cands.filter(c => Math.abs(Math.sin(2 * c.rot)) < 0.02 && Math.hypot(c.x, c.z) < 1400 && Math.hypot(c.x - PLAYER_START.x, c.z - PLAYER_START.z) > 260 && Math.hypot(c.x - HOME.x, c.z - HOME.z) > 160).sort((a, b) => Math.hypot(a.x - 300, a.z + 250) - Math.hypot(b.x - 300, b.z + 250));
     for (const c of rc) if (ok(c, 31)) { buildDons(c, R); break; } }
+  buildMansions(cands, ok);
   for (const c of cands) { if (DEALERS.length >= (LITE ? 6 : 8)) break; if (DEALERS.some(d => Math.hypot(d.x - c.x, d.z - c.z) < 1500)) continue; if (!ok(c, 26)) continue; buildDealer(c, false, R); }
 }
 const DISPLAY = {};
@@ -11026,6 +11028,242 @@ function updateGlassDoors(dt) {
 }
 animated.push({ u(dt) { if (ADOORS.list.length) updateGlassDoors(dt); } });
 window.__ADOORS = ADOORS; window.__HYD = HYD;
+// ============================================================================
+//  HOMES: Travis's house is now walk-in (a real front door, furnished rooms),
+//  and Mansion Row in Fort Worth: six different mansions with pools, all
+//  furnished, each $9,000,000 (tap the FOR SALE sign).
+// ============================================================================
+// ---- furniture used in homes
+function bedSet(L, lx, lz, ry, c = 0xe8e4dc, big = 1) { // ry 0: headboard at -z
+  const { P, col } = L, w = 1.6 * big, l = 2.1, q = Math.abs(Math.sin(ry)) > 0.5, W2 = q ? l : w, D2 = q ? w : l, hx = -Math.sin(ry), hz = -Math.cos(ry);
+  P('wood', boxG(W2 + 0.1, 0.32, D2 + 0.1), lx, 0.16, lz, 0x4a3424); P('paint', boxG(W2, 0.24, D2), lx, 0.44, lz, 0xf4f2ee);
+  P('paint', boxG(q ? l * 0.62 : w, 0.06, q ? w : l * 0.62), lx - hx * l * 0.18, 0.58, lz - hz * l * 0.18, c); // duvet
+  P('wood', boxG(q ? 0.12 : W2 + 0.1, 1.15, q ? D2 + 0.1 : 0.12), lx + hx * (l / 2 + 0.06), 0.58, lz + hz * (l / 2 + 0.06), 0x3a2a1c); // headboard
+  for (const s of [-1, 1]) P('paint', boxG(q ? 0.35 : w * 0.4, 0.14, q ? w * 0.4 : 0.35), lx + hx * (l / 2 - 0.3) + (q ? 0 : s * w * 0.24), 0.62, lz + hz * (l / 2 - 0.3) + (q ? s * w * 0.24 : 0), 0xffffff); // pillows
+  for (const s of [-1, 1]) { const nx = lx + hx * (l / 2 - 0.2) + (q ? 0 : s * (W2 / 2 + 0.35)), nz = lz + hz * (l / 2 - 0.2) + (q ? s * (D2 / 2 + 0.35) : 0); P('wood', boxG(0.45, 0.5, 0.4), nx, 0.25, nz, 0x4a3424); P('emitWarm', new THREE.CylinderGeometry(0.1, 0.14, 0.24, 10), nx, 0.68, nz, 0xfff0d0); }
+  col(lx - W2 / 2, lz - D2 / 2, lx + W2 / 2, lz + D2 / 2, 0.6);
+}
+function bigTV(L, lx, ly, lz, ry, w = 2.2) { const { P } = L; P('dark', boxG(w, w * 0.57, 0.06), lx, ly, lz, 0x0a0a0c, ry); P('emit', boxG(w - 0.08, w * 0.57 - 0.08, 0.01), lx + Math.sin(ry) * 0.035, ly, lz + Math.cos(ry) * 0.035, 0x4a7ac0, ry); }
+function kitchenRun(L, lx, lz, len, ry, top = 0x2a2c30, cab = 0xf2f0ea) { // cabinets + counter against a wall (facing +z at ry 0)
+  const { P, col } = L, q = Math.abs(Math.sin(ry)) > 0.5, W2 = q ? 0.65 : len, D2 = q ? len : 0.65;
+  P('paint', boxG(W2, 0.88, D2), lx, 0.44, lz, cab); P('paint', boxG(W2 + 0.04, 0.05, D2 + 0.04), lx, 0.9, lz, top);
+  P('paint', boxG(q ? 0.4 : len, 0.7, q ? len : 0.4), lx - Math.sin(ry) * 0.12, 1.85, lz - Math.cos(ry) * 0.12, cab); // wall cabinets
+  P('steel', boxG(q ? 0.5 : 0.7, 0.02, q ? 0.7 : 0.5), lx, 0.93, lz, 0x1a1a1a); // cooktop
+  col(lx - W2 / 2, lz - D2 / 2, lx + W2 / 2, lz + D2 / 2, 0.95);
+}
+function fridge(L, lx, lz, ry = 0) { const { P, col } = L; P('steel', boxG(0.9, 1.85, 0.75), lx, 0.93, lz, 0xc8ccd0, ry); P('steel', boxG(0.03, 0.7, 0.04), lx + 0.05, 1.2, lz + 0.39, 0x8a8e92, ry); col(lx - 0.45, lz - 0.38, lx + 0.45, lz + 0.38, 1.9); }
+function stool(L, lx, lz, c = 0x1c1c1e) { const { P } = L; P('paint', new THREE.CylinderGeometry(0.2, 0.2, 0.06, 12), lx, 0.75, lz, c); P('steel', new THREE.CylinderGeometry(0.03, 0.03, 0.72, 6), lx, 0.36, lz, 0x9a9ea2); }
+function chandelier(L, lx, ly, lz) { const { P } = L; P('steel', new THREE.CylinderGeometry(0.01, 0.01, 0.6, 4), lx, ly + 0.3, lz, 0xd8b860); P('emitWarm', new THREE.SphereGeometry(0.35, 12, 8), lx, ly - 0.1, lz, 0xfff0c8); for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; P('emitWarm', new THREE.SphereGeometry(0.08, 8, 6), lx + Math.cos(a) * 0.55, ly - 0.25, lz + Math.sin(a) * 0.55, 0xfff4d8); } }
+function piano(L, lx, lz, ry = 0) { const { P, col } = L; P('dark', boxG(1.5, 1.0, 1.9), lx, 0.5, lz, 0x0c0c0e, ry); P('paint', boxG(1.3, 0.04, 0.18), lx, 0.95, lz + 0.98, 0xf4f4f0, ry); P('dark', boxG(1.4, 0.04, 1.2), lx, 1.45, lz - 0.2, 0x0c0c0e, ry); col(lx - 0.8, lz - 1.0, lx + 0.8, lz + 1.1, 1.1); }
+function poolTable(L, lx, lz) { const { P, col } = L; P('wood', boxG(2.6, 0.2, 1.5), lx, 0.78, lz, 0x4a2a18); P('paint', boxG(2.35, 0.02, 1.25), lx, 0.89, lz, 0x1a6a3a); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) P('wood', boxG(0.14, 0.7, 0.14), lx + a * 1.1, 0.35, lz + b * 0.6, 0x3a2414); col(lx - 1.3, lz - 0.75, lx + 1.3, lz + 0.75, 0.9); }
+function barCounter(L, lx, lz, len) { const { P, col } = L; P('wood', boxG(len, 1.05, 0.6), lx, 0.52, lz, 0x3a2414); P('paint', boxG(len + 0.1, 0.05, 0.75), lx, 1.07, lz, 0x111111); P('emit', boxG(len, 0.03, 0.03), lx, 0.1, lz + 0.31, 0x9a6aff); for (let i = 0; i < Math.floor(len / 0.8); i++) stool(L, lx - len / 2 + 0.4 + i * 0.8, lz + 0.75); col(lx - len / 2, lz - 0.3, lx + len / 2, lz + 0.3, 1.1); }
+function aquarium(L, lx, lz, len) { const { P, col } = L; P('dark', boxG(len, 0.8, 0.5), lx, 0.4, lz, 0x1c1c1e); P('emit', boxG(len, 0.9, 0.45), lx, 1.25, lz, 0x3aa8ff); col(lx - len / 2, lz - 0.25, lx + len / 2, lz + 0.25, 1.7); }
+function homeTheater(L, lx, lz, w) { const { P, col } = L; bigTV(L, lx, 1.9, lz, 0, w); for (let r = 0; r < 2; r++) for (let i = 0; i < 3; i++) { const x = lx - 1.3 + i * 1.3, z = lz + 3 + r * 1.5; P('paint', boxG(1.0, 0.5, 0.9), x, 0.3 + r * 0.15, z, 0x2a1a14); P('paint', boxG(1.0, 0.6, 0.2), x, 0.75 + r * 0.15, z + 0.4, 0x2a1a14); } col(lx - 2, lz + 2.5, lx + 2, lz + 5, 0.9); }
+function wallArt(L, lx, ly, lz, ry, w, c) { const { P } = L; P('trim', boxG(w + 0.1, w * 0.7 + 0.1, 0.04), lx, ly, lz, 0xd8b860, ry); P('paint', boxG(w, w * 0.7, 0.02), lx + Math.sin(ry) * 0.02, ly, lz + Math.cos(ry) * 0.02, c, ry); }
+// a swinging wooden front door (Open / Close like the mission doors; kick it open by running into it)
+function hingedDoor(L, lx, lz, w, h, c = 0x5a3420) {
+  const [hx, hz] = L.W(lx - w / 2, lz), outer = new THREE.Group(); outer.position.set(hx, 0, hz); outer.rotation.y = L.rot;
+  const pivot = new THREE.Group(); outer.add(pivot);
+  const mt = std({ color: c, roughness: 0.6 }), knob = std({ color: 0xd8b860, metalness: 1, roughness: 0.25 });
+  const panel = new THREE.Mesh(new THREE.BoxGeometry(w - 0.04, h, 0.06), mt); panel.position.set(w / 2, h / 2, 0); panel.castShadow = true; pivot.add(panel);
+  for (const [y, hh] of [[h * 0.72, h * 0.34], [h * 0.3, h * 0.36]]) { const r = new THREE.Mesh(new THREE.BoxGeometry(w * 0.7, hh, 0.02), std({ color: new THREE.Color(c).multiplyScalar(0.8).getHex(), roughness: 0.6 })); r.position.set(w / 2, y, 0.035); pivot.add(r); }
+  for (const s of [-1, 1]) { const k = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), knob); k.position.set(w - 0.12, 1.0, s * 0.06); pivot.add(k); }
+  scene.add(outer);
+  const [cx, cz] = L.W(lx, lz), a = L.W(lx - w / 2, lz - 0.08), b = L.W(lx + w / 2, lz + 0.08);
+  addCol(a[0], a[1], b[0], b[1], h, 'door'); const col = colliders[colliders.length - 1];
+  HH_DOORS.push({ x: cx, z: cz, g: pivot, sgn: 1, open: false, ang: 0, vel: 0, col });
+}
+// ---- Travis's house, walk-in: living room with a big TV, kitchen, bedroom. Called by buildHouse when opt.interior
+function homeInterior(x, z, rotY, w, d, wallH, doorX, garX, garW, wallKey, wallTint) {
+  const L = localPlacer(x, z, rotY), { P, W, col } = L, t = 0.22, front = d / 2, H = 0.35 + wallH, liv = garX - garW / 2 - 0.2; // living part: -w/2 .. liv
+  const wall = (lx1, lz1, lx2, lz2, y0 = 0, y1 = H, solid = true) => { const ww = Math.max(t, lx2 - lx1), dd = Math.max(t, lz2 - lz1); P(wallKey, boxG(ww, y1 - y0, dd, 2), (lx1 + lx2) / 2, (y0 + y1) / 2, (lz1 + lz2) / 2, wallTint); if (solid && y0 < 1.5) col(lx1, lz1, lx1 + ww, lz1 + dd, y1); };
+  // outer walls: back, sides, front with the doorway; the garage stays a solid block
+  wall(-w / 2, -front, w / 2, -front + t); wall(-w / 2, -front, -w / 2 + t, front); wall(w / 2 - t, -front, w / 2, front);
+  wall(-w / 2, front - t, doorX - 0.55, front); wall(doorX + 0.55, front - t, w / 2, front); wall(doorX - 0.55, front - t, doorX + 0.55, front, 2.25, H, false);
+  wall(liv, -front, liv + t, front); P(wallKey, boxG(w / 2 - liv, H, d - 0.3, 2), (liv + w / 2) / 2, H / 2, 0, wallTint); { const a = W(liv, -front), b = W(w / 2, front); addCol(a[0], a[1], b[0], b[1], 5.5, 'house'); }
+  // floors, ceiling, interior walls
+  furnitureMats();
+  const iw = liv - (-w / 2), cx = (-w / 2 + liv) / 2;
+  P('wood', planeG(iw - 0.3, d - 0.3, (iw - 0.3) / 2, (d - 0.3) / 2), cx, 0.06, 0, 0xb08a60);
+  P('dark', boxG(iw - 0.3, 0.06, d - 0.3), cx, H - 0.05, 0, 0xf2f0ec);
+  const midZ = -0.6, bedX = cx + iw * 0.12;
+  wall(-w / 2, midZ, cx - 1.6, midZ + t); wall(cx - 0.4, midZ, bedX - 0.5, midZ + t); wall(bedX + 0.6, midZ, liv, midZ + t); // living | kitchen / bedroom (with doorways)
+  wall(bedX, -front, bedX + t, midZ);
+  // living room (front): sofa facing a wall TV, rug, coffee table, armchair, plant, lamp, art
+  const lvz = (front + midZ) / 2;
+  bigTV(L, cx - iw / 2 + 0.2, 1.5, lvz, Math.PI / 2, 2.0); tvStand(L, cx - iw / 2 + 0.45, lvz, Math.PI / 2);
+  couch(L, cx + 1.2, lvz, -Math.PI / 2, 0x5a4a3a); rug(L, cx - 0.6, lvz, 3.4, 2.6, 0x8a5a3a); table(L, cx - 0.6, lvz, 1.2, 0.6, 0x3a2a1c);
+  plant(L, cx - iw / 2 + 0.6, front - 0.6, 1.2); wallArt(L, cx + 0.5, 1.7, front - 0.14, Math.PI, 1.2, 0x3a6a9a);
+  P('emitWarm', new THREE.CylinderGeometry(0.16, 0.22, 0.3, 10), liv - 0.5, 1.45, front - 0.5, 0xfff0d0); P('steel', new THREE.CylinderGeometry(0.02, 0.02, 1.3, 6), liv - 0.5, 0.65, front - 0.5, 0x3a3a3a);
+  // kitchen (back left): counters, fridge, small table
+  kitchenRun(L, (-w / 2 + bedX) / 2 - 0.3, -front + 0.45, Math.min(4.2, bedX + w / 2 - 1.6), 0); fridge(L, bedX - 0.7, -front + 0.6);
+  table(L, (-w / 2 + bedX) / 2, midZ - 1.7, 1.2, 0.8, 0x6a4a32); chair(L, (-w / 2 + bedX) / 2 - 0.4, midZ - 1.15, Math.PI); chair(L, (-w / 2 + bedX) / 2 + 0.4, midZ - 1.15, Math.PI);
+  // bedroom (back right): bed, nightstands with lamps, dresser
+  bedSet(L, (bedX + liv) / 2, -front + 1.4, 0, 0x2a3a5a);
+  P('wood', boxG(1.2, 0.8, 0.45), liv - 0.45, 0.4, midZ - 0.9, 0x4a3424, -Math.PI / 2);
+  // inside counts as indoors (camera + ceiling light)
+  const a = W(-w / 2, -front), b = W(liv, front);
+  INTERIORS.push({ x1: Math.min(a[0], b[0]) + 0.3, z1: Math.min(a[1], b[1]) + 0.3, x2: Math.max(a[0], b[0]) - 0.3, z2: Math.max(a[1], b[1]) - 0.3, ceil: H - 0.2 });
+  const [lx, lz] = W(cx, lvz); LIGHT_ANCHORS.push({ x: lx, y: H - 0.4, z: lz, int: 14, dist: 12, color: 0xfff0dc });
+  hingedDoor(L, doorX, front - t / 2, 1.05, 2.2);
+}
+// ============================================================================
+//  MANSION ROW (Fort Worth)
+// ============================================================================
+const MANSIONS = [], MANSION_ROW = {};
+const MANSION_PRICE = 9000000;
+const MANSION_STYLES = [
+  { name: 'Modern', key: 'concreteBox', tint: 0xf4f4f2, roof: 'flat', accent: 0x2a2c30, sofa: 0xe8e4dc, rug: 0x3a3e44 },
+  { name: 'Spanish Villa', key: 'concreteBox', tint: 0xf0dcc0, roof: 'tile', accent: 0x6a3a1a, sofa: 0x8a4a2a, rug: 0xa86a3a },
+  { name: 'Colonial', key: 'brick', tint: 0xa04a38, roof: 'hip', accent: 0xf4f2ee, sofa: 0x2a3a5a, rug: 0x7a1a24 },
+  { name: 'Glass House', key: 'concreteBox', tint: 0x2a2c30, roof: 'flat', accent: 0xd8b860, sofa: 0x1c1c1e, rug: 0xd8d4cc },
+  { name: 'Hill Country Stone', key: 'brick', tint: 0xb8a890, roof: 'metal', accent: 0x5a3a24, sofa: 0x6a4a2a, rug: 0x4a5a3a },
+  { name: 'Chateau', key: 'concreteBox', tint: 0xe8e0d0, roof: 'steep', accent: 0x2a2c34, sofa: 0xd8c8a8, rug: 0x5a2a4a },
+];
+let SALE_MAT = null, SOLD_MAT = null;
+function saleMats() {
+  if (SALE_MAT) return;
+  SALE_MAT = signMat('forsale', 512, 320, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); g.fillStyle = '#c8102e'; g.fillRect(0, 0, w, 86); g.fillStyle = '#fff'; g.font = '900 64px Arial Black, Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('FOR SALE', w / 2, 46); g.fillStyle = '#111'; g.font = '900 70px Arial'; g.fillText('$9,000,000', w / 2, 150); g.font = '700 30px Arial'; g.fillText('MANSION ROW · FORT WORTH', w / 2, 220); g.fillStyle = '#c8102e'; g.fillText('TAP TO BUY', w / 2, 272); });
+  SOLD_MAT = signMat('sold', 512, 320, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); g.fillStyle = '#1a6a2a'; g.fillRect(0, 0, w, 86); g.fillStyle = '#fff'; g.font = '900 64px Arial Black, Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('SOLD', w / 2, 46); g.fillStyle = '#111'; g.font = '900 56px Arial'; g.fillText('WELCOME HOME', w / 2, 160); g.font = '700 30px Arial'; g.fillText('MANSION ROW · FORT WORTH', w / 2, 240); });
+}
+function buildMansions(cands, okFn) {
+  saleMats();
+  if (!M.poolWater) M.poolWater = std({ color: 0xffffff, vertexColors: true, roughness: 0.05, metalness: 0.15, emissive: 0x0a3a5a, emissiveIntensity: 0.35 });
+  const fw = TOWNS.find(t => t.name === 'Fort Worth'), R = rng(4242);
+  // a new private street, straight out from the edge of Fort Worth (continuing one of its streets), with three lots each side
+  const lotFree = (x, z) => { const k = mapCls(x, z); if ((k !== 1 && k !== 3) || terrSDF(x, z) < 45) return false; if (reserved(x - 31, z - 33, x + 31, z + 33)) return false;
+    for (const col of queryCols(x, z, 33)) if (col.on) return false; for (const o of roadsNear(x - 36, z - 36, x + 36, z + 36)) if (roadDist(o, x, z) < 34 + o.w / 2) return false; return true; };
+  const plans = [];
+  for (const [dir, lines, edge] of [['E', fw.zs, fw.X2], ['W', fw.zs, fw.X1], ['S', fw.xs, fw.Z2], ['N', fw.xs, fw.Z1]]) for (const ln of lines) {
+    const sgn = dir === 'E' || dir === 'S' ? 1 : -1, start = edge + sgn * 6, lots = [];
+    for (let k = 0; k < 3; k++) for (const side of [-1, 1]) {
+      const along = start + sgn * (36 + k * 64), across = ln + side * 38;
+      const x = dir === 'E' || dir === 'W' ? along : across, z = dir === 'E' || dir === 'W' ? across : along;
+      const rot = dir === 'E' || dir === 'W' ? (side < 0 ? 0 : Math.PI) : (side < 0 ? Math.PI / 2 : -Math.PI / 2);
+      if (lotFree(x, z)) lots.push({ x, z, rot }); else if (k === 0) break;
+    }
+    plans.push({ dir, ln, start, sgn, lots });
+  }
+  plans.sort((a, b) => b.lots.length - a.lots.length);
+  const pl = plans[0];
+  if (pl && pl.lots.length >= 2) {
+    const ew = pl.dir === 'E' || pl.dir === 'W', len = 3 * 64 + 20, mid = pl.start + pl.sgn * len / 2;
+    const rx = ew ? mid : pl.ln, rz = ew ? pl.ln : mid, rw = ew ? len : 9, rd = ew ? 9 : len;
+    addB('asphalt', planeG(rw, rd, rw / 4, rd / 4), mat(rx, 0.03, rz), 0xffffff);
+    for (let t = 4; t < len - 4; t += 6) { const a = pl.start + pl.sgn * t; addB('paint', planeG(ew ? 3 : 0.15, ew ? 0.15 : 3, 1, 1), mat(ew ? a : rx, 0.04, ew ? rz : a), 0xf2c21a); }
+    for (const s of [-1, 1]) addB('concrete', planeG(ew ? rw : 2, ew ? 2 : rd, 1, 1), mat(ew ? rx : rx + s * 5.5, 0.035, ew ? rz + s * 5.5 : rz), 0xd8d4cb);
+    for (let t = 20; t < len; t += 40) for (const s of [-1, 1]) { const a = pl.start + pl.sgn * t, x = ew ? a : rx + s * 6.2, z = ew ? rz + s * 6.2 : a; addB('steel', new THREE.CylinderGeometry(0.08, 0.1, 5, 8), mat(x, 2.5, z), 0x2a2c30); addB('emitWarm', new THREE.SphereGeometry(0.28, 10, 8), mat(x, 5.1, z), 0xfff0c8); addCol(x - 0.12, z - 0.12, x + 0.12, z + 0.12, 5); }
+    reserve(rx - rw / 2 - 3, rz - rd / 2 - 3, rx + rw / 2 + 3, rz + rd / 2 + 3); PAVED.push([rx - rw / 2, rz - rd / 2, rx + rw / 2, rz + rd / 2]);
+    for (const c of pl.lots) buildMansion(c, MANSIONS.length, R);
+    MANSION_ROW.road = { x: rx, z: rz, ew };
+  } else { // fallback: the roomiest straight road nearby
+    const fx = (fw.X1 + fw.X2) / 2, fz = (fw.Z1 + fw.Z2) / 2, byRoad = new Map(), square = c => Math.abs(Math.sin(2 * c.rot)) < 0.02;
+    for (const c of cands) { if (Math.hypot(c.x - fx, c.z - fz) > 2600 || !square(c)) continue; if (!byRoad.has(c.r)) byRoad.set(c.r, []); byRoad.get(c.r).push(c); }
+    let best = null, bestN = 0; for (const [r, list] of byRoad) { const n = list.filter(c => okFn(c, 30)).length; if (n > bestN) { bestN = n; best = list; } }
+    if (best) { best.sort((a, b) => Math.hypot(a.x - fx, a.z - fz) - Math.hypot(b.x - fx, b.z - fz)); for (const c of best) { if (MANSIONS.length >= 6) break; if (MANSIONS.some(m => Math.hypot(m.x - c.x, m.z - c.z) < 62)) continue; if (!okFn(c, 30)) continue; buildMansion(c, MANSIONS.length, R); } }
+  }
+  if (MANSIONS.length) { const m0 = MANSIONS[0], ms = signMat('mrow', 1024, 256, (g, w, h) => { g.fillStyle = '#0c0c10'; g.fillRect(0, 0, w, h); g.strokeStyle = '#d8b860'; g.lineWidth = 10; g.strokeRect(14, 14, w - 28, h - 28); g.fillStyle = '#d8b860'; g.font = 'italic 900 112px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('Mansion Row', w / 2, h * 0.42); g.fillStyle = '#fff'; g.font = '700 34px Arial'; g.fillText('FORT WORTH · LUXURY ESTATES · $9,000,000', w / 2, h * 0.8); }); poleSign(localPlacer(m0.x, m0.z, m0.rot), -29, 33, ms, 8, 2, 7); }
+}
+function buildMansion(c, idx, R) {
+  const S = MANSION_STYLES[idx % MANSION_STYLES.length], L = localPlacer(c.x, c.z, c.rot), { P, W, col } = L;
+  const a = W(-31, -33), b = W(31, 33), bx = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])]; reserve(...bx);
+  const w = 26 + (idx % 3) * 3, d = 17, h = 4.6, z0 = -15, zf = z0 + d, up = 3.8;
+  // grounds: lawn, driveway, walk, hedges, gate pillars, palms
+  P('lawn', planeG(62, 66, 12, 13), 0, 0.016, 0, 0xffffff);
+  P('concrete', planeG(6, 33 - zf, 2, 5), 4, 0.032, (zf + 33) / 2, 0xd8d4cb); P('concrete', planeG(2.4, 33 - zf, 1, 5), -2, 0.033, (zf + 33) / 2, 0xe0dcd4);
+  { const pv = W(4, 26); PAVED.push([pv[0] - 4, pv[1] - 4, pv[0] + 4, pv[1] + 4]); }
+  for (const s of [-1, 1]) { P('paint', boxG(1.2, 0.9, 30), s * 30.5, 0.45, 15 - 30, 0x2a5a2a); col(s * 30.5 - 0.6, -30, s * 30.5 + 0.6, 0, 1); P('paint', boxG(20.5, 0.9, 1.2), s * 19.75, 0.45, 31.5, 0x2a5a2a); col(s * 19.75 - 10.25, 30.9, s * 19.75 + 10.25, 32.1, 1); }
+  for (const s of [-1, 1]) { P('concreteBox', boxG(1.1, 2.2, 1.1), s * 8.8, 1.1, 31.5, S.accent === 0xf4f2ee ? 0xe8e4dc : 0xd8d0c0); P('emitWarm', new THREE.SphereGeometry(0.22, 10, 8), s * 8.8, 2.4, 31.5, 0xfff0c8); col(s * 8.8 - 0.55, 30.95, s * 8.8 + 0.55, 32.05, 2.2); }
+  for (const [x, zz] of [[-24, 26], [24, 26], [-24, 10], [24, 10], [-12, 28], [12, 28]]) { const t = W(x, zz); lotTrees.push([t[0], t[1], R() < 0.6 ? 'palm' : 'oak']); }
+  P('concreteBox', new THREE.CylinderGeometry(1.6, 1.8, 0.6, 20), -8, 0.3, 18, 0xd8d0c0); P('poolWater', new THREE.CylinderGeometry(1.4, 1.4, 0.05, 20), -8, 0.6, 18, 0x3ab0e0); P('concreteBox', new THREE.CylinderGeometry(0.25, 0.35, 1.6, 10), -8, 1.1, 18, 0xd8d0c0); col(-9.8, 16.2, -6.2, 19.8, 0.7); // fountain
+  // ground floor (walk-in, glass doors) + upper floor + roof, in this mansion's style
+  const shell = hollowShell(L, { w, d, h, z0, key: S.key, tint: S.tint, doors: [{ x: -2, w: 2.6, h: 3.0 }, { x: w / 2 - 4, w: 2.4, h: 2.8 }], windows: false, floor: idx % 2 ? 0xf4f0e8 : 0xe8e2d8, roof: 0x5a5e64, ceil: h - 0.4 });
+  for (let x = -w / 2 + 2.5; x < w / 2 - 6; x += 4.2) if (Math.abs(x + 2) > 2.4) P('glassLit', boxG(2.6, 2.6, 0.08), x, 2.0, zf + 0.05);
+  const uw = S.roof === 'flat' ? w * 0.86 : w - 1, ud = d - 1.5, uy = h + 0.5, ux = S.roof === 'flat' ? (idx % 2 ? 2 : -2) : 0;
+  P(S.key, boxG(uw, up, ud, 2), ux, uy + up / 2, z0 + d / 2 - (S.roof === 'flat' ? 1 : 0), S.tint);
+  for (let x = ux - uw / 2 + 2; x < ux + uw / 2 - 1.5; x += 3.6) P('glassLit', boxG(2.2, 2.0, 0.08), x, uy + 1.9, z0 + d / 2 + ud / 2 + 0.05 - (S.roof === 'flat' ? 1 : 0));
+  const ry = uy + up;
+  if (S.roof === 'flat') { P('trim', boxG(uw + 1.6, 0.35, ud + 1.6), ux, ry + 0.17, z0 + d / 2 - 1, S.accent); P('glassLit', boxG(uw * 0.5, 0.9, 0.06), ux, uy + 3.2, z0 + d / 2 + ud / 2 - 0.9); }
+  else if (S.roof === 'tile') P('shingle', hipRoof(uw + 1.4, ud + 1.4, 2.4, 2), 0, ry, z0 + d / 2, 0xb05a30);
+  else if (S.roof === 'hip') P('shingle', hipRoof(uw + 1.2, ud + 1.2, 3.0, 2), 0, ry, z0 + d / 2, 0x3a3c40);
+  else if (S.roof === 'metal') P('steel', hipRoof(uw + 1.6, ud + 1.6, 2.2, 2), 0, ry, z0 + d / 2, 0x4a6a5a);
+  else P('shingle', hipRoof(uw + 1.0, ud + 1.0, 4.6, 2), 0, ry, z0 + d / 2, 0x2a2c34);
+  // style details on the front
+  if (S.name === 'Colonial') for (let i = 0; i < 4; i++) { const x = -6 + i * 4; P('paint', new THREE.CylinderGeometry(0.32, 0.36, h + up, 16), x, (h + up) / 2, zf + 2.2, 0xf4f2ee); col(x - 0.35, zf + 1.85, x + 0.35, zf + 2.55, 6); }
+  if (S.name === 'Colonial') P('paint', boxG(16, 0.4, 3.2), 0, h + up, zf + 1.4, 0xf4f2ee);
+  if (S.name === 'Spanish Villa') for (let i = 0; i < 4; i++) P('concreteBox', new THREE.TorusGeometry(1.2, 0.2, 6, 16, Math.PI), -9 + i * 3.6 + (i > 1 ? 4.6 : 0), 2.8, zf + 0.15, S.tint);
+  if (S.name === 'Chateau') for (const x of [-8, 0, 8]) { P('shingle', hipRoof(2.2, 2.0, 1.6, 2), x, ry + 0.9, z0 + d / 2 + ud / 2 - 0.4, 0x2a2c34); P('glassLit', boxG(1.2, 1.0, 0.06), x, ry + 0.6, z0 + d / 2 + ud / 2 + 0.62); }
+  if (S.name === 'Hill Country Stone') { P('wood', boxG(w + 1, 0.3, 3.0), 0, h - 0.3, zf + 1.4, 0x5a3a24); for (const x of [-w / 2 + 1, -4, 4, w / 2 - 1]) { P('wood', boxG(0.35, h - 0.4, 0.35), x, (h - 0.4) / 2, zf + 2.6, 0x5a3a24); col(x - 0.2, zf + 2.4, x + 0.2, zf + 2.8, 4); } }
+  if (S.roof === 'flat') { P('glassLit', boxG(0.08, 2.4, 6), ux + uw / 2 + 0.05, uy + 1.6, z0 + d / 2); P('steel', boxG(8, 0.12, 2.2), ux + 2, uy + 0.06, zf + 0.6, 0x2a2c30); P('glass', boxG(8, 1.0, 0.04), ux + 2, uy + 0.6, zf + 1.68); } // balcony
+  // upper floor is solid but you can still walk underneath its edges
+  { const p1 = W(ux - uw / 2, z0), p2 = W(ux + uw / 2, z0 + d); addCol(p1[0], p1[1], p2[0], p2[1], uy + up + 3, 'bldg'); colliders[colliders.length - 1].y0 = uy - 0.2; }
+  // backyard: pool with coping, deck, loungers, umbrellas, a cabana, pool lights
+  const pz = z0 - 9, pw = 12 + (idx % 2) * 3, pd = 5.5;
+  P('concreteBox', planeG(pw + 8, pd + 7, 4, 4), 0, 0.04, pz, 0xe8e0d0);
+  P('poolWater', planeG(pw, pd, 1, 1), 0, 0.07, pz, 0x2aa8e0); P('emit', boxG(pw, 0.05, 0.05), 0, 0.03, pz - pd / 2, 0x7ad8ff);
+  for (const s of [-1, 1]) { P('concreteBox', boxG(pw + 0.6, 0.12, 0.3), 0, 0.1, pz + s * (pd / 2 + 0.15), 0xf4f0e8); P('concreteBox', boxG(0.3, 0.12, pd), s * (pw / 2 + 0.15), 0.1, pz, 0xf4f0e8); }
+  for (let i = 0; i < 3; i++) { const x = -pw / 2 + 2 + i * 2.2; P('paint', boxG(0.7, 0.25, 1.9), x, 0.3, pz + pd / 2 + 1.8, 0xf4f4f0); P('paint', boxG(0.7, 0.5, 0.3), x, 0.55, pz + pd / 2 + 2.7, 0xf4f4f0, 0); col(x - 0.35, pz + pd / 2 + 0.85, x + 0.35, pz + pd / 2 + 2.85, 0.5); }
+  for (const s of [-1, 1]) { const x = s * (pw / 2 + 2.5); P('steel', new THREE.CylinderGeometry(0.04, 0.04, 2.4, 6), x, 1.2, pz, 0xd8d8d8); P('paint', new THREE.ConeGeometry(1.6, 0.6, 12), x, 2.5, pz, [0xc8102e, 0x1c3a8a, 0xf2f2ee, 0x1a6a3a][idx % 4]); }
+  P('wood', boxG(4, 2.8, 3), pw / 2 + 5, 1.4, pz - 2, 0x8a6a4a); col(pw / 2 + 3, pz - 3.5, pw / 2 + 7, pz - 0.5, 2.8);
+  { const q = W(0, pz); POOLS.push({ x1: Math.min(...[W(-pw / 2, pz - pd / 2), W(pw / 2, pz + pd / 2)].map(p => p[0])), z1: Math.min(...[W(-pw / 2, pz - pd / 2), W(pw / 2, pz + pd / 2)].map(p => p[1])), x2: Math.max(...[W(-pw / 2, pz - pd / 2), W(pw / 2, pz + pd / 2)].map(p => p[0])), z2: Math.max(...[W(-pw / 2, pz - pd / 2), W(pw / 2, pz + pd / 2)].map(p => p[1])) }); }
+  // ---- inside: each mansion differs (style colours, which extras, mirrored layout)
+  furnitureMats();
+  const sx = idx % 2 ? -1 : 1, X = v => v * sx, lvz = zf - 4.5;
+  bigTV(L, X(-w / 2 + 0.25), 2.0, lvz, sx > 0 ? Math.PI / 2 : -Math.PI / 2, 2.8); tvStand(L, X(-w / 2 + 0.55), lvz, sx > 0 ? Math.PI / 2 : -Math.PI / 2);
+  couch(L, X(-w / 2 + 4.2), lvz, sx > 0 ? -Math.PI / 2 : Math.PI / 2, S.sofa); couch(L, X(-w / 2 + 2.6), lvz + 2.0, Math.PI, S.sofa); couch(L, X(-w / 2 + 2.6), lvz - 2.0, 0, S.sofa);
+  rug(L, X(-w / 2 + 2.8), lvz, 5, 5.2, S.rug); table(L, X(-w / 2 + 2.6), lvz, 1.4, 0.8, 0x2a1c14);
+  chandelier(L, 0, h - 1.2, zf - 6); chandelier(L, X(-w / 2 + 3), h - 1.2, lvz);
+  // dining
+  table(L, X(2), z0 + 4.5, 3.2, 1.2, 0x3a2414); for (let i = 0; i < 4; i++) for (const s of [-1, 1]) chair(L, X(2) - 1.2 + i * 0.8, z0 + 4.5 + s * 0.95, s > 0 ? Math.PI : 0, S.accent === 0xf4f2ee ? 0x3a2a1c : S.accent);
+  // kitchen with an island
+  kitchenRun(L, X(w / 2 - 6), z0 + 0.6, 6, 0, 0x1a1a1c, S.accent === 0x2a2c30 ? 0xe8e8e4 : 0xf4f2ee); fridge(L, X(w / 2 - 1.2), z0 + 0.7);
+  P('paint', boxG(3.2, 0.95, 1.1), X(w / 2 - 6), 0.47, z0 + 3.4, 0xe8e4dc); P('paint', boxG(3.4, 0.06, 1.3), X(w / 2 - 6), 0.97, z0 + 3.4, 0x1a1a1c); col(X(w / 2 - 6) - 1.6, z0 + 2.85, X(w / 2 - 6) + 1.6, z0 + 3.95, 1);
+  for (let i = 0; i < 3; i++) stool(L, X(w / 2 - 7.1 + i * 1.1), z0 + 4.4);
+  // master bed in the back corner
+  bedSet(L, X(-w / 2 + 3), z0 + 2.6, 0, S.rug, 1.25);
+  // extras (different in each mansion)
+  const ex = [['piano', 'pool'], ['bar', 'aquarium'], ['theater'], ['pool', 'bar'], ['piano', 'aquarium'], ['theater', 'bar']][idx % 6];
+  for (const e of ex) {
+    if (e === 'piano') piano(L, X(w / 2 - 3), zf - 4, 0);
+    if (e === 'pool') poolTable(L, X(5), zf - 3.5);
+    if (e === 'bar') barCounter(L, X(w / 2 - 4.5), zf - 2.5, 4);
+    if (e === 'aquarium') aquarium(L, X(-w / 2 + 6.5), z0 + 0.6, 4);
+    if (e === 'theater') homeTheater(L, X(6), z0 + 0.5, 3.6);
+  }
+  for (const [x, zz] of [[-w / 2 + 0.8, zf - 0.8], [w / 2 - 0.8, zf - 0.8]]) plant(L, x, zz, 1.6);
+  wallArt(L, X(-2), 2.4, z0 + 0.42, 0, 2.2, [0x2a4a8a, 0x8a2a1a, 0x1a5a3a, 0xc89a3a, 0x4a1a5a, 0x1a1a1a][idx]);
+  clock(L, X(4), 3.4, z0 + 0.45);
+  // the FOR SALE sign by the gate (its own mesh, so it can turn into SOLD)
+  const [sgx, sgz] = W(-6, 31.2); P('wood', boxG(0.12, 2.2, 0.12), -7.1, 1.1, 31.2, 0xf4f2ee); P('wood', boxG(0.12, 2.2, 0.12), -4.9, 1.1, 31.2, 0xf4f2ee); P('wood', boxG(2.6, 0.1, 0.1), -6, 2.15, 31.2, 0xf4f2ee);
+  const owned = !!(save.mansions && save.mansions[idx]);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 1.25), owned ? SOLD_MAT : SALE_MAT); sign.position.set(sgx, 1.45, sgz); sign.rotation.y = c.rot; scene.add(sign);
+  const sign2 = sign.clone(); sign2.rotation.y = c.rot + Math.PI; sign2.position.set(sgx, 1.45, sgz); scene.add(sign2);
+  const [bdx, bdz] = W(X(-w / 2 + 3), z0 + 4.2);
+  const [ox, oz] = W(4, 24);
+  MANSIONS.push({ id: idx, x: c.x, z: c.z, rot: c.rot, style: S.name, sign: [sign, sign2], sx: sgx, sz: sgz, bed: { x: bdx, z: bdz }, out: { x: ox, z: oz } });
+  SPECIAL_LOG.push({ sp: 'mansion', x: c.x, z: c.z, name: S.name + ' mansion' });
+}
+const POOLS = [];
+function mansionInteraction() {
+  if (P.inCar || P.air) return null;
+  for (const m of MANSIONS) {
+    const own = save.mansions && save.mansions[m.id];
+    if (Math.hypot(P.x - m.sx, P.z - m.sz) < 2.6) return own ? { label: 'Your ' + m.style + ' mansion', tap: true, go: () => toast('YOU OWN THIS MANSION', 1.6) } : { label: 'Buy mansion — $9,000,000', tap: true, go: () => buyMansion(m) };
+    if (own && Math.hypot(P.x - m.bed.x, P.z - m.bed.z) < 2.4) return { label: 'Sleep (save game)', tap: true, go: () => { saveGame(); toast('YOU SLEPT IN YOUR MANSION · GAME SAVED', 2.2); P.hp = 100; } };
+  }
+  return null;
+}
+function buyMansion(m) {
+  save.mansions = save.mansions || {};
+  if (save.mansions[m.id]) return;
+  if (save.cash < MANSION_PRICE) { toast('NOT ENOUGH CASH — A MANSION COSTS $9,000,000', 2); AU.beep && AU.beep(200, 0.2, 'square', 0.08); return; }
+  save.cash -= MANSION_PRICE; save.mansions[m.id] = true; store.set('sl.save', save);
+  for (const s of m.sign) s.material = SOLD_MAT;
+  AU.beep && (AU.beep(660, 0.08, 'triangle', 0.15), AU.beep(990, 0.12, 'triangle', 0.15, 0.08));
+  toast('YOU BOUGHT THE ' + m.style.toUpperCase() + ' MANSION! SLEEP IN THE BED TO SAVE', 3);
+}
+window.__MANSIONS = MANSIONS; window.__buyMansion = i => buyMansion(MANSIONS[i]);
+window.__INTERIORS = INTERIORS;
 
 </script>
 <!-- Three.js r170 (MIT License, Copyright 2010-2024 three.js authors) -->
