@@ -399,7 +399,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.29-2347</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.30-0019</div>
   </div>
 </div>
 
@@ -1794,12 +1794,8 @@ function cityLights(R) {
       let cross = false; for (const o of roadsNear(x - 9, z - 9, x + 9, z + 9)) if (o !== r && roadDist(o, x, z) < o.w / 2 + 4) { cross = true; break; }
       if (cross) continue;
       const ax = -nx * side, az = -nz * side;
-      addB('steel', boxG(0.16, 7, 0.16), mat(x, 3.5, z), 0x3a3d42);
-      addB('steel', boxG(Math.abs(ax) * 1.8 + 0.1, 0.1, Math.abs(az) * 1.8 + 0.1), mat(x + ax * 0.9, 7, z + az * 0.9), 0x3a3d42);
       const led = r.town === 'Westlake' || (r.town === 'San Felipe' && k % 3 === 0);
-      addB(led ? 'emit' : 'emitWarm', boxG(0.55, 0.14, 0.55), mat(x + ax * 1.7, 6.92, z + az * 1.7));
-      addB('glowPool', planeG(10, 10, 1, 1), mat(x + ax * 1.7, 0.07, z + az * 1.7), led ? 0xb8dcff : 0xffb46a);
-      addCol(x - 0.12, z - 0.12, x + 0.12, z + 0.12, 7);
+      knockLamp(x, z, ax, az, 'city', !led); // a separate piece: cars can knock it down
     }
   }
   // traffic signals at the busy downtown crossings
@@ -3024,8 +3020,7 @@ function buildHouse(x, z, rotY, R, opt = {}) {
   P('concrete', planeG(1.2, Math.max(1, yard - 2.8), 0.4, (yard - 2.8) / 3), doorX, 0.033, front + 1.9 + (yard - 2.8) / 2, 0xd8d4cb);
   P('lawn', planeG(w + 10, d + yard + 12, (w + 10) / 5, (d + yard + 12) / 5), 0, 0.015, (yard - 12) / 2 + 0, 0xffffff);
   // mailbox
-  P('steel', boxG(0.08, 1.1, 0.08), garX + garW / 2 + 0.6, 0.55, front + yard + 0.5, 0x333333);
-  P('paint', boxG(0.25, 0.25, 0.48), garX + garW / 2 + 0.6, 1.15, front + yard + 0.5, [0x2a2a2a, 0xeeeeee, 0x7a2222][(R() * 3) | 0]);
+  { const mc = [0x2a2a2a, 0xeeeeee, 0x7a2222][(R() * 3) | 0], lx = garX + garW / 2 + 0.6, lz = front + yard + 0.5, cs = Math.cos(rotY), sn = Math.sin(rotY); knockMailbox(x + lx * cs + lz * sn, z - lx * sn + lz * cs, rotY, mc); }
   // AC unit
   P('steel', boxG(0.9, 0.9, 0.9), w / 2 + 0.7, 0.45, -d / 4, 0xb8bbbd);
   // privacy fence around back yard
@@ -3271,13 +3266,7 @@ function buildLandmarks() {
       const off = r.w / 2 + 2.0;
       const x = r.horiz ? along : r.x1 + off, z = r.horiz ? r.z1 + off : along;
       const ax = r.horiz ? 0 : -1, az = r.horiz ? -1 : 0;
-      addB('steel', new THREE.CylinderGeometry(0.08, 0.12, 7, 8), mat(x, 3.5, z), 0x55585c);
-      addB('steel', boxG(r.horiz ? 0.1 : 1.8, 0.1, r.horiz ? 1.8 : 0.1), mat(x + ax * 0.9, 7, z + az * 0.9), 0x55585c);
-      addB('emitWarm', boxG(0.5, 0.12, 0.5), mat(x + ax * 1.7, 6.92, z + az * 1.7));
-      addB('dark', boxG(0.6, 0.18, 0.6), mat(x + ax * 1.7, 7.05, z + az * 1.7));
-      addCol(x - 0.15, z - 0.15, x + 0.15, z + 0.15, 7);
-      const pool = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), M.glowAdd); pool.rotation.x = -Math.PI / 2; pool.position.set(x + ax * 1.7, 0.06, z + az * 1.7); scene.add(pool);
-      streetLamps.push(pool);
+      knockLamp(x, z, ax, az, 'res', true); // a separate piece: cars can knock it down
     }
   }
 }
@@ -4764,6 +4753,7 @@ class Vehicle {
     if (!Number.isFinite(this.rpm)) this.rpm = C.idle;
     this.rpm = lerp(this.rpm || C.idle, dead ? 0 : Math.min(C.red + 150 + (limiter ? 0 : Math.random() * 200), rpm + (wheelspin > 0.1 ? wheelspin * 1500 : 0)), Math.min(1, dt * 9));
     // static collisions: sub-stepped so fast cars can't tunnel through walls
+    knockCheck(this, dt); // lamps and mailboxes snap off instead of stopping the car dead
     let impact = 0, best = null;
     const nSub = Math.min(12, Math.max(1, Math.ceil(Math.hypot(this.vx, this.vz) * dt / 0.14)));
     const sdt = dt / nSub;
@@ -5959,7 +5949,7 @@ document.addEventListener('click', e => {
   const a = b.dataset.act;
   if (a === 'play') { AU.musicOn(); refreshMissionList(); show('missions'); }
   else if (a === 'm1') { const id = 1; MS.next = id; fillBrief(id); show('brief'); }
-  else if (a === 'continue') continueGame();
+  else if (a === 'continue') openSlots();
   else if (a === 'save') { if (MS.free) { saveGame(); resumeGame(); } else toast('SAVE IN FREE ROAM', 1.6); }
   else if (a === 'freeroam') startFreeRoam();
   else if (a === 'buyGun') buyGun(b.dataset.g);
@@ -5975,7 +5965,7 @@ document.addEventListener('click', e => {
   else if (a === 'phSave') { if (MS.free) saveGame(); else toast('SAVE IN FREE ROAM', 1.4); }
   else if (a === 'phSettings') { settingsFrom = 'pause'; show('settings'); }
   else if (a === 'phClose') show('play');
-  else if (a === 'shopClose') show('play');
+  else if (a === 'shopClose') { const r = SHOP_RET; SHOP_RET = null; $('shopPanel').querySelector('[data-back]').textContent = 'Leave'; show(r || 'play'); }
   else if (a === 'keys') { fillKeys(); show('keys'); }
   else if (a === 'keysBack') { rebinding = null; show('settings'); }
   else if (a === 'keysReset') { settings.keys = {}; store.set('sl.settings', settings); fillKeys(); toast('CONTROLS RESET', 1.2); }
@@ -6188,7 +6178,7 @@ function startFreeRoam() { armGuard();
   });
 }
 function toMenu() {
-  fadeOut(() => { show('menu'); $('intro').classList.remove('hidden'); $('btnFree').classList.toggle('hidden', !save.passed); $('btnCont').classList.toggle('hidden', !save.pos); AU.musicOn(); fadeIn(); });
+  fadeOut(() => { show('menu'); $('intro').classList.remove('hidden'); $('btnFree').classList.toggle('hidden', !save.passed); $('btnCont').classList.toggle('hidden', !(save.pos || getSlots().length)); AU.musicOn(); fadeIn(); });
 }
 function pauseGame() { if (state !== 'play') return; if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock(); $('btnRepair').classList.toggle('hidden', !MS.free); $('btnSave').classList.toggle('hidden', !MS.free); show('pause'); }
 function resumeGame() { show('play'); }
@@ -6226,6 +6216,7 @@ function currentInteraction() {
   { const di = dealerInteraction(); if (di) return di; }
   { const cj = carjackInteraction(); if (cj) return cj; }
   { const mi = mansionInteraction(); if (mi) return mi; }
+  { const ml = milInteraction(); if (ml) return ml; }
   if (!P.inCar && nearBusDoor()) return { label: 'Get on the bus', tap: true, go: boardBus };
   if (!P.inCar && nearGunCounter()) return { label: 'Buy guns', tap: true, go: openShop };
   if (!P.inCar) { const d = nearestDoor(P.x, P.z); if (d) return { label: d.open ? 'Close door' : 'Open door', tap: true, go: () => toggleDoor(d) }; }
@@ -7065,7 +7056,7 @@ async function boot() {
   await new Promise(r => setTimeout(r, wait + 300));
   clearInterval(tipIv); art.stop();
   $('loadBox').classList.add('hidden');
-  $('btnFree').classList.toggle('hidden', !save.passed); $('btnCont').classList.toggle('hidden', !save.pos);
+  $('btnFree').classList.toggle('hidden', !save.passed); $('btnCont').classList.toggle('hidden', !(save.pos || getSlots().length));
   $('mainMenu').classList.remove('hidden');
   show('menu');
   window.__PL = player; window.__SL = { get car() { return car; }, hurtPlayer, doors: HH_DOORS, aimAt: (e, y) => { const [a, b] = aimSolve(e.x, y, e.z); camYaw = a; camPitch = b; camIdle = -99; }, castBullet, partSegments, camera, get W() { return W; }, MS2, humans, hitPerson, playerShoot, saveGame, continueGame, setCam: (y, p) => { camYaw = y; camPitch = p; camIdle = -99; }, ready: true, scene, renderer, P, MS, npcs, traffic, combat, startPunch, guard: () => guard, state: () => state, HOME, startMission, startFreeRoam, enterCar, passMission };
@@ -8400,7 +8391,7 @@ function drawScaleBar(g, x, y) {
 }
 function drawLegend(g, x, y) {
   const items = [['#3ad16a', 'Safehouse'], ['#ffd23f', 'Mission'], ['#c86bff', 'Waypoint'], ['#ffffff', 'You']];
-  const pk = ['gas', 'police', 'fire', 'hospital', 'gun', 'market', 'food', 'bus', 'mansion', 'home'];
+  const pk = ['gas', 'police', 'fire', 'hospital', 'gun', 'market', 'food', 'bus', 'mansion', 'home', 'military'];
   g.fillStyle = 'rgba(12,18,30,0.6)'; g.fillRect(x, y, 122, 20 + (items.length + pk.length) * 17);
   pk.forEach((k, i) => { drawPOI(g, x + 15, y + 28 + (items.length + i) * 17, k, 6.5); g.fillStyle = '#fff'; g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(POI_STYLE[k][1].replace('STATION', '').trim().toLowerCase().replace(/^./, c => c.toUpperCase()), x + 27, y + 28 + (items.length + i) * 17); });
   g.font = '900 10px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = '#ffd23f'; g.fillText('MAP KEY', x + 10, y + 11);
@@ -8805,7 +8796,7 @@ window.__equip = equipGun;
 // ============================================================================
 const POI_STYLE = {
   gas: ['#1c4aa8', 'GAS STATION'], police: ['#123a8a', 'POLICE'], fire: ['#c8102e', 'FIRE STATION'], hospital: ['#ffffff', 'HOSPITAL'],
-  gun: ['#1c1c1e', 'GUN STORE'], bus: ['#1c5ac8', 'BUS STOP'], air: ['#16305e', 'AIRPORT'], dealer: ['#c8102e', 'CAR DEALER'], mansion: ['#b8902a', 'MANSION'], home: ['#2a7a3a', 'HOME'], heli: ['#e8a020', 'HELIPAD'], market: ['#1e7a3a', 'MARKET'], food: ['#e8a020', 'FAST FOOD'], store: ['#6a6e78', 'STORE'],
+  gun: ['#1c1c1e', 'GUN STORE'], bus: ['#1c5ac8', 'BUS STOP'], air: ['#16305e', 'AIRPORT'], dealer: ['#c8102e', 'CAR DEALER'], mansion: ['#b8902a', 'MANSION'], military: ['#3a4a2a', 'MILITARY BASE'], home: ['#2a7a3a', 'HOME'], heli: ['#e8a020', 'HELIPAD'], market: ['#1e7a3a', 'MARKET'], food: ['#e8a020', 'FAST FOOD'], store: ['#6a6e78', 'STORE'],
 };
 let POIS = null, BEACH_LABELS = null;
 function buildPOIs() {
@@ -8818,6 +8809,7 @@ function buildPOIs() {
   for (const d of (typeof DEALERS !== 'undefined' ? DEALERS : [])) POIS.push({ k: 'dealer', x: d.x, z: d.z, name: d.name.toUpperCase() });
   for (const a of AIRPORTS) POIS.push({ k: 'air', x: a.x, z: a.z, name: a.name.toUpperCase() });
   for (const m of (typeof MANSIONS !== 'undefined' ? MANSIONS : [])) POIS.push({ k: 'mansion', x: m.x, z: m.z, name: save.mansions && save.mansions[m.id] ? 'YOUR MANSION' : m.id === 0 ? 'MANSION ROW · $9M EACH' : '' });
+  for (const b of (typeof MIL_BASES !== 'undefined' ? MIL_BASES : [])) POIS.push({ k: 'military', x: b.x, z: b.z, name: b.name.toUpperCase() + ' · BUY JETS' });
   if (typeof HOME !== 'undefined') POIS.push({ k: 'home', x: HOME.x, z: HOME.z, name: 'YOUR HOUSE' });
   for (const h of HELIPADS) POIS.push({ k: 'heli', x: h.x, z: h.z, name: 'HELIPAD' });
   // beaches: group the sandy coast into stretches and label each one
@@ -8839,6 +8831,7 @@ function poiGlyph(g, k, r) {
   else if (k === 'bus') { g.fillRect(-s * 0.7, -s * 0.75, s * 1.4, s * 1.25); g.fillStyle = POI_STYLE.bus[0]; g.fillRect(-s * 0.55, -s * 0.6, s * 1.1, s * 0.5); g.fillStyle = '#fff'; g.beginPath(); g.arc(-s * 0.38, s * 0.62, s * 0.18, 0, TAU); g.arc(s * 0.38, s * 0.62, s * 0.18, 0, TAU); g.fill(); }
   else if (k === 'air') { g.save(); g.rotate(-Math.PI / 4); g.beginPath(); g.moveTo(0, -s); g.lineTo(s * 0.18, -s * 0.6); g.lineTo(s * 0.18, -s * 0.15); g.lineTo(s, s * 0.25); g.lineTo(s, s * 0.45); g.lineTo(s * 0.18, s * 0.2); g.lineTo(s * 0.15, s * 0.7); g.lineTo(s * 0.4, s * 0.9); g.lineTo(-s * 0.4, s * 0.9); g.lineTo(-s * 0.15, s * 0.7); g.lineTo(-s * 0.18, s * 0.2); g.lineTo(-s, s * 0.45); g.lineTo(-s, s * 0.25); g.lineTo(-s * 0.18, -s * 0.15); g.lineTo(-s * 0.18, -s * 0.6); g.closePath(); g.fill(); g.restore(); }
   else if (k === 'dealer') { g.beginPath(); g.moveTo(-s, s * 0.3); g.lineTo(-s * 0.8, -s * 0.15); g.lineTo(-s * 0.45, -s * 0.2); g.lineTo(-s * 0.2, -s * 0.6); g.lineTo(s * 0.4, -s * 0.6); g.lineTo(s * 0.7, -s * 0.2); g.lineTo(s, -s * 0.1); g.lineTo(s, s * 0.3); g.closePath(); g.fill(); g.fillStyle = POI_STYLE.dealer[0]; g.beginPath(); g.arc(-s * 0.5, s * 0.35, s * 0.22, 0, TAU); g.arc(s * 0.5, s * 0.35, s * 0.22, 0, TAU); g.fill(); }
+  else if (k === 'military') { g.beginPath(); g.moveTo(-s * 0.8, -s * 0.7); g.lineTo(s * 0.8, -s * 0.7); g.lineTo(s * 0.8, s * 0.1); g.quadraticCurveTo(s * 0.7, s * 0.7, 0, s); g.quadraticCurveTo(-s * 0.7, s * 0.7, -s * 0.8, s * 0.1); g.closePath(); g.fill(); g.fillStyle = POI_STYLE.military[0]; g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? s * 0.2 : s * 0.48; g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr - s * 0.05); } g.closePath(); g.fill(); }
   else if (k === 'mansion' || k === 'home') { g.beginPath(); g.moveTo(0, -s * 0.95); g.lineTo(s, -s * 0.1); g.lineTo(s * 0.72, -s * 0.1); g.lineTo(s * 0.72, s * 0.8); g.lineTo(-s * 0.72, s * 0.8); g.lineTo(-s * 0.72, -s * 0.1); g.lineTo(-s, -s * 0.1); g.closePath(); g.fill(); g.fillStyle = POI_STYLE[k][0]; g.fillRect(-s * 0.2, s * 0.2, s * 0.4, s * 0.6); if (k === 'mansion') for (const x of [-0.5, 0.5]) g.fillRect(x * s - s * 0.09, -s * 0.02, s * 0.18, s * 0.82); }
   else if (k === 'heli') { g.font = '900 ' + Math.round(s * 1.8) + 'px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('H', 0, s * 0.08); }
   else if (k === 'food') { g.beginPath(); g.ellipse(0, -s * 0.25, s * 0.85, s * 0.45, 0, Math.PI, 0); g.fill(); g.fillRect(-s * 0.85, -s * 0.05, s * 1.7, s * 0.22); g.fillRect(-s * 0.8, s * 0.3, s * 1.6, s * 0.3); }
@@ -9677,7 +9670,7 @@ function groundAt(x, z) {
   const t = terrH(x, z); return { y: Math.max(t, -0.3), water: false, paved: onRoad(x, z) };
 }
 function makeAircraft(kind, x, z, h, model, extra = {}) {
-  const m = model || (kind === 'heli' ? buildHeli() : buildPlane(kind, extra.airline || null));
+  const m = model || (kind === 'heli' ? buildHeli() : (typeof MIL_AC !== 'undefined' && MIL_AC[kind]) ? buildFighter(kind) : buildPlane(kind, extra.airline || null));
   if (!model) { m.g.userData.dynamic = true; scene.add(m.g); }
   const ac = Object.assign({ kind, m, x, y: 0, z, h, q: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, h, 0, 'YXZ')), vel: new THREE.Vector3(), wr: new THREE.Vector3(), thr: 0, onGround: true, wingL: true, wingR: true, hp: 100, dead: false, rpm: 0, gp: 0, pitchA: 0, rollA: 0, trail: [] }, extra);
   syncAircraft(ac); return ac;
@@ -10122,11 +10115,13 @@ function nearestRunway(x, z) {
 function airPhoneHTML() {
   const own = save.air || {}, px = P.x, pz = P.z, nr = nearestRunway(px, pz), ok = nr && nr.d < 320;
   let h = `<div class="busapp"><div class="bh">AIRCRAFT</div>`;
-  if (!own.jet && !own.heli) h += `<div class="bs">Hangar<b>Empty</b><small>Buy a jet or helicopter at GET PRIVATE AIRS inside any airport.</small></div>`;
+  const milOwn = typeof MIL_ORDER !== 'undefined' ? MIL_ORDER.filter(k => own[k]) : [];
+  if (!own.jet && !own.heli && !milOwn.length) h += `<div class="bs">Hangar<b>Empty</b><small>Buy a jet or helicopter at GET PRIVATE AIRS inside any airport.</small></div>`;
   else {
     h += `<div class="bs">Nearest runway<b>${nr ? nr.A.name : '—'}</b><small>${nr ? (ok ? 'You are next to the runway' : (nr.d / 1609).toFixed(1) + ' mi away — go to the runway to spawn') : ''}</small></div>`;
     if (own.jet) h += `<button class="btn ${ok ? 'primary' : ''}" data-act="x:airSpawn:jet">Spawn Private Jet</button>`;
     if (own.heli) h += `<button class="btn ${ok ? 'primary' : ''}" data-act="x:airSpawn:heli">Spawn Helicopter</button>`;
+    for (const k of milOwn) h += `<button class="btn ${ok ? 'primary' : ''}" data-act="x:airSpawn:${k}">Spawn ${MIL_AC[k].name}</button>`;
   }
   h += `<div class="bs">Fly to<b>Pick a destination airport</b></div>`;
   for (let i = 0; i < AIRPORTS.length; i++) h += `<button class="btn" data-act="x:airDest:${i}">${AIRPORTS[i].name}</button>`;
@@ -10136,12 +10131,14 @@ function airPhoneHTML() {
 EXT.airSpawn = k => {
   const nr = nearestRunway(P.x, P.z);
   if (!nr || nr.d > 320) { toast('GO TO AN AIRPORT RUNWAY FIRST', 1.8); return; }
-  for (const ac of AIR.spawned) if (!ac.stolen && ac.kind === (k === 'jet' ? 'biz' : 'heli') && ac !== AIR.ac) { scene.remove(ac.m.g); ac.removed = true; }
+  const mil = typeof MIL_AC !== 'undefined' && MIL_AC[k];
+  for (const ac of AIR.spawned) if (!ac.stolen && ac.kind === (mil ? k : k === 'jet' ? 'biz' : 'heli') && ac !== AIR.ac) { scene.remove(ac.m.g); ac.removed = true; }
   AIR.spawned = AIR.spawned.filter(a => !a.removed);
   let ac;
-  if (k === 'jet') ac = makeAircraft('biz', nr.x, nr.z, nr.h, null, { airline: { name: 'PRIVATE', tail: 0x16305e, accent: 0xe8c060, belly: 0xc8ccd2 } });
+  if (mil) ac = makeAircraft(k, nr.x, nr.z, nr.h, null);
+  else if (k === 'jet') ac = makeAircraft('biz', nr.x, nr.z, nr.h, null, { airline: { name: 'PRIVATE', tail: 0x16305e, accent: 0xe8c060, belly: 0xc8ccd2 } });
   else { const a = Math.atan2(P.x - nr.x, P.z - nr.z); ac = makeAircraft('heli', P.x + Math.sin(a) * 9, P.z + Math.cos(a) * 9, P.h, null); }
-  AIR.spawned.push(ac); show('play'); toast(k === 'jet' ? 'YOUR JET IS ON THE RUNWAY' : 'YOUR HELICOPTER IS READY', 2.2); setWaypoint(ac.x, ac.z);
+  AIR.spawned.push(ac); show('play'); toast(mil ? 'YOUR ' + mil.name.toUpperCase() + ' IS ON THE RUNWAY' : k === 'jet' ? 'YOUR JET IS ON THE RUNWAY' : 'YOUR HELICOPTER IS READY', 2.2); setWaypoint(ac.x, ac.z);
 };
 EXT.airDest = i => { const A = AIRPORTS[+i]; if (!A) return; const r = A.rwy; setWaypoint((r.x1 + r.x2) / 2, (r.z1 + r.z2) / 2); show('play'); toast('GPS SET: ' + A.name.toUpperCase(), 2); };
 window.__AIR = AIR; window.__AIRPORTS = AIRPORTS; window.__PLANES = PLANES; window.__SEC = SEC; window.__WANTED = WANTED; window.__EXT = EXT; window.__enterAircraft = enterAircraft; window.__makeAircraft = makeAircraft; window.__HELIPADS = HELIPADS;
@@ -10201,13 +10198,15 @@ function airSoundInit() {
 function updateAirSound() {
   if (!AU.ctx) return; airSoundInit(); const t = AU.ctx.currentTime, set = (p, v) => p.setTargetAtTime(v, t, 0.08);
   const ac = AIR.ac, playing = state === 'play';
-  const jet = ac && playing && ac.kind !== 'heli' && ac.kind !== 'rocket' && !ac.dead, heli = playing && (ac && ac.kind === 'heli' ? ac : AIR.spawned.find(h => h.kind === 'heli' && h.rpm > 0.05 && Math.hypot(h.x - camera.position.x, h.z - camera.position.z) < 200));
+  const propP = ac && playing && ac.m && ac.m.S && ac.m.S.prop && !ac.dead;
+  const jet = ac && playing && ac.kind !== 'heli' && ac.kind !== 'rocket' && !ac.dead && !propP, heli = playing && (ac && ac.kind === 'heli' ? ac : AIR.spawned.find(h => h.kind === 'heli' && h.rpm > 0.05 && Math.hypot(h.x - camera.position.x, h.z - camera.position.z) < 200));
   const k = jet ? ac.thr : 0, big = jet && ac.kind !== 'biz' ? 1 : 0.7;
   set(ASND.rG.gain, jet ? (0.05 + k * 0.22) * big : 0); set(ASND.rBp.frequency, 300 + k * 900);
   set(ASND.uG.gain, jet ? (0.08 + k * 0.25) * big : 0);
   set(ASND.wG.gain, jet ? 0.02 + k * 0.05 : 0); set(ASND.wh.frequency, jet ? (ac.kind === 'biz' ? 2400 : 1500) + k * 2600 : 800); set(ASND.wBp.frequency, jet ? (ac.kind === 'biz' ? 2400 : 1500) + k * 2600 : 800);
   const r = heli ? heli.rpm : 0, att = heli && heli !== ac ? Math.max(0, 1 - Math.hypot(heli.x - camera.position.x, heli.z - camera.position.z) / 200) : 1;
   set(ASND.lfo.frequency, 6 + r * 17); set(ASND.cG.gain, heli ? r * 0.5 * att : 0);
+  if (propP) { const th = ac.thr; set(ASND.lfo.frequency, 24 + th * 34); set(ASND.cG.gain, 0.28 + th * 0.32); set(ASND.rG.gain, 0.06 + th * 0.12); set(ASND.rBp.frequency, 140 + th * 260); }
   if (heli && !jet) { set(ASND.wG.gain, r * 0.025 * att); set(ASND.wh.frequency, 3200 + r * 1800); set(ASND.wBp.frequency, 3200 + r * 1800); }
 }
 
@@ -10444,6 +10443,7 @@ function buildDealerships() {
   { const rc = cands.filter(c => Math.abs(Math.sin(2 * c.rot)) < 0.02 && Math.hypot(c.x, c.z) < 1400 && Math.hypot(c.x - PLAYER_START.x, c.z - PLAYER_START.z) > 260 && Math.hypot(c.x - HOME.x, c.z - HOME.z) > 160).sort((a, b) => Math.hypot(a.x - 300, a.z + 250) - Math.hypot(b.x - 300, b.z + 250));
     for (const c of rc) if (ok(c, 31)) { buildDons(c, R); break; } }
   buildMansions(cands, ok);
+  buildMilitaryBases(cands, ok);
   for (const c of cands) { if (DEALERS.length >= (LITE ? 6 : 8)) break; if (DEALERS.some(d => Math.hypot(d.x - c.x, d.z - c.z) < 1500)) continue; if (!ok(c, 26)) continue; buildDealer(c, false, R); }
 }
 const DISPLAY = {};
@@ -11312,6 +11312,374 @@ animated.push({ u(dt) { if (MANSIONS.length) updateMansionGarages(dt); } });
 window.__MANSIONS = MANSIONS; window.__buyMansion = i => buyMansion(MANSIONS[i]);
 window.__INTERIORS = INTERIORS;
 window.__stealPlane = pl => stealPlane(pl);
+// ============================================================================
+//  MILITARY: two air bases (fenced, a gate with a guard post, barracks with
+//  army furniture, an HQ with the aircraft desk, a hangar of jets).
+//  Buy fighter jets and WW2 fighters there; pick them up at any airport
+//  runway with the Aircraft app.
+// ============================================================================
+// ---- the aircraft (real designations, made-up nicknames; real-world speeds scaled to the game)
+const MIL_AC = {
+  f22: { name: 'F-22 Fighter Jet', price: 130000000, desc: 'Stealth air-superiority fighter · twin engines · afterburners', S: { L: 19, R: 1.15, span: 13.6, cy: 1.75, T: 15, vS: 58, vMax: 430, pitchR: 1.35, rollR: 3.3, camD: 26, camH: 6.5, rear: true, fighter: true } },
+  f35: { name: 'F-35 Fighter Jet', price: 122000000, desc: 'Stealth multirole fighter · single engine · afterburner', S: { L: 15.7, R: 1.15, span: 10.7, cy: 1.7, T: 13, vS: 56, vMax: 390, pitchR: 1.25, rollR: 2.9, camD: 23, camH: 6, rear: true, fighter: true } },
+  p51: { name: 'P-51 Fighter (WW2)', price: 20000000, desc: 'WW2 long-range escort fighter · V-12 · propeller', S: { L: 9.8, R: 0.72, span: 11.3, cy: 1.55, T: 6.5, vS: 36, vMax: 195, pitchR: 1.05, rollR: 2.3, camD: 16, camH: 4.5, rear: true, fighter: true, prop: true } },
+  spit: { name: 'Spitfire Mk IX (WW2)', price: 20000000, desc: 'WW2 interceptor · elliptical wings · propeller', S: { L: 9.5, R: 0.68, span: 11.2, cy: 1.5, T: 6.3, vS: 34, vMax: 185, pitchR: 1.15, rollR: 2.5, camD: 16, camH: 4.5, rear: true, fighter: true, prop: true } },
+  f4u: { name: 'F4U Fighter (WW2)', price: 20000000, desc: 'WW2 carrier fighter · bent gull wings · propeller', S: { L: 10.2, R: 0.8, span: 12.5, cy: 1.65, T: 6.6, vS: 38, vMax: 190, pitchR: 1.0, rollR: 2.2, camD: 16.5, camH: 4.6, rear: true, fighter: true, prop: true } },
+};
+const MIL_ORDER = ['f22', 'f35', 'p51', 'spit', 'f4u'];
+// ---- models (built from the real shapes: chined stealth fuselages and twin canted tails; WW2 bubble canopies, propellers and their famous wings)
+function wingShape(pts, thick) { const sh = new THREE.Shape(); sh.moveTo(pts[0][0], pts[0][1]); for (const p of pts.slice(1)) sh.lineTo(p[0], p[1]); const g = new THREE.ExtrudeGeometry(sh, { depth: thick, bevelEnabled: false }); g.translate(0, 0, -thick / 2); g.rotateX(Math.PI / 2); return g; } // shape in x (span) / y (along the body) → flat in xz
+function finShape(pts, thick) { const sh = new THREE.Shape(); sh.moveTo(pts[0][0], pts[0][1]); for (const p of pts.slice(1)) sh.lineTo(p[0], p[1]); const g = new THREE.ExtrudeGeometry(sh, { depth: thick, bevelEnabled: false }); g.translate(0, 0, -thick / 2); g.rotateY(Math.PI / 2); return g; } // shape in z / y → vertical
+function lathe(prof, segs = 16) { const g = new THREE.LatheGeometry(prof.map(([r, z]) => new THREE.Vector2(r, z)), segs); g.rotateX(Math.PI / 2); return g; } // profile [radius, z] → round body along +z
+function buildFighter(kind) {
+  const D = MIL_AC[kind], S = Object.assign({}, D.S), g = new THREE.Group(), body = new THREE.Group(); g.add(body);
+  const jet = !S.prop;
+  const col = { f22: 0x8a9298, f35: 0x6e767e, p51: 0xc8ccd0, spit: 0x5a6a42, f4u: 0x1c2a4a }[kind];
+  const paint = std({ color: col, roughness: jet ? 0.55 : 0.35, metalness: kind === 'p51' ? 0.85 : 0.3 });
+  const dark = std({ color: 0x24282c, roughness: 0.6, metalness: 0.4 }), glass = std({ color: kind === 'f22' ? 0xc8a040 : 0x1a2a3a, roughness: 0.05, metalness: 0.8, transparent: true, opacity: 0.75 });
+  const tyre = std({ color: 0x151515, roughness: 0.9 }), metal = std({ color: 0xb8bcc2, metalness: 0.9, roughness: 0.3 });
+  const add = (geo, m, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, p = body) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = true; p.add(o); return o; };
+  const cy = S.cy, L = S.L, wings = {}, exhaust = [], burners = [];
+  if (jet) {
+    // fuselage: flat-sided, chined (6-sided section) with a long pointed nose
+    const f = add(new THREE.CylinderGeometry(1, 1, L * 0.62, 6, 1), paint, 0, cy, -L * 0.04, Math.PI / 2, 0, Math.PI / 6); f.scale.set(S.R * 1.25, 1, S.R * 0.7);
+    const n = add(new THREE.ConeGeometry(1, L * 0.3, 6), paint, 0, cy + 0.05, L * 0.42, Math.PI / 2, 0, Math.PI / 6); n.scale.set(S.R * 1.1, 1, S.R * 0.62);
+    add(new THREE.BoxGeometry(S.R * 3.2, S.R * 0.55, L * 0.5), paint, 0, cy - 0.12, -L * 0.1); // wide flat belly / engine bay
+    // canopy (gold-tinted on the F-22)
+    const cp = add(new THREE.SphereGeometry(1, 16, 10, 0, TAU, 0, Math.PI / 2), glass, 0, cy + S.R * 0.55, L * 0.22); cp.scale.set(S.R * 0.62, S.R * 0.75, L * 0.13);
+    // side intakes
+    for (const s of [-1, 1]) { add(new THREE.BoxGeometry(0.7, S.R * 1.0, L * 0.3), paint, s * S.R * 1.35, cy - 0.05, L * 0.05, 0, s * 0.06, s * 0.12); add(new THREE.BoxGeometry(0.5, S.R * 0.8, 0.1), dark, s * S.R * 1.42, cy - 0.05, L * 0.2); }
+    // diamond wings and stabilisers
+    const sp = S.span / 2;
+    for (const s of [1, -1]) {
+      const wg = new THREE.Group(); body.add(wg);
+      add(wingShape([[S.R, L * 0.12], [sp, -L * 0.12], [sp, -L * 0.2], [S.R, -L * 0.24]].map(([x, y]) => [x * s, y]), 0.18), paint, 0, cy - 0.1, 0, 0, 0, 0, wg);
+      add(wingShape([[S.R * 0.8, -L * 0.3], [sp * 0.55, -L * 0.42], [sp * 0.55, -L * 0.47], [S.R * 0.8, -L * 0.47]].map(([x, y]) => [x * s, y]), 0.12), paint, 0, cy - 0.05, 0, 0, 0, 0, wg);
+      wings[s > 0 ? 'L' : 'R'] = wg;
+      // twin canted tails (F-22) / pair of tails (F-35, smaller)
+      const ft = add(finShape([[-L * 0.47, 0], [-L * 0.3, 0], [-L * 0.36, S.R * 2.6], [-L * 0.44, S.R * 2.6]].map(([z, y]) => [z, y]), 0.12), paint, s * S.R * 1.05, cy + S.R * 0.3, 0, 0, 0, s * (kind === 'f22' ? -0.48 : -0.42)); ft.scale.setScalar(kind === 'f22' ? 1 : 0.85);
+    }
+    // nozzles + afterburner flames
+    const nz = kind === 'f22' ? [-0.55, 0.55] : [0];
+    for (const x of nz) {
+      if (kind === 'f22') add(new THREE.BoxGeometry(0.9, 0.55, 1.2), dark, x, cy - 0.05, -L * 0.36); else add(new THREE.CylinderGeometry(0.55, 0.5, 1.3, 14), dark, x, cy - 0.05, -L * 0.36, Math.PI / 2);
+      const fl = add(new THREE.ConeGeometry(kind === 'f22' ? 0.35 : 0.42, 3.2, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xff9a3a, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }), x, cy - 0.05, -L * 0.36 - 2.1, -Math.PI / 2);
+      fl.visible = false; burners.push(fl); exhaust.push({ side: 0, p: new THREE.Vector3(x, cy - 0.05, -L * 0.42) });
+    }
+    // insignia and tail number
+    const ins = std({ color: 0x3a3e44, roughness: 0.6 });
+    for (const s of [-1, 1]) add(new THREE.CircleGeometry(0.35, 5), ins, s * sp * 0.6, cy + 0.0, -L * 0.12, -Math.PI / 2);
+  } else {
+    // round WW2 fuselage from a profile, prop spinner, bubble canopy
+    const R = S.R, prof = [[0.01, -L * 0.52], [R * 0.18, -L * 0.5], [R * 0.45, -L * 0.3], [R * 0.8, -L * 0.05], [R, L * 0.1], [R * 0.98, L * 0.3], [R * 0.85, L * 0.42], [R * 0.6, L * 0.47]];
+    const fu = add(lathe(prof, 18), paint, 0, cy, 0); fu.scale.set(1, kind === 'p51' ? 1.12 : 1.05, 1);
+    if (kind === 'p51') add(new THREE.BoxGeometry(R * 0.9, R * 0.7, L * 0.22), paint, 0, cy - R * 1.0, -L * 0.04); // belly radiator scoop
+    const spin = add(new THREE.ConeGeometry(R * 0.55, R * 1.4, 16), std({ color: kind === 'f4u' ? 0xf2f2ee : kind === 'spit' ? 0x2a2c30 : 0xc8102e, roughness: 0.4, metalness: 0.4 }), 0, cy, L * 0.47 + R * 0.6, Math.PI / 2);
+    const prop = new THREE.Group(); prop.position.set(0, cy, L * 0.5); body.add(prop);
+    const nb = kind === 'f4u' ? 3 : 4; for (let i = 0; i < nb; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.2, kind === 'f4u' ? 2.0 : 1.7, 0.05), dark); b.position.y = (kind === 'f4u' ? 1.0 : 0.85); const a = new THREE.Group(); a.rotation.z = i / nb * TAU; a.add(b); prop.add(a); }
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(kind === 'f4u' ? 2.0 : 1.7, 24), new THREE.MeshBasicMaterial({ color: 0x888888, transparent: true, opacity: 0.12, depthWrite: false })); disc.visible = false; prop.add(disc);
+    const cp = add(new THREE.SphereGeometry(1, 16, 10, 0, TAU, 0, Math.PI / 2), glass, 0, cy + R * 0.82, kind === 'f4u' ? -L * 0.05 : L * 0.05); cp.scale.set(R * 0.55, R * 0.6, L * 0.1);
+    // wings: P-51 straight tapered (laminar flow), Spitfire elliptical, F4U inverted gull
+    const sp = S.span / 2, wz = L * 0.15;
+    for (const s of [1, -1]) {
+      const wg = new THREE.Group(); body.add(wg);
+      if (kind === 'spit') { const pts = []; for (let i = 0; i <= 16; i++) { const a = i / 16 * Math.PI; pts.push([Math.sin(a) * sp, wz + 0.6 + Math.cos(a) * 1.3 * (a < Math.PI / 2 ? 1 : 0.75) - 0.6]); } add(wingShape(pts.map(([x, y]) => [x * s, y]), 0.14), paint, 0, cy - R * 0.55, 0, 0, 0, s * 0.06, wg); }
+      else if (kind === 'f4u') { const inner = add(wingShape([[0, wz + 1.0], [sp * 0.35, wz + 0.9], [sp * 0.35, wz - 1.1], [0, wz - 1.3]].map(([x, y]) => [x * s, y]), 0.16), paint, 0, cy - R * 0.6, 0, 0, 0, s * -0.32, wg); const outer = add(wingShape([[sp * 0.33, wz + 0.9], [sp, wz + 0.4], [sp, wz - 0.4], [sp * 0.33, wz - 1.1]].map(([x, y]) => [x * s, y]), 0.14), paint, 0, cy - R * 0.6 - sp * 0.35 * 0.33 + 0.05, 0, 0, 0, s * 0.18, wg); }
+      else add(wingShape([[0, wz + 1.2], [sp, wz + 0.45], [sp, wz - 0.3], [0, wz - 1.0]].map(([x, y]) => [x * s, y]), 0.15), paint, 0, cy - R * 0.55, 0, 0, 0, s * 0.08, wg);
+      // tailplane + roundel
+      add(wingShape([[0, -L * 0.4], [sp * 0.36, -L * 0.45], [sp * 0.36, -L * 0.5], [0, -L * 0.52]].map(([x, y]) => [x * s, y]), 0.08), paint, 0, cy + 0.05, 0, 0, 0, 0, wg);
+      const rm = kind === 'spit' ? [[0.42, 0x1c2a6a], [0.28, 0xf2f2ee], [0.15, 0xc8102e]] : [[0.4, 0x1c2a6a], [0.24, 0xf2f2ee]];
+      rm.forEach(([r, c], i) => add(new THREE.CircleGeometry(r, kind === 'spit' ? 24 : 5), std({ color: c, roughness: 0.5 }), s * sp * 0.62, cy - R * 0.4 + 0.1 + i * 0.002, wz, -Math.PI / 2, 0, 0, wg));
+      wings[s > 0 ? 'L' : 'R'] = wg;
+    }
+    add(finShape([[-L * 0.52, 0], [-L * 0.36, 0], [-L * 0.44, R * 2.4], [-L * 0.5, R * 2.4]], 0.08), paint, 0, cy + R * 0.3, 0);
+    if (kind === 'p51') { add(new THREE.BoxGeometry(0.05, 0.3, 1.4), std({ color: 0xc8102e }), 0, cy + R * 2.2, -L * 0.47); for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.02, R * 1.6, 1.0), std({ color: 0xe8c020 }), s * R * 0.98, cy, L * 0.42); }
+    for (const s of [-1, 1]) exhaust.push({ side: s, p: new THREE.Vector3(s * R * 0.9, cy + R * 0.3, L * 0.35) });
+    S.propG = prop; S.disc = disc;
+  }
+  // landing gear (tail-dragger on the WW2 planes)
+  const gear = jet ? [[0, L * 0.3, 0.32], [-1.6, -L * 0.08, 0.36], [1.6, -L * 0.08, 0.36]] : [[-S.span * 0.17, L * 0.12, 0.38], [S.span * 0.17, L * 0.12, 0.38], [0, -L * 0.46, 0.16]];
+  for (const [x, z, r] of gear) { add(new THREE.CylinderGeometry(0.06, 0.06, cy - r, 6), metal, x, (cy - r) / 2 + r, z); add(new THREE.CylinderGeometry(r, r, 0.22, 14), tyre, x, r, z, 0, 0, Math.PI / 2); }
+  S.burners = burners;
+  return { g, wings, exhaust, type: kind, S };
+}
+// fighters board straight from the ground (a quick climb up the side), no stair truck
+{ const sb = startBoarding; startBoarding = function (ac) { if (ac && ac.m && ac.m.S && ac.m.S.fighter) { enterAircraft(ac); toast(ac.m.S.prop ? 'GAS: THROTTLE · PULL THE STICK DOWN TO TAKE OFF' : 'GAS: THROTTLE (AFTERBURNER AT FULL) · PULL THE STICK DOWN TO TAKE OFF', 3); return; } return sb(ac); }; }
+// afterburners, spinning propellers
+animated.push({ u(dt) {
+  for (const ac of AIR.spawned) { const S = ac.m && ac.m.S; if (!S || !S.fighter) continue;
+    if (S.burners) for (const b of S.burners) { const on = ac === AIR.ac && ac.thr > 0.85 && !ac.dead; b.visible = on; if (on) { const k = 0.8 + Math.random() * 0.35; b.scale.set(k, 0.8 + (ac.thr - 0.85) * 4 * k, k); } }
+    if (S.propG) { const r = ac === AIR.ac ? 0.25 + ac.thr * 0.75 : 0; ac.propRpm = damp(ac.propRpm || 0, r, 1.5, dt); S.propG.rotation.z += ac.propRpm * 60 * dt; S.disc.visible = ac.propRpm > 0.4; S.propG.children.forEach(c => { if (c !== S.disc) c.visible = ac.propRpm < 0.6; }); }
+  }
+} });
+window.__buildFighter = buildFighter; window.__MIL_AC = MIL_AC;
+// ============================================================================
+//  THE BASES
+// ============================================================================
+const MIL_BASES = [], MIL_COUNTERS = [];
+let MILSIGN = null;
+function buildMilitaryBases(cands, okFn) {
+  if (!MILSIGN) MILSIGN = signMat('milbase', 1024, 256, (g, w, h) => { g.fillStyle = '#2a3320'; g.fillRect(0, 0, w, h); g.strokeStyle = '#d8c890'; g.lineWidth = 10; g.strokeRect(14, 14, w - 28, h - 28); g.fillStyle = '#f2ecd0'; g.font = '900 84px Arial Black, Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('LONE STATE AIR BASE', w / 2, h * 0.42); g.font = '700 34px Arial'; g.fillStyle = '#d8c890'; g.fillText('RESTRICTED AREA · AUTHORIZED VISITORS ONLY', w / 2, h * 0.78); });
+  const square = c => Math.abs(Math.sin(2 * c.rot)) < 0.02;
+  const free = c => { const k = mapCls(c.x, c.z); if (k !== 1 && k !== 3) return false; if (terrSDF(c.x, c.z) < 90) return false; for (const [dx, dz] of [[0, 0], [60, 60], [-60, 60], [60, -60], [-60, -60]]) { const x = c.x + dx, z = c.z + dz; const kk = mapCls(x, z); if (kk !== 1 && kk !== 3) return false; } if (reserved(c.x - 75, c.z - 75, c.x + 75, c.z + 75)) return false; for (const col of queryCols(c.x, c.z, 75)) if (col.on) return false; for (const o of roadsNear(c.x - 80, c.z - 80, c.x + 80, c.z + 80)) if (o !== c.r && roadDist(o, c.x, c.z) < 78 + o.w / 2) return false; return !TOWNS.some(t => c.x > t.X1 - 150 && c.x < t.X2 + 150 && c.z > t.Z1 - 150 && c.z < t.Z2 + 150); };
+  for (const c0 of cands) {
+    if (MIL_BASES.length >= 2) break; if (!square(c0) || c0.r.type === 'street') continue;
+    const c = { x: c0.x + Math.sin(c0.rot) * -48, z: c0.z + Math.cos(c0.rot) * -48, rot: c0.rot, r: c0.r }; // pull the base back so its gate sits on the road
+    if (MIL_BASES.some(b => Math.hypot(b.x - c.x, b.z - c.z) < 2500)) continue;
+    if (!free(c)) continue;
+    buildBase(c, MIL_BASES.length);
+  }
+}
+function buildBase(c, idx) {
+  const L = localPlacer(c.x, c.z, c.rot), { P, W, col } = L, H = 75;
+  { const a = W(-H, -H), b = W(H, H); reserve(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])); PAVED.push([Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])]); }
+  P('concrete', planeG(2 * H, 2 * H, 30, 30), 0, 0.03, 0, 0xb8b4a8);
+  // chain-link fence with barbed wire, a gate gap in the front
+  const fence = (x1, z1, x2, z2) => { const len = Math.hypot(x2 - x1, z2 - z1), cx = (x1 + x2) / 2, cz = (z1 + z2) / 2, ry = Math.atan2(x2 - x1, z2 - z1) + Math.PI / 2; P('chain', boxG(len, 2.6, 0.04), cx, 1.3, cz, 0x9a9ea2, ry); P('steel', boxG(len, 0.05, 0.05), cx, 2.7, cz, 0x6a6e72, ry); P('steel', boxG(len, 0.05, 0.05), cx, 2.95, cz, 0x6a6e72, ry); for (let t = 0; t <= len; t += 4) { const x = x1 + (x2 - x1) * t / len, z = z1 + (z2 - z1) * t / len; P('steel', new THREE.CylinderGeometry(0.05, 0.05, 3.1, 6), x, 1.55, z, 0x6a6e72); } col(Math.min(x1, x2) - 0.1, Math.min(z1, z2) - 0.1, Math.max(x1, x2) + 0.1, Math.max(z1, z2) + 0.1, 3, 'fence'); };
+  fence(-H, -H, H, -H); fence(-H, -H, -H, H); fence(H, -H, H, H); fence(-H, H, -9, H); fence(9, H, H, H);
+  // gate: guard booth, raised boom barrier, sign
+  P('concreteBox', boxG(3, 3, 3), 12, 1.5, H - 2, 0xd8d0b8); P('glassLit', boxG(2.6, 1.1, 0.06), 12, 2.0, H - 0.45); P('concreteBox', boxG(3.6, 0.3, 3.6), 12, 3.15, H - 2, 0x3a4030); col(10.5, H - 3.5, 13.5, H - 0.5, 3.2);
+  P('paint', boxG(0.3, 1.2, 0.3), -8, 0.6, H + 1, 0xd8c020); P('paint', boxG(0.14, 7, 0.14), -8, 4.4, H + 1, 0xf2f2ee, 0, 0); for (let i = 0; i < 4; i++) P('paint', boxG(0.15, 0.6, 0.16), -8, 1.6 + i * 1.6, H + 1, 0xc8102e);
+  signPlane(MILSIGN, 12, 3, ...[W(-20, H + 2)].flat().flatMap((v, i) => i ? [v] : [v, 2.4]), c.rot);
+  P('steel', boxG(0.25, 3.8, 0.25), -26, 1.9, H + 2, 0x3a4030); P('steel', boxG(0.25, 3.8, 0.25), -14, 1.9, H + 2, 0x3a4030);
+  for (let i = 0; i < 6; i++) P('paint', boxG(1.2, 0.45, 0.6), 18 + (i % 3) * 1.25, 0.23 + Math.floor(i / 3) * 0.45, H - 6, 0xb8a878); col(17, H - 6.4, 22, H - 5.6, 0.9); // sandbags
+  // flagpole
+  P('steel', new THREE.CylinderGeometry(0.08, 0.1, 12, 8), 0, 6, H - 14, 0xd8dce0); P('paint', boxG(0.04, 1.6, 2.6), 0, 10.9, H - 15.4, 0x2a5a2a); col(-0.2, H - 14.2, 0.2, H - 13.8, 12);
+  // ---- HQ (the aircraft desk is in here)
+  furnitureMats();
+  { const hq = localPlacer(...W(-40, 30), c.rot), w = 22, d = 14, z0 = -7, sh = hollowShell(hq, { w, d, h: 4.2, z0, key: 'concreteBox', tint: 0xc8bc98, doors: [{ x: 0, w: 2.4, h: 2.8 }], windows: true, floor: 0x8a8a7a, roof: 0x4a5040, ceil: 3.7 }), zf = sh.zf;
+    hq.P('paint', boxG(5, 1.1, 0.9), 0, 0.55, zf - 5, 0x3a4030); hq.P('wood', boxG(5.2, 0.06, 1.1), 0, 1.13, zf - 5, 0x6a5a3a); hq.col(-2.6, zf - 5.45, 2.6, zf - 4.55, 1.1);
+    for (const x of [-8, 8]) { desk(hq, x, zf - 10); officeChair(hq, x, zf - 10.9, 0); hq.P('dark', boxG(0.5, 0.34, 0.04), x, 1.0, zf - 10.2, 0x1c1c1e); hq.P('emit', boxG(0.44, 0.28, 0.01), x, 1.0, zf - 10.18, 0x6aff9a); }
+    flagStand(hq, -w / 2 + 1, z0 + 1, 0xc8102e); flagStand(hq, w / 2 - 1, z0 + 1, 0x2a5a2a); clock(hq, 0, 3.0, z0 + 0.45);
+    hq.P('paint', boxG(4, 2.4, 0.05), 0, 2.0, z0 + 0.4, 0x6a7a5a); hq.P('paint', boxG(3.6, 2.0, 0.02), 0, 2.0, z0 + 0.44, 0xd8d0a8); // wall map
+    hq.P('wood', boxG(3, 0.08, 2), -5, 0.85, z0 + 4, 0x4a3a24); hq.P('paint', planeG(2.8, 1.8, 1, 1), -5, 0.9, z0 + 4, 0x7a8a5a); hq.col(-6.5, z0 + 3, -3.5, z0 + 5, 0.9); // planning table
+    fileCabinet(hq, w / 2 - 0.8, z0 + 4, -Math.PI / 2); fileCabinet(hq, w / 2 - 0.8, z0 + 5, -Math.PI / 2); plant(hq, -w / 2 + 0.8, zf - 1, 1);
+    { const [x, z] = hq.W(0, zf - 5.9); FIXED_PEOPLE.push({ x, z, h: c.rot, o: { shirt: 0x5a6a42, pants: 0x4a5a38, shoes: 0x2a2418, hair: 0x2a1a10, capHat: 0x4a5a38, lo: true } }); }
+    { const [x, z] = hq.W(0, zf - 4); MIL_COUNTERS.push({ x, z }); }
+    { const [x, z] = hq.W(-8, zf - 11.2); FIXED_PEOPLE.push({ x, z, h: c.rot, o: { shirt: 0x5a6a42, pants: 0x4a5a38, shoes: 0x2a2418, hair: 0x15110e, lo: true } }); } }
+  // ---- barracks: bunk beds, footlockers, lockers, gun rack, crates, radio
+  { const bk = localPlacer(...W(-40, -25), c.rot), w = 30, d = 14, z0 = -7, sh = hollowShell(bk, { w, d, h: 4, z0, key: 'concreteBox', tint: 0xb8ac88, doors: [{ x: 6, w: 2.2, h: 2.7 }], windows: true, floor: 0x7a7a6a, roof: 0x4a5040, ceil: 3.5 }), zf = sh.zf;
+    for (let i = 0; i < 6; i++) { const x = -w / 2 + 2.5 + i * 3.6; for (const [z, ry] of [[z0 + 1.4, 0]]) { bk.P('steel', boxG(1.0, 0.06, 2.1), x, 0.5, z + 0.6, 0x3a4030); bk.P('paint', boxG(0.95, 0.16, 2.0), x, 0.6, z + 0.6, 0x5a6a42); bk.P('steel', boxG(1.0, 0.06, 2.1), x, 1.7, z + 0.6, 0x3a4030); bk.P('paint', boxG(0.95, 0.16, 2.0), x, 1.8, z + 0.6, 0x5a6a42); for (const [a, b] of [[-0.48, -0.4], [0.48, -0.4], [-0.48, 1.6], [0.48, 1.6]]) bk.P('steel', boxG(0.05, 2.0, 0.05), x + a, 1.0, z + b, 0x3a4030); bk.P('paint', boxG(0.3, 0.12, 0.5), x, 0.74, z - 0.2, 0xe8e4d8); bk.P('paint', boxG(0.3, 0.12, 0.5), x, 1.94, z - 0.2, 0xe8e4d8); bk.col(x - 0.5, z - 0.4, x + 0.5, z + 1.7, 2); bk.P('wood', boxG(0.9, 0.45, 0.5), x, 0.23, z + 2.1, 0x4a5a38); bk.col(x - 0.45, z + 1.85, x + 0.45, z + 2.35, 0.5); } }
+    lockers(bk, -w / 2 + 3, zf - 0.7, 6, Math.PI, 0x5a6a52);
+    bk.P('wood', boxG(2.4, 1.8, 0.3), w / 2 - 2, 0.9, zf - 3, 0x4a3a24); for (let i = 0; i < 5; i++) bk.P('dark', boxG(0.06, 1.1, 0.12), w / 2 - 2.9 + i * 0.45, 1.1, zf - 2.82, 0x1c1c1e); bk.col(w / 2 - 3.2, zf - 3.2, w / 2 - 0.8, zf - 2.8, 1.8); // gun rack
+    for (let i = 0; i < 5; i++) { bk.P('wood', boxG(1.2, 0.8, 0.8), 6 + (i % 3) * 1.3, 0.4 + Math.floor(i / 3) * 0.8, zf - 6, 0x6a7a4a); } bk.col(5.3, zf - 6.4, 9.7, zf - 5.6, 1.6); // ammo crates
+    desk(bk, -2, zf - 3); bk.P('dark', boxG(0.5, 0.3, 0.3), -2, 0.93, zf - 3, 0x3a4030); bk.P('steel', new THREE.CylinderGeometry(0.01, 0.01, 0.6, 4), -1.8, 1.3, zf - 3, 0x1c1c1e); chair(bk, -2, zf - 2.3, Math.PI, 0x3a4030); // radio
+    flagStand(bk, w / 2 - 1, z0 + 1, 0x2a5a2a);
+    { const [x, z] = bk.W(0, zf - 4); FIXED_PEOPLE.push({ x, z, h: c.rot + 1.2, o: { shirt: 0x5a6a42, pants: 0x4a5a38, shoes: 0x2a2418, hair: 0x15110e, capHat: 0x4a5a38, lo: true } }); } }
+  // ---- hangar with fighters, and more on the apron
+  { const hg = localPlacer(...W(30, -30), c.rot); hollowShell(hg, { w: 46, d: 30, h: 12, z0: -15, key: 'concreteBox', tint: 0x8a9488, doors: [{ x: 0, w: 38, h: 10 }], windows: false, floor: 0x9a9a92, tile: false, roof: 0x5a6058, ceil: 11, openBays: true });
+    hg.P('steel', boxG(46, 0.6, 1.0), 0, 10.6, 15.2, 0x5a6058); }
+  const show = (k, lx, lz, ry) => { const m = buildFighter(k); freeOnUpload(m.g); const [x, z] = W(lx, lz); m.g.position.set(x, 0, z); m.g.rotation.y = c.rot + ry; scene.add(m.g); col(lx - m.S.span / 2 * 0.6, lz - m.S.L * 0.4, lx + m.S.span / 2 * 0.6, lz + m.S.L * 0.4, 2.5); };
+  show(idx ? 'f35' : 'f22', 20, -32, Math.PI); show('p51', 40, -32, Math.PI); show(idx ? 'f22' : 'f35', 35, 15, Math.PI * 0.9); show(idx ? 'spit' : 'f4u', 15, 15, Math.PI * 1.1);
+  // watchtower, fuel tanks, radar dish (turning)
+  for (const [x, z] of [[-H + 5, -H + 5], [H - 5, H - 5]]) { for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) P('steel', boxG(0.2, 8, 0.2), x + a * 1.4, 4, z + b * 1.4, 0x4a4e42); P('wood', boxG(3.6, 2.2, 3.6), x, 9.1, z, 0x6a6a52); P('glassLit', boxG(3.7, 0.9, 3.7), x, 9.5, z); col(x - 1.6, z - 1.6, x + 1.6, z + 1.6, 10); }
+  for (const x of [-60, -52]) { P('paint', new THREE.CylinderGeometry(3, 3, 6, 18), x, 3, -60, 0xd8d8d0); col(x - 3, -63, x + 3, -57, 6); }
+  { const [x, z] = W(60, 40); const dish = new THREE.Group(); dish.position.set(x, 0, z); const mt = std({ color: 0xe8e8e0, roughness: 0.5 }); const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, 7, 10), mt); pole.position.y = 3.5; dish.add(pole); const head = new THREE.Group(); head.position.y = 7.2; dish.add(head); const plate = new THREE.Mesh(new THREE.SphereGeometry(3, 18, 8, 0, TAU, 0, Math.PI / 3.2), mt); plate.rotation.x = Math.PI / 2 + 0.3; head.add(plate); scene.add(dish); col(58, 38, 62, 42, 7); animated.push({ u(dt) { head.rotation.y += dt * 0.6; } }); }
+  // soldiers on duty
+  for (const [x, z, h] of [[12, H - 6, 0], [-2, H - 3, 0.3], [30, -10, Math.PI], [-25, 5, 1.5]]) { const [wx, wz] = W(x, z); FIXED_PEOPLE.push({ x: wx, z: wz, h: c.rot + h, o: { shirt: 0x6a7448, pants: 0x5a6438, shoes: 0x2a2418, hair: 0x15110e, capHat: 0x5a6438, bulk: 1.1, lo: true } }); }
+  LIGHT_ANCHORS.push({ ...(() => { const [x, z] = W(30, -30); return { x, z }; })(), y: 10.5, int: 30, dist: 40, color: 0xffffff });
+  MIL_BASES.push({ x: c.x, z: c.z, rot: c.rot, name: 'Lone State Air Base' + (idx ? ' North' : '') });
+}
+function milInteraction() {
+  if (P.inCar || P.air) return null;
+  for (const k of MIL_COUNTERS) if (Math.hypot(P.x - k.x, P.z - k.z) < 2.4) return { label: 'Buy aircraft', tap: true, go: openMilShop };
+  return null;
+}
+function openMilShop() { if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock(); fillMilShop(); show('shop'); }
+function fillMilShop() {
+  $('shopPanel').querySelector('h2').textContent = 'BUY AIRCRAFT';
+  $('shopPanel').querySelector('.sub').innerHTML = 'Cash: <b id="shopCash" style="color:#7dff9c">$' + save.cash.toLocaleString('en-US') + '</b> · Pick it up at any airport runway with the Aircraft app on your phone';
+  const own = save.air || {}, el = $('shopList'); el.innerHTML = '';
+  for (const k of MIL_ORDER) { const A = MIL_AC[k], b = document.createElement('button'); b.className = 'btn kb'; b.dataset.act = 'x:milBuy:' + k;
+    b.innerHTML = `<span>${A.name}<br><small>${A.desc}</small></span><span class="val">${own[k] ? 'OWNED' : '$' + A.price.toLocaleString('en-US')}</span>`; el.appendChild(b); }
+  menuShowSel();
+}
+EXT.milBuy = k => {
+  const A = MIL_AC[k]; save.air = save.air || {};
+  if (save.air[k]) { toast('ALREADY OWNED — PICK IT UP AT AN AIRPORT', 1.8); return; }
+  if (save.cash < A.price) { toast('NOT ENOUGH CASH', 1.4); AU.beep(200, 0.2, 'square', 0.08); return; }
+  save.cash -= A.price; save.air[k] = true; store.set('sl.save', save); AU.beep(660, 0.08, 'triangle', 0.15); AU.beep(990, 0.12, 'triangle', 0.15, 0.08);
+  toast('BOUGHT! GO TO ANY AIRPORT RUNWAY AND SPAWN IT FROM THE AIRCRAFT APP', 3); fillMilShop();
+};
+window.__MIL_BASES = MIL_BASES; window.__MIL_COUNTERS = MIL_COUNTERS;
+// ============================================================================
+//  KNOCK-DOWNS: street lamps and mailboxes are separate pieces now. Hit one
+//  with a car and it snaps off: a lamp topples with sparks and crackling
+//  electric arcs from the stump; a mailbox flies off its post and the mail
+//  goes everywhere.
+// ============================================================================
+const KNOCK = { items: [], grid: new Map(), mesh: null, falls: [], papers: [], arcs: [], built: false };
+const KN_CELL = 24;
+function knReg(it) { KNOCK.items.push(it); it.i = KNOCK.items.length - 1; const k = Math.floor(it.x / KN_CELL) + ',' + Math.floor(it.z / KN_CELL); if (!KNOCK.grid.has(k)) KNOCK.grid.set(k, []); KNOCK.grid.get(k).push(it); }
+// a street lamp: pole, arm reaching (ax, az), lamp head; style 'city' (square pole) or 'res' (round pole)
+function knockLamp(x, z, ax, az, style, warm = true) {
+  addCol(x - 0.14, z - 0.14, x + 0.14, z + 0.14, 7, 'pole'); const col = colliders[colliders.length - 1];
+  knReg({ kind: 'lamp', style, x, z, ry: Math.atan2(ax, az) - Math.PI / 2, warm, col, down: false });
+}
+function knockMailbox(x, z, ry, color) {
+  addCol(x - 0.15, z - 0.15, x + 0.15, z + 0.15, 1.3, 'mailbox'); const col = colliders[colliders.length - 1];
+  knReg({ kind: 'mail', x, z, ry, color, col, down: false });
+}
+// shared shapes (local: pole at the origin, arm along +x)
+let KN_GEO = null;
+function knGeo() {
+  if (KN_GEO) return KN_GEO;
+  const m = (g, x, y, z) => { g.translate(x, y, z); return g; };
+  const merge = list => mergeGeos(list.map(g => g.index ? g.toNonIndexed() : g));
+  KN_GEO = {
+    cityPole: merge([m(new THREE.BoxGeometry(0.16, 7, 0.16), 0, 3.5, 0), m(new THREE.BoxGeometry(1.8, 0.1, 0.1), 0.9, 7, 0)]),
+    resPole: merge([m(new THREE.CylinderGeometry(0.08, 0.12, 7, 8), 0, 3.5, 0), m(new THREE.BoxGeometry(1.8, 0.1, 0.1), 0.9, 7, 0), m(new THREE.BoxGeometry(0.6, 0.18, 0.6), 1.7, 7.05, 0)]),
+    head: m(new THREE.BoxGeometry(0.55, 0.14, 0.55), 1.7, 6.92, 0).toNonIndexed(),
+    glow: (() => { const g = new THREE.PlaneGeometry(9, 9); g.rotateX(-Math.PI / 2); g.translate(1.7, 0.06, 0); return g; })(),
+    post: m(new THREE.BoxGeometry(0.08, 1.1, 0.08), 0, 0.55, 0).toNonIndexed(),
+    box: m(new THREE.BoxGeometry(0.25, 0.25, 0.48), 0, 1.15, 0).toNonIndexed(),
+    flag: m(new THREE.BoxGeometry(0.02, 0.16, 0.05), 0.135, 1.24, -0.1).toNonIndexed(),
+    paper: new THREE.PlaneGeometry(0.21, 0.28),
+  };
+  return KN_GEO;
+}
+function knMats() {
+  if (KNOCK.mats) return KNOCK.mats;
+  const nv = m => { const c = m.clone(); c.vertexColors = false; return c; };
+  return (KNOCK.mats = {
+    city: nv(M.steel), res: nv(M.steel), warm: nv(M.emitWarm), cool: (() => { const c = nv(M.emit); return c; })(), dead: std({ color: 0x3a3a3a, roughness: 0.5 }),
+    post: std({ color: 0x333333, roughness: 0.6 }), box: std({ color: 0xffffff, roughness: 0.45, metalness: 0.3 }), flag: std({ color: 0xc8102e, roughness: 0.5 }),
+    paper: std({ color: 0xf6f4ee, roughness: 0.9, side: THREE.DoubleSide }), paper2: std({ color: 0xf2e8c8, roughness: 0.9, side: THREE.DoubleSide }),
+  });
+}
+// one instanced mesh per part, built once the world is done
+function knBuild() {
+  KNOCK.built = true; const G = knGeo(), Mt = knMats(), mats = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+  Mt.city.color.set(0x3a3d42); Mt.res.color.set(0x55585c);
+  const make = (geo, mat, list, colorOf) => { if (!list.length) return null; const im = new THREE.InstancedMesh(geo, mat, list.length); im.frustumCulled = false; im.castShadow = mat !== M.glowAdd; list.forEach((it, j) => { q.setFromAxisAngle(up, it.ry); mats.compose(new THREE.Vector3(it.x, 0, it.z), q, one); im.setMatrixAt(j, mats); if (colorOf) im.setColorAt(j, new THREE.Color(colorOf(it))); it.slots = it.slots || []; it.slots.push([im, j]); }); im.userData.dynamic = true; scene.add(im); return im; };
+  const city = KNOCK.items.filter(i => i.kind === 'lamp' && i.style === 'city'), res = KNOCK.items.filter(i => i.kind === 'lamp' && i.style === 'res'), mail = KNOCK.items.filter(i => i.kind === 'mail');
+  make(G.cityPole, Mt.city, city); make(G.resPole, Mt.res, res);
+  make(G.head, Mt.warm, KNOCK.items.filter(i => i.kind === 'lamp' && i.warm)); make(G.head, Mt.cool, KNOCK.items.filter(i => i.kind === 'lamp' && !i.warm));
+  make(G.glow, M.glowAdd, KNOCK.items.filter(i => i.kind === 'lamp'));
+  make(G.post, Mt.post, mail); make(G.box, Mt.box, mail, it => it.color); make(G.flag, Mt.flag, mail);
+}
+const _kz = new THREE.Matrix4().makeScale(0, 0, 0);
+function knHide(it) { for (const [im, j] of it.slots || []) { im.setMatrixAt(j, _kz); im.instanceMatrix.needsUpdate = true; } }
+// called by every physical car before its collision step
+function knockCheck(v, dt) {
+  if (!KNOCK.built) return;
+  const sp = Math.hypot(v.vx, v.vz); if (sp < 3.2) return;
+  const fx = Math.sin(v.h), fz = Math.cos(v.h), hw = v.m.W / 2 + 0.35, hl = v.m.L / 2 + 0.35 + sp * dt * 1.5;
+  const cx = Math.floor(v.x / KN_CELL), cz = Math.floor(v.z / KN_CELL);
+  for (let a = cx - 1; a <= cx + 1; a++) for (let b = cz - 1; b <= cz + 1; b++) { const l = KNOCK.grid.get(a + ',' + b); if (!l) continue;
+    for (const it of l) { if (it.down) continue; const dx = it.x - v.x, dz = it.z - v.z, lz = dx * fx + dz * fz, lx = dx * fz - dz * fx; if (Math.abs(lx) < hw && Math.abs(lz) < hl) knock(it, v, sp); } }
+}
+function knock(it, v, sp) {
+  it.down = true; it.col.on = false; knHide(it);
+  v.vx *= it.kind === 'lamp' ? 0.82 : 0.95; v.vz *= it.kind === 'lamp' ? 0.82 : 0.95;
+  const mine = v === car; if (mine) shakeAmt = Math.max(shakeAmt, it.kind === 'lamp' ? 0.35 : 0.12);
+  const dirx = v.vx / (Math.hypot(v.vx, v.vz) || 1), dirz = v.vz / (Math.hypot(v.vx, v.vz) || 1), G = knGeo(), Mt = knMats();
+  const pivot = new THREE.Group(); pivot.position.set(it.x, 0, it.z); scene.add(pivot);
+  const inner = new THREE.Group(); inner.rotation.y = it.ry; pivot.add(inner);
+  const axis = new THREE.Vector3(dirz, 0, -dirx); // tip over away from the car
+  if (it.kind === 'lamp') {
+    inner.add(new THREE.Mesh(it.style === 'city' ? G.cityPole : G.resPole, Mt[it.style])); inner.add(new THREE.Mesh(G.head, Mt.dead));
+    AU.hit && AU.hit(0.7, 160, 0.25); AU.crash && AU.crash(0.4);
+    KNOCK.falls.push({ g: pivot, axis, a: 0, w: 0.6 + sp * 0.06, h: 7, t: 0, kind: 'lamp', x: it.x, z: it.z, dx: dirx, dz: dirz });
+    knElectric(it.x, it.z);
+  } else {
+    inner.add(new THREE.Mesh(G.post, Mt.post));
+    AU.hit && AU.hit(0.35, 600, 0.08);
+    KNOCK.falls.push({ g: pivot, axis, a: 0, w: 2 + sp * 0.15, h: 1.1, t: 0, kind: 'post' });
+    // the box flies off, the mail goes everywhere
+    const box = new THREE.Group(); const bm = new THREE.Mesh(G.box, std({ color: it.color, roughness: 0.45, metalness: 0.3 })); bm.position.y = -1.15; box.add(bm); box.position.set(it.x, 1.15, it.z); scene.add(box);
+    KNOCK.falls.push({ g: box, fly: true, vx: dirx * sp * 0.7 + (Math.random() - .5) * 2, vy: 3 + sp * 0.12, vz: dirz * sp * 0.7 + (Math.random() - .5) * 2, sx: (Math.random() - .5) * 12, sz: (Math.random() - .5) * 12, t: 0, kind: 'box' });
+    const n = Math.min(28, 160 - KNOCK.papers.length);
+    for (let i = 0; i < n; i++) { const p = new THREE.Mesh(G.paper, i % 4 ? Mt.paper : Mt.paper2); p.position.set(it.x + (Math.random() - .5) * 0.3, 1.2, it.z + (Math.random() - .5) * 0.3); p.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6); scene.add(p);
+      const a = Math.random() * TAU, out = 1.5 + Math.random() * 3.5; KNOCK.papers.push({ m: p, vx: Math.cos(a) * out + dirx * sp * 0.25, vy: 2.5 + Math.random() * 4.5, vz: Math.sin(a) * out + dirz * sp * 0.25, sx: (Math.random() - .5) * 9, sy: (Math.random() - .5) * 9, ph: Math.random() * 6, t: 0, landed: false }); }
+  }
+}
+// electricity: crackling arcs and sparks from the broken stump, a flickering blue light, buzzing
+let KN_LIGHT = null;
+function knElectric(x, z) {
+  if (!KN_LIGHT) { KN_LIGHT = new THREE.PointLight(0x9ad8ff, 0, 16, 1.6); scene.add(KN_LIGHT); }
+  const mat = new THREE.LineBasicMaterial({ color: 0xcfeeff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+  const lines = []; for (let i = 0; i < 3; i++) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(10 * 3), 3)); const l = new THREE.Line(g, mat); l.frustumCulled = false; scene.add(l); lines.push(l); }
+  KNOCK.arcs.push({ x, z, t: 0, dur: 3.2, lines, mat, sparkT: 0 });
+}
+function knUpdate(dt) {
+  if (!KNOCK.built) { if (state === 'play' || state === 'menu') knBuild(); return; }
+  // falling poles: gravity tips them over, a bounce, then they lie there
+  for (let i = KNOCK.falls.length - 1; i >= 0; i--) { const f = KNOCK.falls[i]; f.t += dt;
+    if (f.fly) { f.vy -= 9.8 * dt; f.g.position.x += f.vx * dt; f.g.position.y += f.vy * dt; f.g.position.z += f.vz * dt; f.g.rotation.x += f.sx * dt; f.g.rotation.z += f.sz * dt; if (f.g.position.y < 1.28) { f.g.position.y = 1.28; f.vy = Math.abs(f.vy) * 0.25; f.vx *= 0.6; f.vz *= 0.6; f.sx *= 0.5; f.sz *= 0.5; } }
+    else if (f.a < Math.PI / 2) { f.w += (9.8 * 1.5 / f.h) * Math.sin(f.a + 0.08) * dt; f.a += f.w * dt; if (f.a >= Math.PI / 2) { f.a = Math.PI / 2 - 0.03; f.w = -f.w * 0.18; if (Math.abs(f.w) < 0.12) f.w = 0; if (f.kind === 'lamp') { AU.hit && AU.hit(0.8, 120, 0.35); AU.glass && AU.glass(); const tx = f.x + f.dx * 7, tz = f.z + f.dz * 7; FX.sparks && FX.sparks(tx, 0.3, tz, 14); if (Math.hypot(tx - camera.position.x, tz - camera.position.z) < 40) shakeAmt = Math.max(shakeAmt, 0.15); } } f.g.quaternion.setFromAxisAngle(f.axis, f.a); }
+    if (f.t > 40) { scene.remove(f.g); KNOCK.falls.splice(i, 1); }
+  }
+  // paper: flutters down, rocking side to side, settles on the ground
+  for (let i = KNOCK.papers.length - 1; i >= 0; i--) { const p = KNOCK.papers[i]; p.t += dt;
+    if (!p.landed) { p.vy = Math.max(p.vy - 9.8 * dt, -0.7 - Math.sin(p.t * 3 + p.ph) * 0.3); p.vx *= Math.exp(-1.6 * dt); p.vz *= Math.exp(-1.6 * dt);
+      p.m.position.x += (p.vx + Math.sin(p.t * 2.6 + p.ph) * 0.9) * dt; p.m.position.y += p.vy * dt; p.m.position.z += (p.vz + Math.cos(p.t * 2.1 + p.ph) * 0.9) * dt; p.m.rotation.x += p.sx * dt * 0.6; p.m.rotation.y += p.sy * dt * 0.6;
+      if (p.m.position.y < 0.03) { p.landed = true; p.m.position.y = 0.03 + (i % 5) * 0.002; p.m.rotation.set(-Math.PI / 2, 0, Math.random() * 6); } }
+    if (p.t > 25) { scene.remove(p.m); KNOCK.papers.splice(i, 1); }
+  }
+  // electric arcs
+  let lightOn = 0, lx = 0, lz = 0;
+  for (let i = KNOCK.arcs.length - 1; i >= 0; i--) { const e = KNOCK.arcs[i]; e.t += dt; const live = e.t < e.dur, flick = live && Math.random() < 0.7;
+    for (const l of e.lines) { l.visible = flick && Math.random() < 0.8; if (!l.visible) continue; const a = l.geometry.attributes.position, ang = Math.random() * TAU, r = 0.6 + Math.random() * 1.6;
+      for (let k = 0; k < 10; k++) { const t = k / 9; a.setXYZ(k, e.x + Math.cos(ang) * r * t + (Math.random() - .5) * 0.25, 0.35 + Math.sin(t * Math.PI) * (0.4 + Math.random() * 0.5) - t * 0.33, e.z + Math.sin(ang) * r * t + (Math.random() - .5) * 0.25); } a.needsUpdate = true; }
+    if (live) { e.sparkT -= dt; if (e.sparkT <= 0) { e.sparkT = 0.06 + Math.random() * 0.12; FX.sparks && FX.sparks(e.x, 0.4, e.z, 5 + (Math.random() * 6 | 0)); if (AU.ctx && Math.random() < 0.6 && Math.hypot(e.x - camera.position.x, e.z - camera.position.z) < 60) { const t = AU.ctx.currentTime; AU.burst && AU.burst(t, 0.05 + Math.random() * 0.08, 'bandpass', 2500 + Math.random() * 3000, 2, 0.12, 0.1); AU.tone && AU.tone(t, 0.12, 'sawtooth', 120, 0.04, 118, 0); } } if (flick) { lightOn = 4 + Math.random() * 10; lx = e.x; lz = e.z; } }
+    else { for (const l of e.lines) { scene.remove(l); l.geometry.dispose(); } KNOCK.arcs.splice(i, 1); }
+  }
+  if (KN_LIGHT) { KN_LIGHT.intensity = lightOn; if (lightOn) KN_LIGHT.position.set(lx, 0.8, lz); }
+}
+animated.push({ u(dt) { knUpdate(dt); } });
+window.__KNOCK = KNOCK;
+// ============================================================================
+//  SAVE SLOTS: every game you save is kept. Continue lists them all (where you
+//  were, your cash, when); pick one and you're back in that world.
+//  Saving again keeps updating the slot you're playing; a fresh free roam or
+//  mission starts a new slot the first time you save.
+// ============================================================================
+const SLOTS_KEY = 'sl.slots';
+let CUR_SLOT = null, SHOP_RET = null;
+const getSlots = () => { const l = store.get(SLOTS_KEY, []); return Array.isArray(l) ? l : []; };
+const putSlots = l => store.set(SLOTS_KEY, l.slice(0, 15));
+{ const l = getSlots(); if (!l.length && save.pos) putSlots([{ id: 1, t: save.time || Date.now(), place: '', cash: save.cash, data: JSON.parse(JSON.stringify(save)) }]); } // the old single save becomes slot 1
+{ const sg = saveGame; saveGame = function () {
+    sg();
+    const l = getSlots(), id = CUR_SLOT || Date.now();
+    let place = ''; try { place = regionName(save.pos.x, save.pos.z); } catch (e) {}
+    const i = l.findIndex(s => s.id === id); if (i >= 0) l.splice(i, 1);
+    l.unshift({ id, t: Date.now(), place, cash: save.cash, data: JSON.parse(JSON.stringify(save)) }); CUR_SLOT = id; putSlots(l);
+  }; }
+{ const sf = startFreeRoam, sm = startMission; startFreeRoam = function () { CUR_SLOT = null; return sf.apply(this, arguments); }; startMission = function () { CUR_SLOT = null; return sm.apply(this, arguments); }; }
+function openSlots() {
+  const l = getSlots();
+  if (!l.length) { continueGame(); return; }
+  SHOP_RET = state === 'menu' ? 'menu' : null;
+  $('shopPanel').querySelector('h2').textContent = 'SAVED GAMES';
+  $('shopPanel').querySelector('.sub').innerHTML = 'Pick a save to go back to that world';
+  const el = $('shopList'); el.innerHTML = '';
+  l.forEach((s, i) => {
+    const d = s.data || {}, cars = Object.keys(d.cars || {}).length, homes = Object.keys(d.mansions || {}).length, when = new Date(s.t);
+    let place = s.place; if (!place && d.pos) { try { place = regionName(d.pos.x, d.pos.z); } catch (e) {} }
+    const b = document.createElement('button'); b.className = 'btn kb'; b.dataset.act = 'x:slotLoad:' + s.id;
+    b.innerHTML = `<span>Save ${l.length - i}${s.id === CUR_SLOT ? ' (playing)' : ''} · ${place || 'Lone State'}<br><small>$${(s.cash || 0).toLocaleString('en-US')} · ${cars} car${cars === 1 ? '' : 's'}${homes ? ' · ' + homes + ' mansion' + (homes > 1 ? 's' : '') : ''} · ${when.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} ${when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</small></span><span class="val">LOAD</span>`;
+    el.appendChild(b);
+  });
+  $('shopPanel').querySelector('[data-back]').textContent = 'Back';
+  show('shop'); menuShowSel();
+}
+EXT.slotLoad = id => {
+  const s = getSlots().find(q => String(q.id) === String(id)); if (!s) return;
+  const fresh = JSON.parse(JSON.stringify(s.data));
+  for (const k of Object.keys(save)) if (!(k in fresh)) save[k] = undefined;
+  Object.assign(save, fresh); store.set('sl.save', save); CUR_SLOT = s.id; SHOP_RET = null;
+  // bring the world in line with that save: guns, mansion signs, map, garage, your car
+  try { syncOwned(); } catch (e) {}
+  for (const m of MANSIONS) for (const sg of m.sign) sg.material = save.mansions && save.mansions[m.id] ? SOLD_MAT : SALE_MAT;
+  POIS = null; GAR.t = 0;
+  const want = save.carId && CARMAP[save.carId] ? save.carId : 'corolla';
+  if ((car.spec ? car.spec.id : 'corolla') !== want) swapPlayerCar(want, car.x, car.z, car.h);
+  $('shopPanel').querySelector('[data-back]').textContent = 'Leave';
+  continueGame();
+};
+window.__slots = getSlots;
 // ============================================================================
 //  "DUST ROAD" — the original theme (written for this game, played live):
 //  swampy southern rock in E with a bending blues riff, a stomp-clap groove
