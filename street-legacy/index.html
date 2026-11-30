@@ -399,7 +399,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.30-0019</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.11.30-0053</div>
   </div>
 </div>
 
@@ -9751,7 +9751,7 @@ function enterAircraft(ac) {
     document.body.classList.add('inair'); $('airHud').classList.remove('hidden');
     camYaw = ac.h + Math.PI; camPitch = 0.2; camIdle = 99;
     setFlightView(true); fadeIn();
-    toast(ac.kind === 'heli' ? 'GAS: CLIMB · BRAKE: DESCEND · STICK: FLY' : 'GAS: THROTTLE · BRAKE: SLOW / REVERSE · PULL STICK DOWN TO TAKE OFF', 3.4);
+    toast(ac.kind === 'heli' ? 'GAS: CLIMB · BRAKE: DESCEND · STICK: FLY' : 'GAS = THROTTLE · BRAKE = REVERSE', 3.4);
   });
 }
 function exitAircraft(force) {
@@ -11363,8 +11363,7 @@ function buildFighter(kind) {
     const nz = kind === 'f22' ? [-0.55, 0.55] : [0];
     for (const x of nz) {
       if (kind === 'f22') add(new THREE.BoxGeometry(0.9, 0.55, 1.2), dark, x, cy - 0.05, -L * 0.36); else add(new THREE.CylinderGeometry(0.55, 0.5, 1.3, 14), dark, x, cy - 0.05, -L * 0.36, Math.PI / 2);
-      const fl = add(new THREE.ConeGeometry(kind === 'f22' ? 0.35 : 0.42, 3.2, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xff9a3a, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }), x, cy - 0.05, -L * 0.36 - 2.1, -Math.PI / 2);
-      fl.visible = false; burners.push(fl); exhaust.push({ side: 0, p: new THREE.Vector3(x, cy - 0.05, -L * 0.42) });
+      const pl = makePlume(kind === 'f22' ? 0.4 : 0.48); pl.position.set(x, cy - 0.05, -L * 0.36 - 0.62); pl.visible = false; body.add(pl); burners.push(pl); exhaust.push({ side: 0, p: new THREE.Vector3(x, cy - 0.05, -L * 0.42) });
     }
     // insignia and tail number
     const ins = std({ color: 0x3a3e44, roughness: 0.6 });
@@ -11403,12 +11402,40 @@ function buildFighter(kind) {
   S.burners = burners;
   return { g, wings, exhaust, type: kind, S };
 }
+// ---- the exhaust plume: white-hot core and glowing nozzle, an orange flame that turns violet, shock diamonds at full afterburner
+let PLUME = null;
+function plumeAssets() {
+  if (PLUME) return PLUME;
+  const cv = document.createElement('canvas'); cv.width = 32; cv.height = 256; const g = cv.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0, 'rgba(70,20,200,0)'); gr.addColorStop(0.25, 'rgba(110,40,230,0.6)'); gr.addColorStop(0.55, 'rgba(170,60,240,0.85)'); gr.addColorStop(0.75, 'rgba(230,80,170,0.9)'); gr.addColorStop(0.88, 'rgba(255,120,30,0.95)'); gr.addColorStop(1, 'rgba(255,190,90,1)');
+  g.fillStyle = gr; g.fillRect(0, 0, 32, 256);
+  const tex = new THREE.CanvasTexture(cv); tex.userData.keepImage = true;
+  const add = (c, o) => new THREE.MeshBasicMaterial({ map: c ? null : tex, color: c || 0xffffff, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const cone = (r, h) => { const gg = new THREE.ConeGeometry(r, h, 18, 1, true); gg.rotateX(-Math.PI / 2); gg.translate(0, 0, -h / 2); return gg; }; // base at the nozzle, tip trailing behind
+  return (PLUME = { cone, outer: add(0, 0.8), inner: add(0, 0.55), core: new THREE.SpriteMaterial({ map: T.glow, color: 0xfff0d0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }), ring: new THREE.MeshBasicMaterial({ color: 0xff7a2a, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }), dia: new THREE.MeshBasicMaterial({ color: 0xffa0e0, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false }) });
+}
+function makePlume(r) {
+  const A = plumeAssets(), g = new THREE.Group(), flame = new THREE.Group(); g.add(flame);
+  flame.add(new THREE.Mesh(A.cone(r * 1.05, 6), A.outer)); flame.add(new THREE.Mesh(A.cone(r * 0.62, 3.6), A.inner));
+  const dias = []; for (let i = 0; i < 4; i++) { const d = new THREE.Mesh(new THREE.SphereGeometry(r * (0.55 - i * 0.08), 10, 8), A.dia); d.scale.z = 1.8; d.position.z = -0.9 - i * 1.05; flame.add(d); dias.push(d); }
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(r * 1.05, r * 0.12, 6, 18), A.ring); g.add(ring);
+  const core = new THREE.Sprite(A.core); core.scale.setScalar(r * 4); g.add(core);
+  g.userData = { flame, dias, core, ring, r };
+  return g;
+}
+let JET_LIGHT = null;
 // fighters board straight from the ground (a quick climb up the side), no stair truck
-{ const sb = startBoarding; startBoarding = function (ac) { if (ac && ac.m && ac.m.S && ac.m.S.fighter) { enterAircraft(ac); toast(ac.m.S.prop ? 'GAS: THROTTLE · PULL THE STICK DOWN TO TAKE OFF' : 'GAS: THROTTLE (AFTERBURNER AT FULL) · PULL THE STICK DOWN TO TAKE OFF', 3); return; } return sb(ac); }; }
+{ const sb = startBoarding; startBoarding = function (ac) { if (ac && ac.m && ac.m.S && ac.m.S.fighter) { enterAircraft(ac); toast(ac.m.S.prop ? 'FULL GAS, THEN PULL THE STICK DOWN' : 'FULL GAS = AFTERBURNER · PULL STICK DOWN', 3); return; } return sb(ac); }; }
 // afterburners, spinning propellers
 animated.push({ u(dt) {
+  if (JET_LIGHT && !(AIR.ac && AIR.ac.m && AIR.ac.m.S && AIR.ac.m.S.burners && AIR.ac.m.S.burners.length)) JET_LIGHT.intensity = 0;
   for (const ac of AIR.spawned) { const S = ac.m && ac.m.S; if (!S || !S.fighter) continue;
-    if (S.burners) for (const b of S.burners) { const on = ac === AIR.ac && ac.thr > 0.85 && !ac.dead; b.visible = on; if (on) { const k = 0.8 + Math.random() * 0.35; b.scale.set(k, 0.8 + (ac.thr - 0.85) * 4 * k, k); } }
+    if (S.burners) { const on = ac === AIR.ac && !ac.dead && ac.thr > 0.02, ab = on && ac.thr > 0.85, th = ac.thr;
+      for (const b of S.burners) { b.visible = on; if (!on) continue; const u = b.userData, fl = 0.88 + Math.random() * 0.24;
+        u.flame.scale.set(0.75 + th * 0.35, 0.75 + th * 0.35, (0.18 + th * 0.55 + (ab ? 0.55 : 0)) * fl); // longer and fatter as you throttle up; afterburner doubles it
+        u.flame.children[0].material.opacity = 0.35 + th * 0.55; for (const d of u.dias) d.visible = ab;
+        u.core.scale.setScalar(u.r * (1.8 + th * 1.6 + (ab ? 1.2 : 0)) * fl); u.ring.material.opacity = 0.35 + th * 0.6; }
+      if (ac === AIR.ac) { if (!JET_LIGHT) { JET_LIGHT = new THREE.PointLight(0xff9a50, 0, 35, 1.8); scene.add(JET_LIGHT); } acAxes(ac); JET_LIGHT.position.set(ac.x - _af.x * (S.L * 0.6), ac.y + S.cy - _af.y * (S.L * 0.6), ac.z - _af.z * (S.L * 0.6)); JET_LIGHT.intensity = on ? (ab ? 18 : 4 * th) * (0.85 + Math.random() * 0.3) : 0; } }
     if (S.propG) { const r = ac === AIR.ac ? 0.25 + ac.thr * 0.75 : 0; ac.propRpm = damp(ac.propRpm || 0, r, 1.5, dt); S.propG.rotation.z += ac.propRpm * 60 * dt; S.disc.visible = ac.propRpm > 0.4; S.propG.children.forEach(c => { if (c !== S.disc) c.visible = ac.propRpm < 0.6; }); }
   }
 } });
