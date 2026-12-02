@@ -416,7 +416,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.02-0626</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.02-0701</div>
   </div>
 </div>
 
@@ -1818,22 +1818,8 @@ function cityLights(R) {
       knockLamp(x, z, ax, az, 'city', !led); // a separate piece: cars can knock it down
     }
   }
-  // traffic signals at the busy downtown crossings
-  const core = PX(TOWNS[0].core[0], TOWNS[0].core[1]);
-  for (const I of INTERSECTIONS) {
-    if (!I.perp || !I.street) continue;
-    const city = Math.hypot((I.x - core[0]) / 1300, (I.z - core[1]) / 1100) < 1 || mapCls(I.x, I.z) === 1 && TOWNS.some(t => t.kind !== 'adobe' && I.x > t.X1 && I.x < t.X2 && I.z > t.Z1 && I.z < t.Z2 && t.name !== 'San Felipe' && R() < 0.4);
-    if (!city) continue;
-    for (const [sx, sz] of [[1, 1], [-1, -1]]) {
-      const x = I.x + sx * (I.wx / 2 + 1.6), z = I.z + sz * (I.wz / 2 + 1.6);
-      addB('steel', boxG(0.18, 5.2, 0.18), mat(x, 2.6, z), 0x2a2c30);
-      addB('steel', boxG(0.12, 0.12, 3.2), mat(x, 5.1, z - sz * 1.6), 0x2a2c30);
-      addB('dark', boxG(0.45, 1.3, 0.45), mat(x, 4.4, z - sz * 3.0));
-      const green = (Math.round(I.x / 7) + Math.round(I.z / 7)) % 2 === 0;
-      addB(green ? 'tlGreen' : 'tlRed', boxG(0.3, 0.3, 0.06), mat(x, green ? 4.0 : 4.8, z - sz * 3.0 - sz * 0.24));
-      addCol(x - 0.12, z - 0.12, x + 0.12, z + 0.12, 5);
-    }
-  }
+  // traffic lights at town crossings (they cycle green / yellow / red: see the signals file)
+  for (const I of INTERSECTIONS) { if (!I.perp || !I.street) continue; if (!TOWNS.some(t => I.x > t.X1 - 30 && I.x < t.X2 + 30 && I.z > t.Z1 - 30 && I.z < t.Z2 + 30)) continue; signalAt(I); }
 }
 function* buildTowns() { // a generator: the loader rests between towns so the phone can clean up memory
   const R = rng(2024);
@@ -5562,10 +5548,12 @@ function updateAI(a, dt) {
   }
   // stuck behind something that isn't moving: pull out and drive around it when the other lane is clear
   a.blockT = laneBlocked && a.cur < 1.5 ? a.blockT + dt : laneBlocked ? a.blockT : 0;
-  const ovTgt = laneBlocked && (a.ov > 0.5 || (a.blockT > 1.4 && leftClear)) ? 3.4 : laneBlocked ? 0 : (a.ovT > 0 ? 3.4 : 0);
+  const ovTgt = laneBlocked && (a.ov > 0.5 || (a.blockT > 2.6 && leftClear)) ? 3.4 : laneBlocked ? 0 : (a.ovT > 0 ? 3.4 : 0);
+  if (ovTgt > a.ov + 0.05 && a.blockT > 2.6) want = Math.max(want, 2.6); // ease forward while pulling out round it
   a.ovT = laneBlocked ? 1.2 : Math.max(0, a.ovT - dt); // stay out a moment after passing
   if (ovTgt > a.ov && a.ov < 2.6) want = Math.min(want, 4.5);
-  const ov0 = a.ov; a.ov += clamp(ovTgt - a.ov, -dt * 1.6, dt * 1.9);
+  const latMax = Math.min(1.7, a.cur * 0.42) * dt; // sideways only as fast as a real car can steer at this speed
+  const ov0 = a.ov; a.ov += clamp(ovTgt - a.ov, -latMax, latMax);
   a.wait = blocked && want < 0.5 ? (a.wait || 0) + dt : 0;
   if (a.wait > 4) want = Math.max(want, a.speed * 0.35); // never stay gridlocked forever
   a.cur = lerp(a.cur, want, Math.min(1, dt * (want < a.cur ? 3 : 0.8)));
@@ -5574,7 +5562,7 @@ function updateAI(a, dt) {
   const p = pathPos(a), plx = Math.cos(p.h), plz = -Math.sin(p.h);
   const tx = p.x + plx * a.ov, tz = p.z + plz * a.ov;
   const jump = Math.hypot(tx - v.x, tz - v.z) > 8;
-  const th = p.h - Math.atan2((a.ov - ov0) / Math.max(dt, 1e-3), Math.max(2, a.cur)) * 0.9;
+  const th = p.h - Math.atan2((a.ov - ov0) / Math.max(dt, 1e-3), Math.max(0.5, a.cur));
   v.h = jump ? p.h : v.h + wrapA(th - v.h) * Math.min(1, dt * 5);
   v.w = 0; v.x = tx; v.z = tz; v.spin += a.cur * dt / v.m.wr; v.brakeLit = want < a.cur - 0.5; v.lightsOn = true; v.sync();
   v.speed = a.cur; v.vx = Math.sin(v.h) * a.cur; v.vz = Math.cos(v.h) * a.cur;
@@ -10707,6 +10695,7 @@ function adoptVehicle(v) {
 //  (one detailed model per type, cloned so every copy shares geometry)
 // ============================================================================
 const EMERG = { models: {}, lights: null, list: [] };
+let POLICE_FLASH = { L2: false, R2: false };
 function emergMats() {
   if (EMERG.mats) return EMERG.mats;
   const em = (c) => std({ color: c, emissive: c, emissiveIntensity: 0.2, roughness: 0.3 });
@@ -10719,12 +10708,29 @@ function emergMats() {
   };
   const decal = (w, h, draw) => std({ map: signTex(w, h, draw), transparent: true, roughness: 0.45, metalness: 0.1, alphaTest: 0.2 });
   const star = (g, cx, cy, r, fill, stroke) => { g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.42 : r; g.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); } g.closePath(); g.fillStyle = fill; g.fill(); if (stroke) { g.lineWidth = r * 0.08; g.strokeStyle = stroke; g.stroke(); } };
-  M.trooper = decal(512, 256, (g, w, h) => { // door emblem: gold star badge inside a ring, STATE TROOPER, TEXAS
-    g.clearRect(0, 0, w, h); g.fillStyle = '#c8a040'; g.beginPath(); g.arc(128, 128, 104, 0, 7); g.fill(); g.fillStyle = '#10141a'; g.beginPath(); g.arc(128, 128, 90, 0, 7); g.fill();
-    star(g, 128, 132, 78, '#e0b848', '#7a5a18'); g.fillStyle = '#10141a'; g.font = '900 30px Arial'; g.textAlign = 'center'; g.fillText('TX', 128, 142);
-    g.fillStyle = '#10141a'; g.font = '900 64px Arial Black, Arial'; g.textAlign = 'left'; g.fillText('TEXAS', 250, 110); g.font = '900 40px Arial'; g.fillText('STATE TROOPER', 248, 168);
-    g.fillStyle = '#c8a040'; g.fillRect(250, 188, 250, 8);
+  M.trooper = decal(1024, 512, (g, w, h) => { // door seal: gold rope ring, arched lettering, a bevelled lone star; STATE TROOPER beside it
+    g.clearRect(0, 0, w, h); const cx = 256, cy = 256;
+    const rg = g.createRadialGradient(cx - 40, cy - 40, 20, cx, cy, 230); rg.addColorStop(0, '#fff0b0'); rg.addColorStop(0.6, '#d8a830'); rg.addColorStop(1, '#7a5410');
+    g.fillStyle = rg; g.beginPath(); g.arc(cx, cy, 228, 0, 7); g.fill();
+    g.strokeStyle = '#5a3c08'; g.lineWidth = 5; for (let a = 0; a < 72; a++) { const t = a / 72 * Math.PI * 2; g.beginPath(); g.moveTo(cx + Math.cos(t) * 205, cy + Math.sin(t) * 205); g.lineTo(cx + Math.cos(t + 0.05) * 226, cy + Math.sin(t + 0.05) * 226); g.stroke(); } // rope edge
+    g.fillStyle = '#0e1a34'; g.beginPath(); g.arc(cx, cy, 198, 0, 7); g.fill();
+    g.strokeStyle = '#e8c050'; g.lineWidth = 4; g.beginPath(); g.arc(cx, cy, 128, 0, 7); g.stroke();
+    const arc = (txt, r, top, size) => { g.save(); g.font = '900 ' + size + 'px Arial Black, Arial'; g.fillStyle = '#f4dc80'; g.textAlign = 'center'; g.textBaseline = 'middle'; const n = txt.length, span = Math.min(Math.PI * 0.95, n * size * 0.62 / r); for (let i = 0; i < n; i++) { const a = (top ? -Math.PI / 2 : Math.PI / 2) + (i - (n - 1) / 2) * span / Math.max(1, n - 1) * (top ? 1 : -1); g.save(); g.translate(cx + Math.cos(a) * r, cy + Math.sin(a) * r); g.rotate(a + (top ? Math.PI / 2 : -Math.PI / 2)); g.fillText(txt[i], 0, 0); g.restore(); } g.restore(); };
+    arc('LONE STATE', 162, true, 40); arc('HIGHWAY PATROL', 162, false, 32);
+    const sg = g.createLinearGradient(cx - 110, cy - 110, cx + 110, cy + 110); sg.addColorStop(0, '#fff6c8'); sg.addColorStop(0.45, '#e8b838'); sg.addColorStop(1, '#8a5a10');
+    star(g, cx, cy + 6, 112, sg, '#4a3008');
+    g.fillStyle = 'rgba(255,255,255,.35)'; g.beginPath(); g.moveTo(cx, cy - 106); g.lineTo(cx + 24, cy - 26); g.lineTo(cx, cy - 6); g.closePath(); g.fill(); // highlight on the top point
+    g.fillStyle = '#0e1a34'; g.font = '900 46px Arial Black, Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('TX', cx, cy + 14);
+    g.textAlign = 'left'; g.fillStyle = '#0e1a34'; g.font = '900 120px Arial Black, Arial'; g.fillText('STATE', 520, 190); g.font = '900 96px Arial Black, Arial'; g.fillText('TROOPER', 516, 300);
+    g.fillStyle = '#d8a830'; g.fillRect(520, 350, 480, 14); g.fillStyle = '#1a3a8a'; g.fillRect(520, 372, 480, 10);
   });
+  M.unitNo = decal(256, 256, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = '#0e1014'; g.font = '900 170px Arial Black, Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('27', w / 2, h / 2 + 8); });
+  M.rear911 = decal(512, 128, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = '#0e1a34'; g.font = '900 58px Arial Black, Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('DIAL 911', w / 2, h / 2 + 4); });
+  M.stripeG = std({ color: 0xd8a830, metalness: 0.6, roughness: 0.35 }); M.stripeB = std({ color: 0x1a3a8a, metalness: 0.3, roughness: 0.4 });
+  M.glowR = new THREE.SpriteMaterial({ map: T.glow, color: 0xff2030, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  M.glowB = new THREE.SpriteMaterial({ map: T.glow, color: 0x2a5aff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  M.glowW = new THREE.SpriteMaterial({ map: T.glow, color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  M.lensC = std({ color: 0xd8e8ff, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.35 });
   M.policeRear = decal(512, 128, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = '#10141a'; g.font = '900 78px Arial Black, Arial'; g.textAlign = 'center'; g.fillText('POLICE', w / 2, 92); });
   M.ambSide = decal(1024, 256, (g, w, h) => {
     g.clearRect(0, 0, w, h); g.fillStyle = '#c8102e'; g.font = '900 112px Arial Black, Arial'; g.textAlign = 'left'; g.fillText('AMBULANCE', 250, 150);
@@ -10757,6 +10763,42 @@ function emLightBar(p, M, y, z, w, d = 0.3) {
   for (let i = 0; i < n; i++) { const x = -w / 2 + 0.05 + seg * (i + 0.5), m = i < n / 2 ? (i % 2 ? M.lw : M.lr) : (i % 2 ? M.lw : M.lb); if (i === 0 || i === n - 1) emBox(p, seg * 0.94, 0.11, d, i === 0 ? M.lr : M.lb, x, y + 0.08, z); else emBox(p, seg * 0.94, 0.11, d, m, x, y + 0.08, z); }
   emBox(p, w + 0.02, 0.012, d + 0.02, M.glass, 0, y + 0.14, z);
 }
+function policeLightBar(p, M, y, z, w, sprites = true) {
+  emBox(p, w + 0.06, 0.06, 0.36, M.black, 0, y, z); // mounting base
+  for (const s of [-1, 1]) emBox(p, 0.05, 0.06, 0.4, M.chrome, s * (w / 2 + 0.03), y - 0.03, z);
+  const n = 10, seg = (w - 0.08) / n;
+  for (let i = 0; i < n; i++) {
+    const x = -w / 2 + 0.04 + seg * (i + 0.5), side = i < n / 2 ? 'r' : 'b', mid = i === 4 || i === 5;
+    const m = mid ? M.lw : side === 'r' ? M.lr : M.lb;
+    for (const f of [1, -1]) emBox(p, seg * 0.86, 0.08, 0.05, m, x, y + 0.08, z + f * 0.13); // modules facing front and back
+    emBox(p, seg * 0.86, 0.08, 0.2, M.black, x, y + 0.08, z);
+    if (sprites) for (const f of [1, -1]) { const sp = new THREE.Sprite(mid ? M.glowW : side === 'r' ? M.glowR : M.glowB); sp.scale.set(0.9, 0.55, 1); sp.position.set(x, y + 0.09, z + f * 0.2); p.add(sp); }
+  }
+  for (const s of [-1, 1]) emBox(p, 0.05, 0.08, 0.26, s < 0 ? M.lr : M.lb, s * (w / 2 - 0.01), y + 0.08, z); // end lights
+  emBox(p, w + 0.02, 0.14, 0.32, M.lensC, 0, y + 0.08, z); // clear cover
+}
+// trooper details: gold/blue body stripes, roof number, rear lettering, grille and deck lights, mirror lights
+function policeDetails(b, L, W, H, M, sprites = true) {
+  for (const s of [-1, 1]) { emBox(b, 0.012, 0.05, L * 0.86, M.stripeG, s * (W / 2 + 0.012), 0.56, 0); emBox(b, 0.012, 0.03, L * 0.86, M.stripeB, s * (W / 2 + 0.012), 0.5, 0); }
+  const rn = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.8), M.unitNo); rn.rotation.x = -Math.PI / 2; rn.position.set(0, H + 0.006, -L * 0.12); b.add(rn); // number on the roof (for the helicopters)
+  const r9 = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.16), M.rear911); r9.position.set(0, 0.64, -L / 2 - 0.021); r9.rotation.y = Math.PI; b.add(r9);
+  for (const s of [-1, 1]) {
+    emBox(b, 0.14, 0.05, 0.03, s < 0 ? M.lr : M.lb, s * 0.3, 0.7, L / 2 + 0.02); // grille lights
+    emBox(b, 0.18, 0.04, 0.03, s < 0 ? M.lr : M.lb, s * 0.32, 1.12, -L / 2 + 0.55); // rear deck lights behind the back glass
+    emBox(b, 0.05, 0.03, 0.08, s < 0 ? M.lr : M.lb, s * (W / 2 + 0.14), 1.02, L * 0.18); // mirror lights
+    if (sprites) { const g1 = new THREE.Sprite(s < 0 ? M.glowR : M.glowB); g1.scale.set(0.6, 0.35, 1); g1.position.set(s * 0.3, 0.7, L / 2 + 0.08); b.add(g1); const g2 = new THREE.Sprite(s < 0 ? M.glowR : M.glowB); g2.scale.set(0.5, 0.3, 1); g2.position.set(s * 0.32, 1.12, -L / 2 + 0.5); b.add(g2); }
+  }
+}
+// one flash pattern for every police car: quad-flash left/right, white takedown pops, then a wig-wag
+function policeFlash(M) {
+  const t = performance.now() % 1600; let L, R;
+  if (t < 800) { const pop = (t % 100) < 50; L = t < 400 && pop; R = t >= 400 && pop; }   // four quick pops left, four right
+  else { const a = Math.floor((t - 800) / 200) % 2 === 0; L = a; R = !a; }               // then a wig-wag
+  const wht = (t % 533) < 45;
+  M.lr.emissiveIntensity = L ? 7 : 0.2; M.lb.emissiveIntensity = R ? 7 : 0.2; M.lw.emissiveIntensity = wht ? 6 : 0.15;
+  M.glowR.opacity = L ? 1 : 0; M.glowB.opacity = R ? 1 : 0; M.glowW.opacity = wht ? 0.9 : 0;
+  return { L2: L, R2: R };
+}
 function buildEmergModel(type) {
   const M = emergMats(), g = new THREE.Group();
   if (type === 'police') { // full-size cruiser: black-and-white, light bar, push bar, spotlight, door emblems
@@ -10767,7 +10809,7 @@ function buildEmergModel(type) {
       const d = new THREE.Mesh(new THREE.PlaneGeometry(1.16, 0.58), M.trooper); d.position.set(s * (W / 2 + 0.02), 0.78, 0.15); d.rotation.y = s * Math.PI / 2; if (s < 0) d.scale.x = -1; g.add(d);
     }
     const rr = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.22), M.policeRear); rr.position.set(0, 0.82, -L / 2 - 0.02); rr.rotation.y = Math.PI; g.add(rr);
-    emLightBar(g, M, H + 0.03, -0.15, W * 0.78, 0.28);
+    policeLightBar(g, M, H + 0.03, -0.15, W * 0.82, false); policeDetails(g, L, W, H, M, false);
     emBox(g, W * 0.7, 0.05, 0.06, M.black, 0, 0.5, L / 2 + 0.16); emBox(g, W * 0.7, 0.05, 0.06, M.black, 0, 0.78, L / 2 + 0.16); // push bumper
     for (const s of [-1, 1]) { emBox(g, 0.06, 0.4, 0.06, M.black, s * W * 0.3, 0.64, L / 2 + 0.16); emBox(g, 0.05, 0.06, 0.06, M.lr, s * W * 0.18, 0.66, L / 2 + 0.2); }
     const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.12, 10), M.chrome); sp.rotation.x = Math.PI / 2; sp.position.set(-W / 2 - 0.06, H - 0.2, L * 0.12); g.add(sp); // A-pillar spotlight
@@ -10855,7 +10897,7 @@ function emergVehicle(x, z, rot, type) {
   g.position.set(x, 0, z); g.rotation.y = rot; scene.add(g); EMERG.list.push(g);
   if (!EMERG.lights) { // all emergency lights flash together: red then blue, with white strobes
     EMERG.lights = true; const M = emergMats();
-    animated.push({ u() { const t = performance.now() % 900, a = t < 450; const blink = (t % 150) < 75; M.lr.emissiveIntensity = a ? (blink ? 5 : 1.5) : 0.15; M.lb.emissiveIntensity = !a ? (blink ? 5 : 1.5) : 0.15; M.lw.emissiveIntensity = (t % 300) < 40 ? 4 : 0.2; M.amber.emissiveIntensity = t < 450 ? 2 : 0.3; } });
+    animated.push({ u() { const t = performance.now() % 900; POLICE_FLASH = policeFlash(M); M.amber.emissiveIntensity = t < 450 ? 2 : 0.3; } });
   }
   return src.userData;
 }
@@ -11574,10 +11616,12 @@ const KN_CELL = 24;
 function knReg(it) { KNOCK.items.push(it); it.i = KNOCK.items.length - 1; const k = Math.floor(it.x / KN_CELL) + ',' + Math.floor(it.z / KN_CELL); if (!KNOCK.grid.has(k)) KNOCK.grid.set(k, []); KNOCK.grid.get(k).push(it); }
 // a street lamp: pole, arm reaching (ax, az), lamp head; style 'city' (square pole) or 'res' (round pole)
 function knockLamp(x, z, ax, az, style, warm = true) {
+  if (onRoad(x, z) || onRoad(x + 0.3, z) || onRoad(x - 0.3, z) || onRoad(x, z + 0.3) || onRoad(x, z - 0.3)) return; // never in the road
   addCol(x - 0.14, z - 0.14, x + 0.14, z + 0.14, 7, 'pole'); const col = colliders[colliders.length - 1];
   knReg({ kind: 'lamp', style, x, z, ry: Math.atan2(ax, az) - Math.PI / 2, warm, col, down: false });
 }
 function knockMailbox(x, z, ry, color) {
+  if (onRoad(x, z)) return;
   addCol(x - 0.15, z - 0.15, x + 0.15, z + 0.15, 1.3, 'mailbox'); const col = colliders[colliders.length - 1];
   knReg({ kind: 'mail', x, z, ry, color, col, down: false });
 }
@@ -11661,14 +11705,14 @@ function knElectric(x, z) {
   if (!KN_LIGHT) { KN_LIGHT = new THREE.PointLight(0x9ad8ff, 0, 16, 1.6); scene.add(KN_LIGHT); }
   const mat = new THREE.LineBasicMaterial({ color: 0xcfeeff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
   const lines = []; for (let i = 0; i < 3; i++) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(10 * 3), 3)); const l = new THREE.Line(g, mat); l.frustumCulled = false; scene.add(l); lines.push(l); }
-  KNOCK.arcs.push({ x, z, t: 0, dur: 3.2, lines, mat, sparkT: 0 });
+  KNOCK.arcs.push({ x, z, t: 0, dur: 3.0, lines, mat, sparkT: 0 });
 }
 function knUpdate(dt) {
   if (!KNOCK.built) { if (state === 'play' || state === 'menu') knBuild(); return; }
   // falling poles: gravity tips them over, a bounce, then they lie there
   for (let i = KNOCK.falls.length - 1; i >= 0; i--) { const f = KNOCK.falls[i]; f.t += dt;
     if (f.fly) { f.vy -= 9.8 * dt; f.g.position.x += f.vx * dt; f.g.position.y += f.vy * dt; f.g.position.z += f.vz * dt; f.g.rotation.x += f.sx * dt; f.g.rotation.z += f.sz * dt; if (f.g.position.y < 1.28) { f.g.position.y = 1.28; f.vy = Math.abs(f.vy) * 0.25; f.vx *= 0.6; f.vz *= 0.6; f.sx *= 0.5; f.sz *= 0.5; } }
-    else if (f.a < Math.PI / 2) { f.w += (9.8 * 1.5 / f.h) * Math.sin(f.a + 0.08) * dt; f.a += f.w * dt; if (f.a >= Math.PI / 2) { f.a = Math.PI / 2 - 0.03; f.w = -f.w * 0.18; if (Math.abs(f.w) < 0.12) f.w = 0; if (f.kind === 'lamp') { AU.hit && AU.hit(0.8, 120, 0.35); AU.glass && AU.glass(); const tx = f.x + f.dx * 7, tz = f.z + f.dz * 7; FX.sparks && FX.sparks(tx, 0.3, tz, 14); if (Math.hypot(tx - camera.position.x, tz - camera.position.z) < 40) shakeAmt = Math.max(shakeAmt, 0.15); } } f.g.quaternion.setFromAxisAngle(f.axis, f.a); }
+    else if (!f.landed) { f.w += (9.8 * 1.5 / f.h) * Math.sin(f.a + 0.08) * dt; f.a += f.w * dt; if (f.a >= Math.PI / 2) { f.a = Math.PI / 2 - 0.03; f.w = -f.w * 0.18; f.bounces = (f.bounces || 0) + 1; if (Math.abs(f.w) < 0.12 || f.bounces > 1) { f.w = 0; f.landed = true; f.a = Math.PI / 2 - 0.02; } if (f.kind === 'lamp' && f.bounces === 1) { AU.hit && AU.hit(0.8, 120, 0.35); AU.glass && AU.glass(); const tx = f.x + f.dx * 7, tz = f.z + f.dz * 7; FX.sparks && FX.sparks(tx, 0.3, tz, 14); if (Math.hypot(tx - camera.position.x, tz - camera.position.z) < 40) shakeAmt = Math.max(shakeAmt, 0.15); } } f.g.quaternion.setFromAxisAngle(f.axis, f.a); }
     if (f.t > 40) { scene.remove(f.g); KNOCK.falls.splice(i, 1); }
   }
   // paper: flutters down, rocking side to side, settles on the ground
@@ -11690,6 +11734,64 @@ function knUpdate(dt) {
 }
 animated.push({ u(dt) { knUpdate(dt); } });
 window.__KNOCK = KNOCK;
+// ============================================================================
+//  TRAFFIC LIGHTS: a signal on every corner of a town crossing, on a mast arm
+//  over the road; they cycle green → yellow → red, one road then the other.
+//  (Instanced: a few draw calls for every signal in the state.)
+// ============================================================================
+const SIG = { list: [], built: false, t: 0 };
+function signalAt(I) {
+  const ph = ((Math.round(I.x / 11) * 7 + Math.round(I.z / 13) * 3) % 17) / 17 * 21; // each crossing starts at its own point in the cycle
+  const heads = [];
+  for (const [sx, sz, axis] of [[1, 1, 'z'], [-1, -1, 'z'], [1, -1, 'x'], [-1, 1, 'x']]) {
+    const x = I.x + sx * (I.wx / 2 + 1.6), z = I.z + sz * (I.wz / 2 + 1.6);
+    if (onRoad(x, z)) continue;
+    const ry = axis === 'z' ? (sz > 0 ? Math.PI : 0) : (sx > 0 ? -Math.PI / 2 : Math.PI / 2); // the arm reaches out over the road it controls
+    addCol(x - 0.13, z - 0.13, x + 0.13, z + 0.13, 6);
+    heads.push({ x, z, ry, axis, arm: Math.min(4.2, (axis === 'z' ? I.wx : I.wz) / 2 + 0.6) });
+  }
+  SIG.list.push({ x: I.x, z: I.z, ph, heads, state: { x: -1, z: -1 } });
+}
+function sigBuild() {
+  SIG.built = true; if (!SIG.list.length) return;
+  const all = []; for (const s of SIG.list) for (const h of s.heads) all.push([s, h]);
+  const n = all.length, M4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), pos = new THREE.Vector3();
+  const metal = std({ color: 0x3a3d42, roughness: 0.45, metalness: 0.7 }), housing = std({ color: 0x1a1b1d, roughness: 0.5 }), plate = std({ color: 0xd8b020, roughness: 0.6 });
+  const mk = (geo, mat, cast = true) => { const im = new THREE.InstancedMesh(geo, mat, n); im.frustumCulled = false; im.castShadow = cast; im.userData.dynamic = true; scene.add(im); return im; };
+  const pole = mk(new THREE.CylinderGeometry(0.1, 0.13, 5.6, 8).translate(0, 2.8, 0), metal);
+  const arm = mk(new THREE.BoxGeometry(0.12, 0.12, 1).translate(0, 5.3, 0.5), metal);
+  const head = mk(new THREE.BoxGeometry(0.4, 1.12, 0.32), housing), back = mk(new THREE.BoxGeometry(0.66, 1.4, 0.03), plate);
+  const lensG = new THREE.CircleGeometry(0.12, 16), lens = ['r', 'y', 'g'].map(() => { const m = new THREE.InstancedMesh(lensG, new THREE.MeshBasicMaterial({ color: 0xffffff }), n * 2); m.frustumCulled = false; m.userData.dynamic = true; scene.add(m); return m; });
+  const visor = mk(new THREE.CylinderGeometry(0.14, 0.14, 0.18, 10, 1, true, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2), housing, false);
+  all.forEach(([s, h], i) => {
+    q.setFromAxisAngle(up, h.ry); pos.set(h.x, 0, h.z); M4.compose(pos, q, one); pole.setMatrixAt(i, M4);
+    M4.compose(pos, q, new THREE.Vector3(1, 1, h.arm)); arm.setMatrixAt(i, M4);
+    const hx = h.x + Math.sin(h.ry) * (h.arm - 0.2), hz = h.z + Math.cos(h.ry) * (h.arm - 0.2), hq = new THREE.Quaternion().setFromAxisAngle(up, h.ry + Math.PI / 2); // the head faces down its road
+    M4.compose(new THREE.Vector3(hx, 4.55, hz), hq, one); head.setMatrixAt(i, M4); back.setMatrixAt(i, M4); visor.setMatrixAt(i, M4);
+    h.lens = [];
+    for (let k = 0; k < 3; k++) for (const f of [1, -1]) { // lenses on both faces: red on top, then yellow, green
+      const fx = Math.sin(h.ry + Math.PI / 2) * 0.165 * f, fz = Math.cos(h.ry + Math.PI / 2) * 0.165 * f, lq = new THREE.Quaternion().setFromAxisAngle(up, h.ry + Math.PI / 2 + (f < 0 ? Math.PI : 0));
+      const idx = i * 2 + (f > 0 ? 0 : 1); M4.compose(new THREE.Vector3(hx + fx, 4.9 - k * 0.34, hz + fz), lq, one); lens[k].setMatrixAt(idx, M4); h.lens.push([k, idx]);
+    }
+  });
+  SIG.mesh = { lens };
+}
+const SIG_ON = [new THREE.Color(2.2, 0.18, 0.12), new THREE.Color(2.2, 1.5, 0.15), new THREE.Color(0.2, 2.2, 0.6)], SIG_OFF = [new THREE.Color(0.22, 0.04, 0.04), new THREE.Color(0.22, 0.17, 0.03), new THREE.Color(0.03, 0.18, 0.07)];
+// lens k: 0 red (top), 1 yellow, 2 green. 21 s cycle: z road green 8 s, yellow 2.5, all red 0.5; then the x road
+function sigLight(t, axis) { const c = ((t % 21) + 21) % 21, z = axis === 'z'; const ph = z ? c : (c + 10.5) % 21; return ph < 8 ? 2 : ph < 10.5 ? 1 : 0; }
+function updateSignals(dt) {
+  if (!SIG.built) { if (state === 'play' || state === 'menu') sigBuild(); return; }
+  if (!SIG.mesh) return;
+  SIG.t -= dt; if (SIG.t > 0) return; SIG.t = 0.25;
+  const now = performance.now() / 1000; let dirty = false;
+  for (const s of SIG.list) {
+    for (const axis of ['x', 'z']) { const L = sigLight(now + s.ph, axis); if (s.state[axis] === L) continue; s.state[axis] = L; dirty = true;
+      for (const h of s.heads) if (h.axis === axis) for (const [k, idx] of h.lens) SIG.mesh.lens[k].setColorAt(idx, k === L ? SIG_ON[k] : SIG_OFF[k]); }
+  }
+  if (dirty) for (const m of SIG.mesh.lens) if (m.instanceColor) m.instanceColor.needsUpdate = true;
+}
+animated.push({ u(dt) { updateSignals(dt); } });
+window.__SIG = SIG;
 // ============================================================================
 //  SAVE SLOTS: every game you save is kept. Continue lists them all (where you
 //  were, your cash, when); pick one and you're back in that world.
@@ -11823,7 +11925,7 @@ function policeCarModel() {
     const d = new THREE.Mesh(new THREE.PlaneGeometry(1.16, 0.58), M.trooper); d.position.set(s * (W / 2 + 0.02), 0.78, 0.15); d.rotation.y = s * Math.PI / 2; if (s < 0) d.scale.x = -1; b.add(d);
   }
   const rr = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.22), M.policeRear); rr.position.set(0, 0.82, -L / 2 - 0.02); rr.rotation.y = Math.PI; b.add(rr);
-  emLightBar(b, M, H + 0.03, -0.15, W * 0.78, 0.28);
+  policeLightBar(b, M, H + 0.03, -0.15, W * 0.82, true); policeDetails(b, L, W, H, M, true);
   emBox(b, W * 0.7, 0.05, 0.06, M.black, 0, 0.5, L / 2 + 0.16); emBox(b, W * 0.7, 0.05, 0.06, M.black, 0, 0.78, L / 2 + 0.16);
   for (const s of [-1, 1]) emBox(b, 0.06, 0.4, 0.06, M.black, s * W * 0.3, 0.64, L / 2 + 0.16);
   return m;
@@ -12052,7 +12154,17 @@ function sirenUpdate() {
   const yelp = nd < 45, ph = performance.now() / 1000, f = yelp ? 900 + 600 * Math.abs(((ph * 3.2) % 2) - 1) : 650 + 750 * (0.5 - 0.5 * Math.cos(ph * TAU / 4.2));
   SIREN.o.frequency.setTargetAtTime(f, t, 0.03); SIREN.g.gain.setTargetAtTime(vol, t, 0.1);
 }
+let POL_LIGHTS = null;
+function policeGlowLights() { // red and blue light thrown onto the street by the nearest cruiser
+  if (!POL_LIGHTS) { POL_LIGHTS = [new THREE.PointLight(0xff2030, 0, 22, 1.6), new THREE.PointLight(0x2a5aff, 0, 22, 1.6)]; for (const l of POL_LIGHTS) scene.add(l); }
+  let best = null, bd = 60; for (const u of POL.units) { const d = Math.hypot(u.v.x - camera.position.x, u.v.z - camera.position.z); if (d < bd) { bd = d; best = u; } }
+  if (!best) { POL_LIGHTS[0].intensity = POL_LIGHTS[1].intensity = 0; return; }
+  const v = best.v, [lx, lz] = v.toWorld(0.5, -0.2), [rx, rz] = v.toWorld(-0.5, -0.2);
+  POL_LIGHTS[0].position.set(lx, 2.2, lz); POL_LIGHTS[1].position.set(rx, 2.2, rz);
+  POL_LIGHTS[0].intensity = POLICE_FLASH.L2 ? 14 : 0; POL_LIGHTS[1].intensity = POLICE_FLASH.R2 ? 14 : 0;
+}
 function updatePolice(dt) {
+  policeGlowLights();
   if (POL.taseT > 0) { POL.taseT -= dt; if (POL.taseT <= 0 && TASE_LINE) TASE_LINE.visible = false; }
   if (P.tased > 0) { P.tased -= dt; if (Math.random() < dt * 6) FX.sparks && FX.sparks(P.x, 0.4, P.z, 2); }
   if (state !== 'play' || !MS.free) { if (POL.units.length && !MS.free) clearPolice(); sirenUpdate(); return; }
