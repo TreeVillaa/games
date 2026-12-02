@@ -180,6 +180,11 @@
   body.roadster.incar #tThrust, body.roadster.inair #tThrust { display: flex !important; }
   #tHop { display: none; right: 214px; bottom: max(18px, env(safe-area-inset-bottom)); width: 76px; height: 76px; border-radius: 16px; background: rgba(150,40,200,.6); font: 900 .8rem system-ui; }
   body.hydro.incar #tHop { display: flex !important; }
+  #tSurrender { display: none; left: 50%; transform: translateX(-50%); top: calc(max(10px, env(safe-area-inset-top)) + 64px); width: auto; height: 40px; padding: 0 16px; border-radius: 20px; background: rgba(30,60,160,.75); font: 900 .72rem system-ui; letter-spacing: .08em; }
+  body.wanted #tSurrender { display: flex !important; }
+  body:not(.wanted) #btnSurrender { display: none; }
+  #wanted.search svg.on { animation: wsearch 0.9s steps(2) infinite; }
+  @keyframes wsearch { 50% { opacity: .25; } }
   /* lowrider switch box: each switch raises that side and keeps it up (lit = up) */
   #hydBox { display: none; position: fixed; right: 190px; bottom: calc(max(18px, env(safe-area-inset-bottom)) + 84px); width: 124px; height: 124px; z-index: 30; }
   body.hydro.incar #hydBox { display: block; }
@@ -401,6 +406,7 @@
     <button class="btn" data-cycle="quality">Graphics quality: <span class="val" id="vQuality"></span></button>
     <button class="btn" data-cycle="sound">Sound: <span class="val" id="vSound"></span></button>
     <button class="btn" data-cycle="music">Menu music: <span class="val" id="vMusic"></span></button>
+    <button class="btn" data-cycle="mapFlash">Police flash on minimap: <span class="val" id="vMapFlash"></span></button>
     <button class="btn step" data-cycle="sens"><span class="lbl">Look sensitivity</span><span class="stepper"><span class="sb" data-d="-1">&minus;</span><span class="val" id="vSens"></span><span class="sb" data-d="1">+</span></span></button>
     <button class="btn step" data-cycle="aimSens"><span class="lbl">Aim sensitivity</span><span class="stepper"><span class="sb" data-d="-1">&minus;</span><span class="val" id="vAimSens"></span><span class="sb" data-d="1">+</span></span></button>
     <button class="btn" data-cycle="autoAim">Auto aim (lock onto targets): <span class="val" id="vAutoAim"></span></button>
@@ -410,7 +416,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.02-0552</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.02-0626</div>
   </div>
 </div>
 
@@ -480,6 +486,7 @@
     <button class="btn primary" data-act="resume" data-back>Resume</button>
     <button class="btn" data-act="settings">Settings</button>
     <button class="btn" data-act="howto">How to Play</button>
+    <button class="btn" data-act="surrender" id="btnSurrender">Surrender to police ($6,000)</button>
     <button class="btn" data-act="save" id="btnSave">Save Game</button>
     <button class="btn" data-act="repair" id="btnRepair"><svg viewBox="0 0 32 32" aria-hidden="true" class="ic"><path d="M21 4a7 7 0 0 0-6.6 9.3L4.8 22.9a2.6 2.6 0 0 0 3.7 3.7l9.6-9.6A7 7 0 0 0 27.6 10l-4 4-4.2-1.2L18.2 8.6l4-4A7 7 0 0 0 21 4z" fill="currentColor"/></svg> Repair Car</button>
     <button class="btn" data-act="restart" id="btnRestart">Restart Mission</button>
@@ -571,6 +578,7 @@
   <button class="tb" id="tStomp"><svg viewBox="0 0 32 32" aria-hidden="true" class="ic"><path fill="currentColor" d="M9 3h8v12l8 4c2 1 3 2.5 3 4.5V26H6V20c0-2 1-3 3-4z"/><rect x="5" y="26" width="24" height="3" rx="1" fill="currentColor" opacity=".7"/></svg><span>STOMP</span></button>
   <button class="tb" id="tThrust"><span>THRUST</span></button>
   <button class="tb" id="tHop"><span>HOP</span></button>
+  <button class="tb" id="tSurrender"><span>SURRENDER</span></button>
   <div id="hydBox"><button id="hs_f" class="hs">FRONT</button><button id="hs_l" class="hs">LEFT</button><button id="hs_r" class="hs">RIGHT</button><button id="hs_b" class="hs">BACK</button></div>
   <button class="tb" id="tLeft"><svg viewBox="0 0 32 32" aria-hidden="true" class="ic" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L10 16l10 10"/></svg></button>
   <button class="tb" id="tRight"><svg viewBox="0 0 32 32" aria-hidden="true" class="ic" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6l10 10-10 10"/></svg></button>
@@ -5963,6 +5971,7 @@ document.addEventListener('click', e => {
   if (a === 'play') { AU.musicOn(); refreshMissionList(); show('missions'); }
   else if (a === 'm1') { const id = 1; MS.next = id; fillBrief(id); show('brief'); }
   else if (a === 'continue') openSlots();
+  else if (a === 'surrender') { resumeGame(); surrender(); }
   else if (a === 'save') { if (MS.free) { saveGame(); resumeGame(); } else toast('SAVE IN FREE ROAM', 1.6); }
   else if (a === 'freeroam') startFreeRoam();
   else if (a === 'buyGun') buyGun(b.dataset.g);
@@ -6000,6 +6009,7 @@ function sensIdx(v) { let b = 0; for (let i = 1; i < SENS_STEPS.length; i++) if 
 function cycleSetting(k, d) {
   if (k === 'quality') { settings.quality = QORDER[(QORDER.indexOf(settings.quality) + d + 4) % 4]; applyQuality(); }
   if (k === 'sound') { settings.sound = !settings.sound; AU.setOn(settings.sound); }
+  if (k === 'mapFlash') settings.mapFlash = settings.mapFlash === false;
   if (k === 'music') { settings.music = !settings.music; if (settings.music) { AU.init(); AU.musicOn(); } else AU.musicOff(); }
   if (k === 'sens' || k === 'aimSens') { const i = sensIdx(settings[k] ?? 1); settings[k] = SENS_STEPS[clamp(i + d, 0, SENS_STEPS.length - 1)]; }
   if (k === 'autoAim') { settings.autoAim = settings.autoAim === false; if (!settings.autoAim && W) W.lock = null; }
@@ -6016,7 +6026,7 @@ function refreshSettings() {
   $('qualNote').textContent = QUAL[settings.quality].note;
   $('vGore').textContent = ({ low: '1 — Low', medium: '1 — Low', high: '2 — High', ultra: '3 — Ultra' })[settings.gore] || '3 — Ultra';
   $('fps').classList.toggle('hidden', !settings.fps);
-  $('vMusic').textContent = settings.music ? 'On' : 'Off';
+  $('vMusic').textContent = settings.music ? 'On' : 'Off'; if ($('vMapFlash')) $('vMapFlash').textContent = settings.mapFlash === false ? 'Off' : 'On';
   $('vInvert').textContent = settings.invertY ? 'On' : 'Off';
   $('vAutoRes').textContent = settings.autoRes === false ? 'Off (always full)' : 'On';
   $('vControls').textContent = ({ auto: 'Auto (' + ({ mobile: 'Mobile', computer: 'Computer', console: 'Console' })[ctrlMode()] + ')', mobile: 'Mobile (touch)', computer: 'Computer (keyboard + mouse)', console: 'Console (controller)' })[settings.controls || 'auto'];
@@ -6816,8 +6826,10 @@ function drawMinimap() {
     mg.fill(); mg.fillStyle = '#ff4040'; mg.beginPath(); mg.arc(guard.x - px, guard.z - pz, 1.6, 0, TAU); mg.fill();
   }
   drawMiniPOIs(mg, px, pz, k, S * 0.75 / k);
+  drawMiniPolice(mg, px, pz, k);
   for (const e of MS2.ents) if (!e.dead) { mg.fillStyle = '#ff3030'; mg.strokeStyle = '#000'; mg.lineWidth = 1.5 / k; mg.beginPath(); mg.arc(e.x - px, e.z - pz, 3 / k + 1.2, 0, TAU); mg.fill(); mg.stroke(); }
   mg.restore();
+  drawMiniFlash(mg, S);
   // target blip
   const tg = missionTarget();
   if (tg) {
@@ -10016,13 +10028,13 @@ function updateWanted(dt) {
   if (WANTED.n <= 0) return;
   const inStolen = AIR.ac && AIR.ac.stolen;
   WANTED.t += inStolen ? 0 : dt; WANTED.flash = Math.max(0, WANTED.flash - dt);
-  if (WANTED.t > 120) { WANTED.n--; WANTED.t = 95; renderWanted(); }
+  // (stars are lost by escaping the search now: see updatePolice)
   $('wanted').classList.toggle('flash', WANTED.flash > 0);
 }
 function renderWanted() {
   const el = $('wanted'); if (!el) return;
   let h = ''; for (let i = 0; i < 6; i++) h += `<svg viewBox="0 0 24 24" class="${i < WANTED.n ? 'on' : ''}"><path d="M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7L12 17.3 5.8 20.9l1.6-7L2 9.2l7.1-.6z"/></svg>`;
-  el.innerHTML = h; el.classList.toggle('hidden', WANTED.n <= 0);
+  el.innerHTML = h; el.classList.toggle('hidden', WANTED.n <= 0); document.body.classList.toggle('wanted', WANTED.n > 0);
 }
 // ============================================================================
 //  AIRPORT PEOPLE: travellers with luggage, armed security
@@ -11738,9 +11750,9 @@ window.__slots = getSlots;
 //   5-6     : + police and SWAT helicopters with shooters.
 //  Sirens, light bars, cops get out of their cars, chase on foot and in cars.
 // ============================================================================
-const POL = { units: [], cops: [], helis: [], lethal: false, spawnT: 0, bust: null, sirenT: 0 };
+const POL = { units: [], cops: [], helis: [], lethal: false, spawnT: 0, bust: null, sirenT: 0, pool: { car: [], swat: [] }, copPool: { cop: [], swat: [] }, dispatchT: 0 };
 let STEER_SIGN = -1; // +steer turns the car toward smaller headings
-const COP_MAX_UNITS = { 0: 0, 1: 1, 2: 3, 3: 10, 4: 10, 5: 10, 6: 10 };
+const COP_MAX_UNITS = { 0: 0, 1: 1, 2: 2, 3: 4, 4: 4, 5: 4, 6: 5 }; // kept small: a readable chase, smooth on phones
 // ---------------------------------------------------------------- uniforms (added to makePerson through o.gear)
 let GEAR_TEX = {};
 function gearText(txt, bg, fg) { const k = txt + bg; if (GEAR_TEX[k]) return GEAR_TEX[k]; return (GEAR_TEX[k] = signTex(256, 64, (g, w, h) => { g.fillStyle = bg; g.fillRect(0, 0, w, h); g.fillStyle = fg; g.font = '900 46px Arial Black, Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, w / 2, h / 2 + 2); })); }
@@ -11862,14 +11874,15 @@ function makeCop(kind, x, z, h) {
   const swat = kind === 'swat', R = Math.random;
   const o = swat ? { skin: COP_SKIN[(R() * 5) | 0], shirt: 0x1a1a1c, pants: 0x1e1f22, shoes: 0x0c0c0c, sole: 0x111111, hair: 0x15110e, longSleeve: true, bulk: 1.15, lo: true, gear: 'swat' }
     : { skin: COP_SKIN[(R() * 5) | 0], shirt: 0x1a2436, pants: 0x1a2436, shoes: 0x0c0c0c, sole: 0x111111, hair: [0x15110e, 0x3a2a1a, 0x101010][(R() * 3) | 0], longSleeve: true, badge: true, bulk: 1.05 + R() * 0.1, lo: true, gear: 'police', female: R() < 0.2 };
-  const m = makePerson(o); scene.add(m.root);
-  const gun = swat ? buildRifle() : buildGlock(); mountGun(m, gun);
+  const pl = POL.copPool[swat ? 'swat' : 'cop'], reuse = pl.length ? pl.pop() : null;
+  const m = reuse ? reuse.m : makePerson(o); scene.add(m.root); if (reuse) { restorePose(m); m.root.visible = true; if (m.shadow) m.shadow.visible = true; }
+  const gun = reuse ? reuse.gun : swat ? buildRifle() : buildGlock(); if (!reuse) mountGun(m, gun);
   const e = { m, x, z, h, kind: swat ? 'swat' : 'cop', armed: true, gun, state: 'chase', t: 0, y: 0, vx: 0, vz: 0, fall: 0, spd: 0, hp: 3, dead: false, alerted: true, clutch: 0, stagger: 0, cool: 1 + R(), aim: 0, female: o.female, armor: swat ? 2.6 : 1.25, taseCool: 1 + R() * 2, cop: true, lineT: 1 + R() * 3 };
   POL.cops.push(e); return e;
 }
 function spawnUnit(type) {
-  const s = lawSpot(140, 230); if (!s) return null;
-  const swat = type === 'swat', m = swat ? swatTruckModel() : policeCarModel();
+  const s = lawSpot(240, 380); if (!s) return null;
+  const swat = type === 'swat', pool = POL.pool[swat ? 'swat' : 'car'], m = pool.length ? pool.pop() : swat ? swatTruckModel() : policeCarModel(); // reuse parked models: building new ones mid-chase stutters
   const px = P.inCar ? car.x : P.x, pz = P.inCar ? car.z : P.z, h = Math.atan2(px - s.x, pz - s.z);
   const v = new Vehicle(m, s.x, s.z, h); v.lightsOn = true; v.police = true; v.input = { steer: 0, thr: 0, brk: 0, hand: 0 };
   m.driver && (m.driver.visible = true); scene.add(m.group);
@@ -11881,19 +11894,22 @@ function spawnHeli(kind) {
   const px = P.inCar ? car.x : P.x, pz = P.inCar ? car.z : P.z, a = Math.random() * TAU;
   POL.helis.push({ m, kind, x: px + Math.sin(a) * 260, z: pz + Math.cos(a) * 260, y: 70, h: 0, ang: a, cool: 3, hp: 18, dead: false });
 }
+function retireUnit(u) { scene.remove(u.v.m.group); const pl = POL.pool[u.swat ? 'swat' : 'car']; if (pl.length < 6) pl.push(u.v.m); }
+function retireCop(e) { scene.remove(e.m.root); if (e.m.hair) scene.remove(e.m.hair.mesh); e.rag = null; const pl = POL.copPool[e.kind]; if (pl && pl.length < 10) pl.push({ m: e.m, gun: e.gun }); }
 function clearPolice() {
-  for (const u of POL.units) scene.remove(u.v.m.group);
-  for (const e of POL.cops) { scene.remove(e.m.root); if (e.m.hair) scene.remove(e.m.hair.mesh); }
+  for (const u of POL.units) retireUnit(u);
+  for (const e of POL.cops) retireCop(e);
   for (const hh of POL.helis) scene.remove(hh.m.g);
   POL.units.length = 0; POL.cops.length = 0; POL.helis.length = 0; POL.lethal = false; POL.bust = null;
 }
 // ---------------------------------------------------------------- the pursuit
-function wantUnits() { const n = WANTED.n; return { cars: Math.min(COP_MAX_UNITS[n] || 0, n >= 4 ? 6 : 99), swat: n >= 4 ? 2 : 0, helis: n >= 5 ? (n >= 6 ? 2 : 2) : 0 }; }
+function wantUnits() { const n = WANTED.n; return { cars: COP_MAX_UNITS[n] || 0, swat: n >= 6 ? 2 : n >= 4 ? 1 : 0, helis: n >= 6 ? 2 : n >= 5 ? 1 : 0 }; }
 function copLethal() { return POL.lethal || WANTED.n >= 3; }
 function driveUnit(u, dt) {
   const v = u.v; u.t += dt;
   const tx = P.inCar ? car.x + car.vx * 0.6 : P.air ? P.air.x : P.x, tz = P.inCar ? car.z + car.vz * 0.6 : P.air ? P.air.z : P.z;
   const dx = tx - v.x, dz = tz - v.z, d = Math.hypot(dx, dz);
+  u.losT = (u.losT || 0) - dt; if (u.losT <= 0) { u.losT = 0.5; if (d < 75 && !losBlocked(v.x, v.z, tx, tz, 1.4)) WANTED.seenT = 0; }
   // close to a player on foot (or the player stopped): park and get out
   if (!u.out && !P.inCar && !P.air && d < 60) { u.nearT = (u.nearT || 0) + dt; } else u.nearT = 0;
   if (!u.out && ((!P.inCar && !P.air && (d < 26 || (d < 60 && (v.speed < 3 || u.nearT > 2.5)))) || (P.inCar && car.speed < 2 && d < 14))) { u.out = true; v.input = { steer: 0, thr: 0, brk: 1, hand: 1 }; crewOut(u); }
@@ -11944,10 +11960,12 @@ function tasePlayer(e) {
   startRagdoll(pe, (P.x - e.x) * 0.15, 0.6, (P.z - e.z) * 0.15, 'ko', 0); P.bail = 5.5; P.tased = 5.5; shakeAmt = Math.max(shakeAmt, 0.25);
   FX.sparks && FX.sparks(P.x, 1.1, P.z, 12); toast('TASED!', 1.2);
 }
-function bustPlayer() {
+function bustPlayer(setFine, title) {
   if (POL.bust || P.dead) return; POL.bust = { t: 0 };
+  $('busted').querySelector('.dr').textContent = title || 'BUSTED';
   $('busted').classList.remove('hidden'); document.body.classList.add('dead');
-  const fine = Math.min(5000, Math.floor(save.cash * 0.1)); save.cash = Math.max(0, save.cash - fine); store.set('sl.save', save);
+  if (P.inCar) { exitCar(false); }
+  const fine = setFine != null ? Math.min(setFine, save.cash) : Math.min(5000, Math.floor(save.cash * 0.1)); save.cash = Math.max(0, save.cash - fine); store.set('sl.save', save);
   AU.fail && setTimeout(() => AU.fail(), 400);
   setTimeout(() => fadeOut(() => {
     $('busted').classList.add('hidden'); document.body.classList.remove('dead');
@@ -11956,7 +11974,7 @@ function bustPlayer() {
     const x = best ? best.x + 14 : HOME.x, z = best ? best.z + 14 : HOME.z;
     if (P.ent && P.ent.rag) P.ent.rag = null; P.ent = null; P.bail = 0; P.tased = 0; P.dead = false; P.hp = 100; P.inCar = false; P.air = null;
     restorePose(player); player.root.visible = true; player.shadow.visible = true; const p = { x, z }; pushCircle(p, 0.4); P.x = p.x; P.z = p.z; player.root.position.set(P.x, 0, P.z);
-    document.body.classList.remove('incar', 'inair'); WANTED.n = 0; renderWanted(); clearPolice();
+    document.body.classList.remove('incar', 'inair'); WANTED.n = 0; WANTED.want = 0; renderWanted(); clearPolice();
     toast('RELEASED ON BAIL' + (fine ? ' · FINE -$' + fine.toLocaleString('en-US') : ''), 3); fadeIn();
   }), 4200);
 }
@@ -11988,7 +12006,7 @@ function updateCop(e, dt, lethal) {
     while (e.ri < e.route.length - 1 && Math.hypot(e.route[e.ri].x - e.x, e.route[e.ri].z - e.z) < 3) e.ri++;
     const w = e.route[Math.min(e.ri, e.route.length - 1)]; th = Math.atan2(w.x - e.x, w.z - e.z);
   } else e.route = null;
-  if (see) WANTED.t = Math.min(WANTED.t, 40); // they've got eyes on you: the stars don't drop
+  if (see) WANTED.seenT = 0; // they've got eyes on you: the search clock resets
   e.h += wrapA(th - e.h) * Math.min(1, dt * 6);
   e.lineT -= dt; if (e.lineT <= 0 && see && d < 30) { e.lineT = 4 + Math.random() * 5; copSay(e, e.kind === 'swat' ? ['Target in sight!', 'Drop it! Now!', 'Suspect is armed!', 'Flank left!'] : lethal ? ['Shots fired! Shots fired!', 'Officer needs assistance!', 'Drop the weapon!', 'Take cover!'] : ['Stop resisting!', 'Get down on the ground!', "You're under arrest!", 'Taser! Taser!']); }
   // arrest: you're down from the taser (or stopped in a car) and an officer reaches you
@@ -12014,7 +12032,7 @@ function updateHeli(hh, dt, lethal) {
   hh.m.g.position.set(hh.x, hh.y, hh.z); hh.m.g.rotation.set(0.12, hh.h, Math.sin(gameT * 0.7) * 0.05);
   if (hh.m.rotor) hh.m.rotor.rotation.y += dt * 30; if (hh.m.tail) hh.m.tail.rotation.x += dt * 40;
   if (hh.m.beam) { hh.m.beam.lookAt(px, 0, pz); hh.m.beam.rotateX(-Math.PI / 2); }
-  hh.cool -= dt;
+  hh.cool -= dt; if (Math.hypot(px - hh.x, pz - hh.z) < 95 && !(P.inCar && false)) WANTED.seenT = 0; // the searchlight finds you
   if (lethal && hh.cool <= 0 && Math.hypot(px - hh.x, pz - hh.z) < 90 && !P.dead) { hh.cool = hh.kind === 'swat' ? 0.5 : 0.8; const fake = { x: hh.x, z: hh.z, kind: hh.kind === 'swat' ? 'swat' : 'cop', gun: { muz: hh.m.g }, recoil: 0, shots: 3 };
     if (!P.inCar && !P.air) { // a marksman leaning out of the door
       const m = new THREE.Vector3(hh.x, hh.y + 1, hh.z); AU.gun(0.7, hh.x, hh.z, 'rifle'); const dir = new THREE.Vector3(P.x - m.x, 1.2 - m.y, P.z - m.z).normalize(); muzzleFX(m, dir, 1);
@@ -12027,10 +12045,10 @@ function updateHeli(hh, dt, lethal) {
 let SIREN = null;
 function sirenUpdate() {
   if (!AU.ctx) return;
-  if (!SIREN) { const c = AU.ctx, o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain(); o.type = 'sawtooth'; f.type = 'lowpass'; f.frequency.value = 2400; g.gain.value = 0; o.connect(f); f.connect(g); g.connect(AU.master); o.start(); SIREN = { o, g }; }
+  if (!SIREN) { const c = AU.ctx, o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain(); o.type = 'triangle'; f.type = 'lowpass'; f.frequency.value = 1700; g.gain.value = 0; o.connect(f); f.connect(g); g.connect(AU.master); o.start(); SIREN = { o, g }; }
   let nd = 1e9; for (const u of POL.units) { const d = Math.hypot(u.v.x - camera.position.x, u.v.z - camera.position.z); if (d < nd) nd = d; }
   for (const hh of POL.helis) { const d = Math.hypot(hh.x - camera.position.x, hh.z - camera.position.z) + 30; if (d < nd) nd = d; }
-  const t = AU.ctx.currentTime, on = POL.units.length && state === 'play' && settings.sound, vol = on ? clamp(1 - nd / 260, 0, 1) * 0.07 : 0;
+  const t = AU.ctx.currentTime, on = POL.units.length && state === 'play' && settings.sound, vol = on ? clamp(1 - nd / 220, 0, 1) * 0.045 : 0;
   const yelp = nd < 45, ph = performance.now() / 1000, f = yelp ? 900 + 600 * Math.abs(((ph * 3.2) % 2) - 1) : 650 + 750 * (0.5 - 0.5 * Math.cos(ph * TAU / 4.2));
   SIREN.o.frequency.setTargetAtTime(f, t, 0.03); SIREN.g.gain.setTargetAtTime(vol, t, 0.1);
 }
@@ -12039,18 +12057,28 @@ function updatePolice(dt) {
   if (P.tased > 0) { P.tased -= dt; if (Math.random() < dt * 6) FX.sparks && FX.sparks(P.x, 0.4, P.z, 2); }
   if (state !== 'play' || !MS.free) { if (POL.units.length && !MS.free) clearPolice(); sirenUpdate(); return; }
   if (P.dead || DEATH.on) { if (POL.units.length && DEATH.on) { POL.deadT = (POL.deadT || 0) + dt; if (POL.deadT > 4) { clearPolice(); POL.deadT = 0; } } sirenUpdate(); return; }
-  if (WANTED.n <= 0) { if (POL.units.length || POL.cops.length || POL.helis.length) { POL.calm = (POL.calm || 0) + dt; if (POL.calm > 6) { clearPolice(); POL.calm = 0; } } sirenUpdate(); return; }
+  if (WANTED.n <= 0) { WANTED.want = 0; POL.dispatchT = LITE ? 14 : 10; $('wanted').classList.remove('search');
+    if (POL.units.length || POL.cops.length || POL.helis.length) { POL.calm = (POL.calm || 0) + dt; for (const u of POL.units) u.gone = true; if (POL.calm > 25) { clearPolice(); POL.calm = 0; } else { for (let i = POL.units.length - 1; i >= 0; i--) { const u = POL.units[i]; if (Math.hypot(u.v.x - camera.position.x, u.v.z - camera.position.z) > 90) { retireUnit(u); for (const e of u.cops) { retireCop(e); const k = POL.cops.indexOf(e); if (k >= 0) POL.cops.splice(k, 1); } POL.units.splice(i, 1); } } for (const hh of POL.helis) { hh.y += dt * 12; hh.x += dt * 20; hh.m.g.position.set(hh.x, hh.y, hh.z); } } }
+    sirenUpdate(); return; }
   POL.calm = 0;
+  // stars climb one at a time (about every 22 s) towards how bad it's got
+  if ((WANTED.want || 0) > WANTED.n) { WANTED.upT = (WANTED.upT || 0) + dt; if (WANTED.upT > 22) { WANTED.upT = 0; addWantedRaw(WANTED.n + 1, true); } } else WANTED.upT = 0;
+  // out of sight long enough (hide, or just get far away) and you lose them
+  WANTED.seenT = (WANTED.seenT || 0) + dt;
+  const evade = 26 + WANTED.n * 6;
+  $('wanted').classList.toggle('search', WANTED.seenT > 5);
+  if (WANTED.seenT > evade) { WANTED.n = 0; WANTED.want = 0; WANTED.seenT = 0; renderWanted(); toast('YOU LOST THE COPS', 2.4); sirenUpdate(); return; }
   const lethal = copLethal(), want = wantUnits();
-  // top up the pursuit
+  // dispatch takes a while, then units roll in one at a time from far away
+  POL.dispatchT -= dt; if (POL.dispatchT > 0) { sirenUpdate(); return; }
   POL.spawnT -= dt;
-  if (POL.spawnT <= 0) { POL.spawnT = 0.7;
+  if (POL.spawnT <= 0) { POL.spawnT = 6 + Math.random() * 3;
     const cars = POL.units.filter(u => !u.swat && !u.gone).length, swat = POL.units.filter(u => u.swat && !u.gone).length;
     if (swat < want.swat) spawnUnit('swat'); else if (cars < want.cars) spawnUnit('car');
     if (POL.helis.filter(h => !h.dead).length < want.helis) spawnHeli(POL.helis.length % 2 ? 'swat' : 'police');
   }
   for (const u of POL.units) driveUnit(u, dt);
-  for (let i = POL.units.length - 1; i >= 0; i--) { const u = POL.units[i]; if (u.gone && Math.hypot(u.v.x - camera.position.x, u.v.z - camera.position.z) > 90) { scene.remove(u.v.m.group); for (const e of u.cops) { scene.remove(e.m.root); const k = POL.cops.indexOf(e); if (k >= 0) POL.cops.splice(k, 1); } POL.units.splice(i, 1); } }
+  for (let i = POL.units.length - 1; i >= 0; i--) { const u = POL.units[i]; if (u.gone && Math.hypot(u.v.x - camera.position.x, u.v.z - camera.position.z) > 90) { retireUnit(u); for (const e of u.cops) { retireCop(e); const k = POL.cops.indexOf(e); if (k >= 0) POL.cops.splice(k, 1); } POL.units.splice(i, 1); } }
   for (const e of POL.cops) {
     if (e.dead && !e.counted) { e.counted = true; if (!POL.lethal) { POL.lethal = true; toast('YOU KILLED AN OFFICER — THEY WILL SHOOT TO KILL', 2.6); } addWanted(1); }
     updateCop(e, dt, lethal || e.kind === 'swat');
@@ -12062,7 +12090,40 @@ function updatePolice(dt) {
 animated.push({ u(dt) { updatePolice(dt); } });
 // crimes → stars: shooting someone anywhere, hurting an officer
 { const ops = onPlayerShotPerson; onPlayerShotPerson = function (e) { ops(e); if (e && e.cop) { addWanted(Math.max(2, WANTED.n + (e.dmg >= 3 ? 1 : 0)), true); } else if (!airportAt(e.x, e.z)) addWanted(2, true); }; }
-window.__POL = POL; window.__makeCop = makeCop; window.__steerSign = v => { STEER_SIGN = v; }; window.__spawnUnit = spawnUnit; window.__bust = bustPlayer;
+// stars: the first one comes straight away, the rest build up slowly (see updatePolice); a fresh crime resets the search clock
+const addWantedRaw = addWanted;
+addWanted = function (n, set) {
+  const cur = Math.max(WANTED.want || 0, WANTED.n), target = Math.min(6, set ? Math.max(cur, n) : cur + n);
+  WANTED.want = target; WANTED.seenT = 0;
+  if (WANTED.n === 0 && target > 0) { addWantedRaw(1, true); WANTED.upT = 0; POL.dispatchT = LITE ? 14 : 10; }
+};
+// surrender: hands up, pay $6,000, stars gone
+function surrender() {
+  if (WANTED.n <= 0 || POL.bust || P.dead) return;
+  if (P.inCar && car.speed > 2) { toast('STOP THE CAR FIRST', 1.4); return; }
+  if (P.air) { toast('LAND FIRST', 1.4); return; }
+  bustPlayer(6000, 'SURRENDERED');
+}
+$('tSurrender').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); surrender(); });
+addEventListener('keydown', e => { if (e.code === 'KeyN' && !e.repeat && state === 'play') surrender(); });
+// minimap: police as flashing red/blue dots, and the whole map flashing during a chase (Settings can turn the flash off)
+function drawMiniPolice(mg, px, pz, k) {
+  if (!POL.units.length && !POL.cops.length && !POL.helis.length) return;
+  const red = (performance.now() % 500) < 250;
+  const dot = (x, z, r) => { mg.fillStyle = red ? '#ff2a3a' : '#2a6aff'; mg.strokeStyle = '#fff'; mg.lineWidth = 1.2 / k; mg.beginPath(); mg.arc(x - px, z - pz, r / k + 1, 0, TAU); mg.fill(); mg.stroke(); };
+  for (const u of POL.units) dot(u.v.x, u.v.z, 3.4);
+  for (const e of POL.cops) if (!e.dead) dot(e.x, e.z, 2.2);
+  for (const hh of POL.helis) dot(hh.x, hh.z, 4.5);
+}
+function drawMiniFlash(mg, S) {
+  if (WANTED.n <= 0 || settings.mapFlash === false) return;
+  const red = (performance.now() % 700) < 350;
+  mg.save(); mg.globalAlpha = 0.22; mg.fillStyle = red ? '#ff1a2a' : '#1a4aff'; mg.fillRect(0, 0, S, S); mg.globalAlpha = 1;
+  mg.lineWidth = 8; mg.strokeStyle = red ? '#ff2a3a' : '#2a6aff'; mg.beginPath(); mg.arc(S / 2, S / 2, S / 2 - 4, 0, TAU); mg.stroke(); mg.restore();
+}
+// cop gunfire shares one voice budget: lots of shots at once crackled on phones
+{ const g0 = AU.gun; let last = 0; AU.gun = function (v, x, z, kind) { if (x != null) { const now = performance.now(); if (now - last < 130) return; last = now; v *= 0.8; } return g0.call(this, v, x, z, kind); }; }
+window.__POL = POL; window.__surrender = surrender; window.__polAddW = n => addWanted(n, true); window.__makeCop = makeCop; window.__steerSign = v => { STEER_SIGN = v; }; window.__spawnUnit = spawnUnit; window.__bust = bustPlayer;
 // ============================================================================
 //  PEOPLE TALK: speech bubbles instead of screams, a personality for everyone,
 //  they run from a drawn gun, fight back when you hit them, chat with each
