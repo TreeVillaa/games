@@ -424,7 +424,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.06-0739</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.06-1717</div>
   </div>
 </div>
 
@@ -11012,7 +11012,7 @@ window.__seq = () => seq;
 window.__ucj = dt => updateCarjack(dt);
 
 // ---- the witness-protection house: a brick two-car home on a quiet road outside Fort Worth (walk-in, furnished)
-let SAFEHOUSE = null;
+let SAFEHOUSE = null, BUILDING_SAFE = false;
 function buildSafehouse(cands, ok) {
   const fw = TOWNS.find(t => t.name === 'Fort Worth'), fx = (fw.X1 + fw.X2) / 2, fz = (fw.Z1 + fw.Z2) / 2;
   const list = cands.filter(c => Math.abs(Math.sin(2 * c.rot)) < 0.02 && Math.hypot(c.x - fx, c.z - fz) < 2200 && Math.hypot(c.x - fx, c.z - fz) > 500).sort((a, b) => Math.hypot(a.x - fx, a.z - fz) - Math.hypot(b.x - fx, b.z - fz));
@@ -11020,7 +11020,7 @@ function buildSafehouse(cands, ok) {
     if (MANSIONS.some(m => Math.hypot(m.x - c.x, m.z - c.z) < 90) || MIL_BASES.some(m => Math.hypot(m.x - c.x, m.z - c.z) < 120)) continue;
     if (!ok(c, 22)) continue;
     const d = 12, yard = Math.max(8, Math.hypot(c.x - roadSpot(c.x, c.z).x, c.z - roadSpot(c.x, c.z).z) - d / 2 - 4);
-    const hs = buildHouse(c.x, c.z, c.rot, rng(777), { w: 18, d, brick: true, wallTint: 0xc8a888, roofTint: 0x3a3c40, yard, noTree: false, interior: true });
+    BUILDING_SAFE = true; let hs; try { hs = buildHouse(c.x, c.z, c.rot, rng(777), { w: 18, d, brick: true, wallTint: 0xc8a888, roofTint: 0x3a3c40, yard, noTree: false, interior: true }); } finally { BUILDING_SAFE = false; }
     reserve(c.x - 22, c.z - 22, c.x + 22, c.z + 22);
     SAFEHOUSE = { x: c.x, z: c.z, rot: c.rot, drive: { x: hs.driveway[0], z: hs.driveway[1] } };
     return;
@@ -11321,7 +11321,9 @@ function homeInterior(x, z, rotY, w, d, wallH, doorX, garX, garW, wallKey, wallT
   // where things are, for Mission 2 (couch faces the TV on the left wall; the front door opens into the living room)
   const hw = (lx, lz) => { const [a, b] = W(lx, lz); return { x: a, z: b }; }, hd = (fx, fz) => Math.atan2(W(fx, fz)[0] - W(0, 0)[0], W(fx, fz)[1] - W(0, 0)[1]);
   const rec = { L, couch: hw(cx + 1.2, lvz), couchH: hd(-1, 0), tv: hw(cx - iw / 2 + 0.25, lvz), door: hw(doorX, front), outside: hw(doorX, front + 4), inDir: hd(0, -1), kneel: hw(doorX, front - 2.2), front, doorX, lvz, cx, door3d: HH_DOORS[HH_DOORS.length - 1], bed: hw((bedX + liv) / 2, -front + 2.9), dresser: { lx: liv - 0.45, lz: midZ - 0.9 }, tvFront: hw(cx - iw / 2 + 2.2, lvz) };
-  if (!HOME_INT) HOME_INT = rec; else SAFE_INT = rec; // Travis's house first; the witness-protection house in Fort Worth second
+  // Travis's Westlake house is the one at HOME; any other walk-in house is the witness-protection house in Fort Worth
+  // (the Fort Worth house is built first, so it is flagged while it is built; build order alone mixed them up)
+  if (BUILDING_SAFE) SAFE_INT = rec; else if (!HOME_INT) HOME_INT = rec;
 }
 let HOME_INT = null, SAFE_INT = null;
 // ============================================================================
@@ -13426,6 +13428,7 @@ let FRAMEN = 0; animated.push({ u() { FRAMEN++; } });
     if (extra && 'spd' in extra) return pa(a, dt, extra);
     return pa(a, dt, Object.assign({}, extra || {}, { spd: a._sp }));
   }; }
+window.__mt = () => missionTarget(); window.__homes = () => ({ HOME: [HOME.x, HOME.z], door: HOME_INT && [HOME_INT.door.x, HOME_INT.door.z], safe: SAFE_INT && [SAFE_INT.door.x, SAFE_INT.door.z], SAFEHOUSE: SAFEHOUSE && [SAFEHOUSE.x, SAFEHOUSE.z] });
 // ============================================================================
 //  SOUND FIXES
 //  - a limiter on the master output: many guns at once used to add up past
