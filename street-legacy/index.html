@@ -424,7 +424,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.06-0601</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.06-0651</div>
   </div>
 </div>
 
@@ -435,6 +435,7 @@
     <button class="btn" data-act="m1" id="mBtn1">1 · The Quiet Job <span class="st"></span></button>
     <button class="btn" data-act="m2" id="mBtn2">2 · El Sangre <span class="st"></span></button>
     <button class="btn" data-act="m3" id="mBtn3">3 · Street War <span class="st"></span></button>
+    <button class="btn" data-act="m4" id="mBtn4">4 · End of the Line <span class="st"></span></button>
     <button class="btn primary" data-act="back" data-back>Back</button>
   </div>
 </div>
@@ -2391,6 +2392,7 @@ function poleSign(L, lx, lz, m, w, h, top = 7) {
   signPlane(m, w, h, ...[W(lx, lz - 0.14)].flat().flatMap((v, i) => i ? [v] : [v, top + h / 2]), L.rot + Math.PI);
 }
 function desk(L, lx, lz, ry = 0) { const { P, col } = L; P('wood', boxG(1.6, 0.06, 0.8), lx, 0.76, lz, 0x6a4a32, ry); for (const s of [-0.7, 0.7]) P('steel', boxG(0.06, 0.74, 0.7), lx + s, 0.37, lz, 0x3a3d42, ry); P('dark', boxG(0.55, 0.35, 0.04), lx, 1.0, lz - 0.2, 0x111111, ry); P('emit', boxG(0.5, 0.3, 0.01), lx, 1.0, lz - 0.17, 0xffffff, ry); P('paint', boxG(0.5, 0.06, 0.5), lx, 0.45, lz + 0.7, 0x1c1c1e); P('paint', boxG(0.5, 0.55, 0.06), lx, 0.75, lz + 0.95, 0x1c1c1e); col(lx - 0.8, lz - 0.4, lx + 0.8, lz + 0.4, 0.8); }
+const POLICE_INT = [];
 function policeStation(cx, cz, rot, bw, bd, R) {
   const C = cityMaterials(), L = localPlacer(cx, cz, rot), { P, col, W } = L;
   const w = Math.min(34, bw - 10), d = 18, h = 7, z0 = -bd / 2 + 6;
@@ -2418,6 +2420,7 @@ function policeStation(cx, cz, rot, bw, bd, R) {
   for (let k = 0; k < 5; k++) if (R() < 0.9) propVehicle(...W(-w / 2 + 4 + k * 5, zf + 11), rot + Math.PI, 'police');
   poleSign(L, w / 2 + 3, bd / 2 - 3, C.sPolice, 5, 0.95, 6);
   SPECIAL_LOG.push({ sp: 'police-in', x: W(0, zf - 6)[0], z: W(0, zf - 6)[1], rot });
+  POLICE_INT.push({ L, w, zf, z0, x: cx, z: cz });
 }
 function fireStation(cx, cz, rot, bw, bd, R) {
   const C = cityMaterials(), L = localPlacer(cx, cz, rot), { P, col, W } = L;
@@ -3838,9 +3841,11 @@ function personTextures() {
   const hairN = tex(128, 128, (g, w, h) => { const img = g.createImageData(w, h); for (let x = 0; x < w; x++) { const v = Math.sin(x * 1.9 + R() * 2) * 60; for (let y = 0; y < h; y++) { const i = (y * w + x) * 4; img.data[i] = 128 + v; img.data[i + 1] = 128; img.data[i + 2] = 255; img.data[i + 3] = 255; } } g.putImageData(img, 0, 0); }, { srgb: false }); // strands catch the light
   const stripe = tex(128, 128, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 16) { g.fillStyle = 'rgba(255,255,255,1)'; g.fillRect(0, y, w, 8); g.fillStyle = 'rgba(30,30,40,.55)'; g.fillRect(0, y + 8, w, 8); } });
   const plaid = tex(128, 128, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(0,0,0,.45)'; for (let i = 0; i < w; i += 32) { g.fillRect(i, 0, 12, h); g.fillRect(0, i, w, 12); } g.fillStyle = 'rgba(0,0,0,.25)'; for (let i = 16; i < w; i += 32) { g.fillRect(i, 0, 3, h); g.fillRect(0, i, w, 3); } g.fillStyle = 'rgba(255,255,255,.35)'; for (let i = 24; i < w; i += 32) { g.fillRect(i, 0, 2, h); g.fillRect(0, i, w, 2); } });
-  for (const t of [knit, fabric, skinT, hairT, skinN, hairN, stripe, plaid]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
+  const camo = tex(128, 128, (g, w, h) => { g.fillStyle = '#b8a47c'; g.fillRect(0, 0, w, h); const cols = ['#8a7552', '#a8946a', '#6e5c40', '#c8b890']; for (let i = 0; i < 260; i++) { g.fillStyle = cols[(R() * 4) | 0]; const x = R() * w, y = R() * h, s = 2 + R() * 5; g.fillRect(x, y, s, s); g.fillRect(x + s * 0.5, y + s * 0.6, s, s * 0.7); } }); // digital desert camo
+  for (const t of [knit, fabric, skinT, hairT, skinN, hairN, stripe, plaid, camo]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
+  camo.repeat.set(2, 2);
   knit.repeat.set(4, 4); skinN.repeat.set(3, 3); stripe.repeat.set(1, 3); plaid.repeat.set(2, 2);
-  PT = { knit, fabric, skinT, hairT, skinN, hairN, stripe, plaid };
+  PT = { knit, fabric, skinT, hairT, skinN, hairN, stripe, plaid, camo };
   return PT;
 }
 const IRIS = [0x5a3a1e, 0x3a2412, 0x2a5a7a, 0x4a6a3a, 0x6a4a2a];
@@ -3851,8 +3856,8 @@ function makePerson(o) {
   // skin: pores, and a warm glow in the shadows that stands in for light passing through skin
   let skin = o.lo ? std({ color: o.skin, map: pt.skinT, normalMap: pt.skinN, normalScale: new THREE.Vector2(0.25, 0.25), roughness: 0.52, emissive: new THREE.Color(o.skin).multiply(new THREE.Color(0.55, 0.22, 0.16)), emissiveIntensity: 0.22 }) : new THREE.MeshPhysicalMaterial({ color: o.skin, map: pt.skinT, roughness: 0.5, sheen: 0.5, sheenRoughness: 0.6, sheenColor: new THREE.Color(0x8a3a2a), clearcoat: 0.08, clearcoatRoughness: 0.6 });
   const stub = std({ color: new THREE.Color(o.skin).lerp(new THREE.Color(0x1a1410), o.beard ?? 0.35), roughness: 0.8 });
-  const shirt = o.shirtless ? skin : std({ color: o.shirt, map: o.top === 'stripe' ? pt.stripe : o.top === 'flannel' ? pt.plaid : pt.fabric, normalMap: pt.knit, normalScale: new THREE.Vector2(0.35, 0.35), roughness: o.top === 'hoodie' ? 0.98 : 0.9 });
-  const pants = std({ color: o.pants, map: o.denim ? T.denim : null, roughness: 0.9 });
+  const shirt = o.shirtless ? skin : std({ color: o.shirt, map: o.camo ? pt.camo : o.top === 'stripe' ? pt.stripe : o.top === 'flannel' ? pt.plaid : pt.fabric, normalMap: pt.knit, normalScale: new THREE.Vector2(0.35, 0.35), roughness: o.top === 'hoodie' ? 0.98 : 0.9 });
+  const pants = std({ color: o.pants, map: o.camo ? pt.camo : o.denim ? T.denim : null, roughness: 0.9 });
   const shoes = std({ color: o.shoes, roughness: 0.55 });
   const sole = std({ color: o.sole ?? 0xf2f2f2, roughness: 0.7 });
   const hair = std({ color: o.hair, map: pt.hairT, normalMap: pt.hairN, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 0.55, metalness: 0.08 });
@@ -6040,6 +6045,7 @@ document.addEventListener('click', e => {
   const a = b.dataset.act;
   if (a === 'play') { AU.musicOn(); refreshMissionList(); show('missions'); }
   else if (a === 'm1') { const id = 1; MS.next = id; fillBrief(id); show('brief'); }
+  else if (a === 'm4') { if (!(save.missions || {})[3]) { toast('PASS MISSION 3 FIRST', 1.6); return; } MS.next = 4; fillBrief(4); show('brief'); }
   else if (a === 'm3') { if (!(save.missions || {})[2]) { toast('PASS MISSION 2 FIRST', 1.6); return; } MS.next = 3; fillBrief(3); show('brief'); }
   else if (a === 'm2') { if (!(save.missions || {})[1]) { toast('PASS MISSION 1 FIRST', 1.6); return; } MS.next = 2; fillBrief(2); show('brief'); }
   else if (a === 'continue') openSlots();
@@ -6222,7 +6228,7 @@ function fillBrief(id) {
 }
 function refreshMissionList() {
   const ms = save.missions || {};
-  for (const id of [1, 2, 3]) { const b = $('mBtn' + id), open = id === 1 || ms[id - 1]; b.classList.toggle('locked', !open); b.querySelector('.st').textContent = ms[id] ? 'PASSED' : open ? '' : 'LOCKED'; }
+  for (const id of [1, 2, 3, 4]) { const b = $('mBtn' + id), open = id === 1 || ms[id - 1]; b.classList.toggle('locked', !open); b.querySelector('.st').textContent = ms[id] ? 'PASSED' : open ? '' : 'LOCKED'; }
 }
 function continueGame() { armGuard();
   const s = save.pos; if (!s) return startFreeRoam();
@@ -6248,6 +6254,7 @@ function clearGore() {
 function startMission(id = 1) { armGuard();
   if (id === 2) { startMission2(); return; }
   if (id === 3) { startMission3(); return; }
+  if (id === 4) { startMission4(); return; }
   id = 1;
   AU.musicOff(); fadeOut(() => {
     resetWorld(); MS.id = id;
@@ -8915,6 +8922,7 @@ function buildPOIs() {
   for (const m of (typeof MANSIONS !== 'undefined' ? MANSIONS : [])) POIS.push({ k: 'mansion', x: m.x, z: m.z, name: save.mansions && save.mansions[m.id] ? 'YOUR MANSION' : m.id === 0 ? 'MANSION ROW · $9M EACH' : '' });
   for (const b of (typeof MIL_BASES !== 'undefined' ? MIL_BASES : [])) POIS.push({ k: 'military', x: b.x, z: b.z, name: b.name.toUpperCase() + ' · BUY JETS' });
   if (typeof HOME !== 'undefined') POIS.push({ k: 'home', x: HOME.x, z: HOME.z, name: 'YOUR HOUSE' });
+  if (typeof SAFEHOUSE !== 'undefined' && SAFEHOUSE && save.safehouse) POIS.push({ k: 'home', x: SAFEHOUSE.x, z: SAFEHOUSE.z, name: 'YOUR NEW HOUSE (FORT WORTH)' });
   for (const h of HELIPADS) POIS.push({ k: 'heli', x: h.x, z: h.z, name: 'HELIPAD' });
   // beaches: group the sandy coast into stretches and label each one
   const cells = new Map();
@@ -10552,6 +10560,7 @@ function buildDealerships() {
     for (const c of rc) if (ok(c, 31)) { buildDons(c, R); break; } }
   buildMansions(cands, ok);
   buildMilitaryBases(cands, ok);
+  buildSafehouse(cands, ok);
   for (const c of cands) { if (DEALERS.length >= (LITE ? 6 : 8)) break; if (DEALERS.some(d => Math.hypot(d.x - c.x, d.z - c.z) < 1500)) continue; if (!ok(c, 26)) continue; buildDealer(c, false, R); }
 }
 const DISPLAY = {};
@@ -11000,6 +11009,22 @@ function emergVehicle(x, z, rot, type) {
 window.__EMERG = EMERG; window.__JACK = JACK; window.__startCarjack = a => startCarjack(a); window.__traffic = () => traffic; window.__tryVault = () => tryVault();
 window.__seq = () => seq;
 window.__ucj = dt => updateCarjack(dt);
+
+// ---- the witness-protection house: a brick two-car home on a quiet road outside Fort Worth (walk-in, furnished)
+let SAFEHOUSE = null;
+function buildSafehouse(cands, ok) {
+  const fw = TOWNS.find(t => t.name === 'Fort Worth'), fx = (fw.X1 + fw.X2) / 2, fz = (fw.Z1 + fw.Z2) / 2;
+  const list = cands.filter(c => Math.abs(Math.sin(2 * c.rot)) < 0.02 && Math.hypot(c.x - fx, c.z - fz) < 2200 && Math.hypot(c.x - fx, c.z - fz) > 500).sort((a, b) => Math.hypot(a.x - fx, a.z - fz) - Math.hypot(b.x - fx, b.z - fz));
+  for (const c of list) {
+    if (MANSIONS.some(m => Math.hypot(m.x - c.x, m.z - c.z) < 90) || MIL_BASES.some(m => Math.hypot(m.x - c.x, m.z - c.z) < 120)) continue;
+    if (!ok(c, 22)) continue;
+    const d = 12, yard = Math.max(8, Math.hypot(c.x - roadSpot(c.x, c.z).x, c.z - roadSpot(c.x, c.z).z) - d / 2 - 4);
+    const hs = buildHouse(c.x, c.z, c.rot, rng(777), { w: 18, d, brick: true, wallTint: 0xc8a888, roofTint: 0x3a3c40, yard, noTree: false, interior: true });
+    reserve(c.x - 22, c.z - 22, c.x + 22, c.z + 22);
+    SAFEHOUSE = { x: c.x, z: c.z, rot: c.rot, drive: { x: hs.driveway[0], z: hs.driveway[1] } };
+    return;
+  }
+}
 // ============================================================================
 //  DON'S CLASSICS (Redneck County): '64 and '65 Imperial hardtops and the
 //  El Rancho coupe-pickup, stock or as lowriders on hydraulics (+$30k) that hop.
@@ -11294,9 +11319,10 @@ function homeInterior(x, z, rotY, w, d, wallH, doorX, garX, garW, wallKey, wallT
   hingedDoor(L, doorX, front - t / 2, 1.05, 2.2);
   // where things are, for Mission 2 (couch faces the TV on the left wall; the front door opens into the living room)
   const hw = (lx, lz) => { const [a, b] = W(lx, lz); return { x: a, z: b }; }, hd = (fx, fz) => Math.atan2(W(fx, fz)[0] - W(0, 0)[0], W(fx, fz)[1] - W(0, 0)[1]);
-  HOME_INT = { L, couch: hw(cx + 1.2, lvz), couchH: hd(-1, 0), tv: hw(cx - iw / 2 + 0.25, lvz), door: hw(doorX, front), outside: hw(doorX, front + 4), inDir: hd(0, -1), kneel: hw(doorX, front - 2.2), front, doorX, lvz, cx, door3d: HH_DOORS[HH_DOORS.length - 1], bed: hw((bedX + liv) / 2, -front + 2.9), dresser: { lx: liv - 0.45, lz: midZ - 0.9 }, tvFront: hw(cx - iw / 2 + 2.2, lvz) };
+  const rec = { L, couch: hw(cx + 1.2, lvz), couchH: hd(-1, 0), tv: hw(cx - iw / 2 + 0.25, lvz), door: hw(doorX, front), outside: hw(doorX, front + 4), inDir: hd(0, -1), kneel: hw(doorX, front - 2.2), front, doorX, lvz, cx, door3d: HH_DOORS[HH_DOORS.length - 1], bed: hw((bedX + liv) / 2, -front + 2.9), dresser: { lx: liv - 0.45, lz: midZ - 0.9 }, tvFront: hw(cx - iw / 2 + 2.2, lvz) };
+  if (!HOME_INT) HOME_INT = rec; else SAFE_INT = rec; // Travis's house first; the witness-protection house in Fort Worth second
 }
-let HOME_INT = null;
+let HOME_INT = null, SAFE_INT = null;
 // ============================================================================
 //  MANSION ROW (Fort Worth)
 // ============================================================================
@@ -11969,10 +11995,13 @@ function gearMats() {
     metal: std({ color: 0x8a8e94, metalness: 0.9, roughness: 0.3 }), radio: std({ color: 0x1a1a1c, roughness: 0.5 }), helm: std({ color: 0x111113, roughness: 0.45, metalness: 0.2 }),
     goggle: std({ color: 0x2a3a2a, roughness: 0.1, metalness: 0.7 }), pad: std({ color: 0x1c1c1e, roughness: 0.6 }),
     polPatch: std({ map: gearText('POLICE', '#141c2c', '#f2f2f2'), roughness: 0.7 }), swatPatch: std({ map: gearText('SWAT', '#111113', '#e8e8e8'), roughness: 0.7 }), csnPatch: std({ map: gearText('CSN', '#111113', '#e0302a'), roughness: 0.7 }),
+    tan: std({ color: 0x9a8a62, roughness: 0.9 }), tanHelm: std({ color: 0x8c7c58, roughness: 0.8 }),
+    flagPatch: std({ map: signTex(256, 64, (g, w, h) => { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); for (let i = 0; i < 7; i++) { g.fillStyle = '#b22234'; g.fillRect(0, i * h / 6.5, w, h / 13); } g.fillStyle = '#3c3b6e'; g.fillRect(0, 0, w * 0.4, h * 0.54); g.fillStyle = '#fff'; for (let i = 0; i < 12; i++) g.fillRect(6 + (i % 6) * 16, 4 + Math.floor(i / 6) * 14, 4, 4); }), roughness: 0.7 }),
   });
 }
 function personGear(o, torso, head, legs, hips) {
-  const G = gearMats(), csn = o.gear === 'csn', swat = o.gear === 'swat' || csn, vestM = swat ? G.black : G.navy;
+  const G = gearMats(), csn = o.gear === 'csn', marine = o.gear === 'marine', swat = o.gear === 'swat' || csn || marine, vestM = marine ? G.tan : swat ? G.black : G.navy;
+  if (marine) { o.noMask = true; }
   const add = (geo, m, x, y, z, p, rx = 0, ry = 0, rz = 0) => { const me = new THREE.Mesh(geo, m); me.position.set(x, y, z); me.rotation.set(rx, ry, rz); me.castShadow = true; p.add(me); return me; };
   const bulk = Math.round((o.bulk ?? 1) * 10) / 10;
   // plate carrier: front & back plates, shoulder straps, cummerbund around the ribs
@@ -11981,8 +12010,8 @@ function personGear(o, torso, head, legs, hips) {
   const cb = add(new THREE.CylinderGeometry(0.19, 0.19, 0.22, 16, 1, true), vestM, 0, 0.25, 0, torso); cb.scale.set(1.08 * bulk, 1, 0.82 * bulk); cb.material = vestM;
   for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.07, 0.04, 0.28), vestM, s * 0.1, 0.52, 0, torso);
   // patches: POLICE / SWAT across the chest and big on the back
-  add(new THREE.PlaneGeometry(0.2, 0.05), csn ? G.csnPatch : swat ? G.swatPatch : G.polPatch, -0.02, 0.45, 0.167 * bulk, torso);
-  add(new THREE.PlaneGeometry(0.26, 0.07), csn ? G.csnPatch : swat ? G.swatPatch : G.polPatch, 0, 0.4, -0.162 * bulk, torso, 0, Math.PI, 0);
+  add(new THREE.PlaneGeometry(0.2, 0.05), marine ? G.flagPatch : csn ? G.csnPatch : swat ? G.swatPatch : G.polPatch, -0.02, 0.45, 0.167 * bulk, torso);
+  add(new THREE.PlaneGeometry(0.26, 0.07), marine ? G.flagPatch : csn ? G.csnPatch : swat ? G.swatPatch : G.polPatch, 0, 0.4, -0.162 * bulk, torso, 0, Math.PI, 0);
   // magazine pouches, admin pouch, radio with a coiled cord up to a shoulder mic
   for (let i = 0; i < 3; i++) add(new THREE.BoxGeometry(0.045, 0.1, 0.035), vestM, -0.1 + i * 0.05, 0.2, 0.17 * bulk, torso);
   add(new THREE.BoxGeometry(0.07, 0.09, 0.03), vestM, 0.05, 0.22, 0.168 * bulk, torso);
@@ -11996,8 +12025,8 @@ function personGear(o, torso, head, legs, hips) {
   if (!swat && o.arms) {}
   if (swat) {
     // helmet with goggles, balaclava, knee pads
-    if (!o.noHelmet) { const hm = add(new THREE.SphereGeometry(0.118, 18, 12, 0, TAU, 0, Math.PI * 0.55), G.helm, 0, 0.018, -0.004, head); hm.scale.set(0.96, 1.05, 1.06);
-    add(new THREE.BoxGeometry(0.16, 0.035, 0.03), G.goggle, 0, 0.065, 0.098, head); add(new THREE.TorusGeometry(0.112, 0.008, 6, 20), G.helm, 0, 0.055, 0, head, Math.PI / 2);
+    if (!o.noHelmet) { const hm = add(new THREE.SphereGeometry(0.118, 18, 12, 0, TAU, 0, Math.PI * 0.55), marine ? G.tanHelm : G.helm, 0, 0.018, -0.004, head); hm.scale.set(0.96, 1.05, 1.06);
+    add(new THREE.BoxGeometry(0.16, 0.035, 0.03), G.goggle, 0, 0.065, 0.098, head); add(new THREE.TorusGeometry(0.112, 0.008, 6, 20), marine ? G.tanHelm : G.helm, 0, 0.055, 0, head, Math.PI / 2);
     if (csn) { add(new THREE.BoxGeometry(0.05, 0.045, 0.05), G.helm, 0, 0.1, 0.09, head); for (const s of [-1, 1]) add(new THREE.CylinderGeometry(0.014, 0.014, 0.05, 8), G.goggle, s * 0.02, 0.1, 0.13, head, Math.PI / 2); } } // night-vision mount
     if (!o.noMask) { const mask = add(new THREE.SphereGeometry(0.11, 16, 10, 0, TAU, Math.PI * 0.52, Math.PI * 0.48), G.black, 0, 0.0, 0.012, head); mask.scale.set(0.92, 1.12, 1.05); // lower face covered
     add(new THREE.ConeGeometry(0.018, 0.045, 6), G.black, 0, -0.006, 0.113, head, Math.PI / 2 + 0.3); }
@@ -13002,6 +13031,312 @@ function passMission3() {
   setObjective(''); AU.passed(); show('passed');
 }
 window.__M3 = M3; window.__HOME_INT = () => HOME_INT;
+// ============================================================================
+//  MISSION 4 — END OF THE LINE
+//  El Sangre loses it in his office. Travis and Cruz go after him at Ritter's
+//  warehouse. Seven guards outside. Inside: Cruz is shot (slow motion), Travis
+//  hits El Sangre twice, gets grabbed and tied to the wall... the Marines.
+//  Then you're a Marine driving El Sangre to Sierra: ambush, your partner dies,
+//  you fight it out. El Sangre escapes. Witness protection: a new house in
+//  Fort Worth, and the news on TV.
+// ============================================================================
+MISSIONS[4] = { title: 'END OF THE LINE', pay: 200, brief: "The CSN won't stop until you're dead. Your friend Cruz has paid for it already. Time to end this — at Ritter's warehouse, where El Sangre hides.", obj: ['Meet Cruz.', "Clear the guards at Ritter's warehouse.", 'Get El Sangre.'] };
+const M4 = { stage: null, ts: 1, cruz: null, guards: [], amb: [], marines: [], dress: null, prevCar: 'corolla', props: [] };
+// slow motion: the whole world runs at M4.ts
+{ const up = update; update = function (dt) { up(dt * (MS.id === 4 && !MS.free ? M4.ts : 1)); }; }
+// ---------------------------------------------------------------- people
+function cruzMan(x, z, h) { return addActor({ skin: 0x8d5524, shirt: 0x2a2c30, pants: 0x1c2a4a, denim: true, shoes: 0x111111, hair: 0x0e0c0a, beard: 0.95, bulk: 1.15, chain: true, capHat: 0x141414 }, x, z, h, null); }
+function marineMan(x, z, h, skin) { const a = addActor({ skin: skin || [0x8d5524, 0xc68642, 0xe0ac69, 0x5c3a21][(M2.actors.length * 3) % 4], shirt: 0xffffff, pants: 0xffffff, camo: true, shoes: 0x6a5434, sole: 0x3a2a1a, hair: 0x15110e, longSleeve: true, bulk: 1.12, gear: 'marine' }, x, z, h, null); a.gun = buildRifle(); mountGun(a.m, a.gun); a.gunKind = 'ak'; a.aim = 1; a.fireT = 1 + Math.random() * 2; a.swat = true; return a; }
+// an actor becomes a body that falls (ragdoll + blood) when shot
+function shootDown(a, part, from) {
+  const e = { m: a.m, x: a.x, z: a.z, h: a.h, kind: 'prop', state: 'idle', t: 0, y: 0, vx: 0, vz: 0, fall: 0, spd: 0, hp: 3, dead: false, alerted: true, clutch: 0 };
+  a.ent = e; a.manual = true; MS2.ents.push(e); M2.actors = M2.actors.filter(q => q !== a);
+  const dx = a.x - from.x, dz = a.z - from.z, l = Math.hypot(dx, dz) || 1, p = new THREE.Vector3(a.x, part === 'head' ? 1.65 : 1.3, a.z);
+  hitPerson(e, part, p, dx / l, 0, dz / l, 'gun', 2.5); if (!e.dead) kill(e, dx / l * 3, 0.6, dz / l * 3, 1);
+}
+function shotFX(from, to, kind = 'pistol') {
+  const m = new THREE.Vector3(from.x, from.y ?? 1.35, from.z), d = new THREE.Vector3(to.x - m.x, (to.y ?? 1.3) - m.y, to.z - m.z).normalize();
+  muzzleFX(m, d, 1); AU.gun(1, from.x, from.z, kind);
+  const tp = W.tracer.geometry.attributes.position; tp.setXYZ(0, m.x, m.y, m.z); tp.setXYZ(1, to.x, to.y ?? 1.3, to.z); tp.needsUpdate = true; W.tracer.material.opacity = 0.7; W.traceT = 0.08;
+}
+// Travis in Marine gear (and back again)
+function dressMarine(skin) {
+  if (!M4.dress) {
+    const mats = new Map(); player.root.traverse(o => { if (o.isMesh && o.material && o.material.color && !mats.has(o.material)) mats.set(o.material, { c: o.material.color.getHex(), map: o.material.map }); });
+    const grp = [player.torso, player.head, player.hips, player.legs.L.kn, player.legs.R.kn], before = grp.map(g => g.children.length);
+    personGear({ gear: 'marine', bulk: 1 }, player.torso, player.head, player.legs, player.hips);
+    const added = []; grp.forEach((g, i) => added.push(...g.children.slice(before[i]))); M4.dress = { mats, added };
+    const camo = personTextures().camo;
+    for (const [m, o] of mats) { if (o.c === 0x121214 || o.c === 0x25282e) { m.color.setHex(0xffffff); m.map = camo; m.needsUpdate = true; } if (o.c === 0xeeeeea) m.color.setHex(0x6a5434); }
+    if (player.hair) player.hair.mesh.visible = false;
+  }
+  for (const [m, o] of M4.dress.mats) if (o.c === 0xa8795a) m.color.setHex(skin);
+}
+function undressMarine() {
+  if (!M4.dress) return;
+  for (const [m, o] of M4.dress.mats) { m.color.setHex(o.c); m.map = o.map; m.needsUpdate = true; }
+  for (const o of M4.dress.added) o.removeFromParent();
+  M4.dress = null; if (player.hair) player.hair.mesh.visible = true;
+}
+// the Marines' M4 for the player (mission only)
+GUNS.m4 = { name: 'M4 Carbine', price: 0, mag: 30, power: 1.25, cool: 0.1, spread: 1.15, pellets: 1, kick: 1.2, range: 220, snd: 'rifle' };
+function giveM4() { if (!W.guns.m4) { W.guns.m4 = buildRifle(); mountGun(player, W.guns.m4); W.guns.m4.g.visible = false; } W.ammo.m4 = 30; W.has.m4 = true; equipGun('m4'); }
+// ---------------------------------------------------------------- the mission
+function startMission4() {
+  if (!HOME_INT || !SAFE_INT || !POLICE_INT.length) { toast('MISSION UNAVAILABLE', 2); return; }
+  AU.musicOff(); fadeOut(() => {
+    resetWorld(); clearMissionEnts(); clearM2(); clearM3(); clearM4(); MS.id = 4; MS.free = false; MS.stage = 40; MS.t = 0;
+    syncOwned(); W.infinite = true; W.has.glock = true; if (W.cur !== 'fists') equipGun('fists');
+    guard.ko = true; if (guardModel) guardModel.root.visible = false;
+    M4.prevCar = car.spec ? car.spec.id : 'corolla';
+    $('intro').classList.add('hidden'); $('btnRestart').classList.remove('hidden');
+    officeScene(); fadeIn();
+  });
+}
+function clearM4() {
+  M4.ts = 1; M4.cruz = null; M4.guards = []; M4.amb = []; M4.marines = []; M4.stage = null; undressMarine();
+  for (const p of M4.props) if (p.parent) p.parent.remove(p); M4.props = [];
+  if (W && W.has) W.has.m4 = false; if (W && W.cur === 'm4') equipGun('fists');
+}
+{ const rw = resetWorld; resetWorld = function () { const prev = M4.prevCarAfter; clearM4(); const r = rw.apply(this, arguments); if (prev && car.spec && car.spec.id === 'mrap') { M4.prevCarAfter = null; swapPlayerCar(prev, car.x, car.z, car.h); } return r; }; }
+function m4Target() {
+  if (M4.stage === 'tocruz' && M4.cruzSpot) return { x: M4.cruzSpot.x, z: M4.cruzSpot.z, y: 0 };
+  if (M4.stage === 'drive' || M4.stage === 'guards') return { x: WH.x2 + 14, z: SIDE_DOOR.z, y: 0 };
+  if (M4.stage === 'burst') return { x: WH.x2 + 1.2, z: SIDE_DOOR.z, y: 0 };
+  if (M4.stage === 'convoy' && M4.sierra) return { x: M4.sierra.x, z: M4.sierra.z, y: 0 };
+  if (M4.stage === 'newhome') return { x: SAFE_INT.door.x, z: SAFE_INT.door.z, y: 0 };
+  return null;
+}
+{ const mt = missionTarget; missionTarget = function () { if (!MS.free && MS.id === 4) return m4Target(); return mt(); }; }
+// cutscene: El Sangre's office (the back office of Ritter's warehouse)
+function officeScene() {
+  const boss = elSangre(-882.5, -282.4, 0), g1 = csnMan('tac', -884.6, -278.8, 2.6), g2 = csnMan('cap', -880.4, -278.6, -2.6);
+  let slam = false;
+  startCut([
+    { dur: 3.0, init() { sayNow([['El Sangre', 'What the fuck!!']]); }, run(t, dt) { if (t > 0.5 && !slam) { slam = true; AU.hit && AU.hit(0.8, 120, 0.25); CUT.shake = 0.25; } cutCam(-880.2, 1.55, -278.2, -882.5, 1.5, -282.4); } },
+    { dur: 3.6, init() { sayNow([['El Sangre', 'We look weak. Travis took my money, my men, my respect.']]); }, run(t, dt) { cutCam(-881.6, 1.62, -280.4, -882.5, 1.62, -282.4); } },
+    { dur: 3.4, init() { sayNow([['El Sangre', "We must take down Travis. I'm over it."]]); }, run(t, dt) { cutCam(-886.2, 2.4, -277.4, -882.5, 1.2, -281.6); } },
+  ], () => { fadeOut(() => { clearM2(); toCruz(); fadeIn(); }); });
+}
+// back home → go to Cruz's house
+function toCruz() {
+  P.x = HOME_INT.outside.x; P.z = HOME_INT.outside.z; P.h = HOME_INT.inDir + Math.PI; camYaw = P.h + Math.PI; camPitch = 0.25;
+  const hs = HOUSE_SPOTS.filter(h => { const d = Math.hypot(h[0] - HOME.x, h[1] - HOME.z); return d > 120 && d < 420; }).sort((a, b) => Math.hypot(a[0] - HOME.x, a[1] - HOME.z) - Math.hypot(b[0] - HOME.x, b[1] - HOME.z))[0] || [HOME.x + 150, HOME.z];
+  const r = roadSpot(hs[0], hs[1]) || { x: hs[0] + 10, z: hs[1] };
+  const spot = { x: lerp(hs[0], r.x, 0.7), z: lerp(hs[1], r.z, 0.7) }; const p0 = { x: spot.x, z: spot.z }; pushCircle(p0, 0.5);
+  M4.cruzSpot = p0; M4.cruz = cruzMan(p0.x, p0.z, Math.atan2(r.x - hs[0], r.z - hs[1])); M4.cruz.home = { x: hs[0], z: hs[1] };
+  M4.stage = 'tocruz'; setObjective("Go to <b>Cruz's</b> house"); sayNow([['Travis', 'Cruz. I need Cruz.']]); show('play');
+}
+function cruzCutscene() {
+  M4.stage = 'cruzcut'; setObjective(''); const c = M4.cruz, tx = c.x + Math.sin(c.h) * 1.6, tz = c.z + Math.cos(c.h) * 1.6, th = Math.atan2(c.x - tx, c.z - tz);
+  const side = (k, d) => ({ x: (c.x + tx) / 2 + Math.cos(c.h) * d * k, z: (c.z + tz) / 2 - Math.sin(c.h) * d * k });
+  startCut([
+    { dur: 4.6, init() { sayNow([['Cruz', "Bro, the cartel's after me. They killed my friends because of you, man. Do something!"]]); }, run(t, dt) { posePlayer(dt, tx, tz, th, {}); c.h = th + Math.PI; const cp = side(1, 2.4); cutCam(cp.x, 1.6, cp.z, c.x, 1.55, c.z); } },
+    { dur: 4.4, init() { sayNow([['Travis', "I'm sorry. I'll do something about it, trust me. I just need your help."]]); }, run(t, dt) { posePlayer(dt, tx, tz, th, {}); const cp = side(-1, 2.2); cutCam(cp.x, 1.6, cp.z, tx, 1.55, tz); } },
+    { dur: 2.8, init() { sayNow([['Cruz', "Let's end this."]]); }, run(t, dt) { posePlayer(dt, tx, tz, th, {}); const cp = side(1, 3.6); cutCam(cp.x, 1.7, cp.z, (c.x + tx) / 2, 1.4, (c.z + tz) / 2); } },
+  ], () => {
+    show('play'); M4.cruz.manual = true; c.gun = buildGlock(); mountGun(c.m, c.gun); c.gunKind = 'ak'; c.aim = 0; c.fireT = 1; c.swat = false;
+    equipGun('glock'); M4.stage = 'drive'; setObjective("Go to <b>Ritter's warehouse</b> · Cruz rides with you");
+    spawnGuards();
+  });
+}
+// seven CSN guards around the outside of the warehouse
+function spawnGuards() {
+  const posts = [[-846, -250, 1.2], [-844, -238, 1.6], [-847, -262, 1.4], [-840, -228, 2.0], [-850, -228, 2.6], [-842, -271, 0.6], [-836, -246, 1.6]];
+  const vars = ['tac', 'cap', 'hood', 'tac', 'tac', 'cap', 'hood'];
+  posts.forEach(([x, z, h], i) => {
+    const a = csnMan(vars[i], x, z, h); M2.actors = M2.actors.filter(q => q !== a);
+    const e = { m: a.m, x, z, h, kind: 'csn', armed: true, gun: a.gun, state: 'idle', t: 0, y: 0, vx: 0, vz: 0, fall: 0, spd: 0, hp: 3, dead: false, alerted: false, clutch: 0, stagger: 0, cool: 0.8 + Math.random(), aim: 0, cone: 1.2, distract: 1, home: [x, z], homeH: h, lookPh: Math.random() * 6, look: 0.6 };
+    MS2.ents.push(e); M4.guards.push(e);
+  });
+}
+// Cruz: rides in your car, follows you on foot, shoots at CSN
+function updateCruz(dt) {
+  const c = M4.cruz; if (!c || c.dead || !c.manual) return;
+  if (P.inCar) { c.m.root.visible = false; c.x = car.x; c.z = car.z; return; }
+  c.m.root.visible = true;
+  const dx = P.x - c.x, dz = P.z - c.z, d = Math.hypot(dx, dz);
+  if (d > 45) { c.x = P.x - Math.sin(P.h) * 2; c.z = P.z - Math.cos(P.h) * 2; }
+  const fight = M4.guards.some(e => e.alerted && !e.dead);
+  if (fight) allyFire(c, dt); else c.aim = 0;
+  if (d > 3) { const sp = d > 9 ? 4.6 : 2.2; walkTo(c, P.x - dx / d * 2.2, P.z - dz / d * 2.2, sp, dt); const p = { x: c.x, z: c.z }; pushCircle(p, 0.3); c.x = p.x; c.z = p.z; } else c.spd = 0;
+  poseActor(c, dt);
+}
+// ---------------------------------------------------------------- the showdown inside (slow motion)
+function showdown() {
+  M4.stage = 'showcut'; setObjective(''); whDoorCol.on = false;
+  const c = M4.cruz; c.manual = true; c.m.root.visible = true; c.x = -851.2; c.z = -245.6; c.h = -Math.PI / 2;
+  if (!M2.actors.includes(c)) M2.actors.push(c);
+  const boss = elSangre(-866, -237.2, 0); boss.gun = buildGlock(); mountGun(boss.m, boss.gun); boss.gunKind = 'ak'; boss.aim = 0; boss.manual = true; boss.fallK = 0;
+  const T = { x: -855.8, z: -242.6 }, C = { x: -856.8, z: -244.3 };
+  boss.h = Math.atan2(T.x - boss.x, T.z - boss.z);
+  const poseBoss = dt => { boss.m.update(dt, { spd: 0, t: gameT, gun: true, aim: boss.aim, aimPitch: 0, recoil: 0, reload: -1, crouch: boss.fallK > 0.5 }); const k = boss.fallK; boss.m.root.position.set(boss.x - Math.sin(boss.h) * k * 0.9, Math.max(0, k * 0.15), boss.z - Math.cos(boss.h) * k * 0.9); boss.m.root.rotation.set(-k * 1.35, boss.h, 0, 'YXZ'); };
+  const grabbers = [];
+  let px = -851.6, pz = -244.4;
+  startCut([
+    { dur: 3.0, init() { sayNow([['Travis', "El Sangre!"]]); }, run(t, dt) { const k = Math.min(1, t / 2.4); px = lerp(-851.6, T.x, k); pz = lerp(-244.4, T.z, k); posePlayer(dt, px, pz, Math.atan2(boss.x - px, boss.z - pz), { spd: k < 1 ? 1.6 : 0, gun: true, aim: k > 0.8 ? 1 : 0 }); walkTo(c, C.x, C.z, 1.6, dt); c.aim = 0.6; poseActor(c, dt); poseBoss(dt); cutCam(-863.6, 1.9, -232.6, (T.x + boss.x) / 2, 1.3, (T.z + boss.z) / 2); } },
+    { dur: 1.0, init() { sayNow([['El Sangre', 'Welcome home, Travis.']]); M4.ts = 0.25; boss.aim = 1; }, run(t, dt) { posePlayer(dt, T.x, T.z, Math.atan2(boss.x - T.x, boss.z - T.z), { gun: true, aim: 1 }); poseBoss(dt); c.h = Math.atan2(boss.x - c.x, boss.z - c.z); poseActor(c, dt); cutCam(c.x - 1.6, 1.7, c.z - 2.3, c.x, 1.55, c.z);
+        if (t > 0.5 && !c.hit) { c.hit = true; shotFX({ x: boss.x + Math.sin(boss.h) * 0.6, y: 1.45, z: boss.z + Math.cos(boss.h) * 0.6 }, { x: c.x, y: 1.65, z: c.z }); shootDown(c, 'head', boss); } } },
+    { dur: 0.9, init() { sayNow([['Travis', 'CRUZ!']]); }, run(t, dt) { posePlayer(dt, T.x, T.z, Math.atan2(boss.x - T.x, boss.z - T.z), { gun: true, aim: 1 }); poseBoss(dt); cutCam(T.x + 1.2, 1.55, T.z + 0.9, boss.x, 1.4, boss.z);
+        for (const [k, tt] of [[1, 0.25], [2, 0.6]]) if (t > tt && (boss.hits || 0) < k) { boss.hits = k; shotFX({ x: T.x + Math.sin(P.h) * 0.6, y: 1.4, z: T.z + Math.cos(P.h) * 0.6 }, { x: boss.x, y: 1.3, z: boss.z }); bloodBurst(boss.x, 1.25 + k * 0.08, boss.z, -Math.sin(boss.h), 0.1, -Math.cos(boss.h), 0.9); } if (t > 0.6) boss.fallK = Math.min(1, boss.fallK + dt * 2.2); } },
+    { dur: 3.4, init() { M4.ts = 1; sayNow([['El Sangre', 'GET HIM!']]); boss.fallK = 1; [[-862, -235.5], [-860.5, -234.6], [-863.4, -239.8]].forEach(([x, z], i) => grabbers.push(csnMan(['tac', 'cap', 'hood'][i], x, z, Math.atan2(T.x - x, T.z - z)))); },
+      run(t, dt) { poseBoss(dt); if (t > 0.3 && !M4.backShot) { M4.backShot = true; shotFX({ x: boss.x, y: 0.5, z: boss.z }, { x: T.x, y: 1.3, z: T.z }); bloodBurst(T.x, 1.3, T.z, 0.3, 0, -0.3, 0.6); shakeAmt = 0.3; }
+        grabbers.forEach((g, i) => { g.aim = 1; walkTo(g, T.x - 1 + i, T.z + 0.8 - (i === 2 ? 1.6 : 0), 4, dt); });
+        posePlayer(dt, T.x, T.z, Math.atan2(boss.x - T.x, boss.z - T.z), { clutch: 1, crouch: t > 1.6 }); cutCam(-864.2, 2.3, -232.8, T.x, 1.0, T.z); if (t > 2.9) $('fade').classList.add('on'); } },
+  ], () => tiedScene(boss, grabbers));
+}
+// tied to the wall, rifles up... the Marines
+function tiedScene(boss, grabbers) {
+  $('fade').classList.remove('on');
+  const W0 = { x: -872, z: -233.95 }, rope = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.025, 6, 18), std({ color: 0x8a6a3a, roughness: 0.9 })); rope.rotation.x = Math.PI / 2; rope.scale.set(1, 0.75, 1); rope.position.set(W0.x, 1.25, W0.z); scene.add(rope); M4.props.push(rope);
+  const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 3, 8), std({ color: 0x5a5e64, metalness: 0.7, roughness: 0.4 })); pipe.position.set(W0.x, 1.5, W0.z - 0.28); scene.add(pipe); M4.props.push(pipe);
+  boss.x = -876.5; boss.z = -236.4; boss.h = 2.2; boss.fallK = 0; boss.sitting = true;
+  const sq = [[-873.6, -238.2], [-872, -238.8], [-870.4, -238.2]];
+  grabbers.forEach((g, i) => { g.x = sq[i][0]; g.z = sq[i][1]; g.h = 0; g.aim = 1; g.spd = 0; });
+  const marines = [[-851.5, -245.6], [-851.5, -244.4], [-850.6, -245.0], [-850.6, -246.2]].map(([x, z]) => marineMan(x, z, -Math.PI / 2));
+  const poseBoss = dt => { boss.m.update(dt, { spd: 0, t: gameT, sitGround: true, gun: false }); boss.m.root.position.set(boss.x, 0, boss.z); boss.m.root.rotation.set(0, boss.h, 0); };
+  const mSpots = [[-866.5, -240.2], [-865, -238], [-867.6, -242.2], [-864.6, -241.4]];
+  startCut([
+    { dur: 3.6, init() { sayNow([['CSN', 'Any last words, Travis?']]); }, run(t, dt) { posePlayer(dt, W0.x, W0.z, Math.PI, { clutch: 0.6 }); poseBoss(dt); cutCam(-872, 1.5, -241.6, W0.x, 1.4, W0.z); } },
+    { dur: 2.2, init() { sayNow([['El Sangre', 'Kill him.']]); }, run(t, dt) { posePlayer(dt, W0.x, W0.z, Math.PI, { clutch: 0.6 }); poseBoss(dt); cutCam(W0.x + 0.4, 1.55, W0.z - 1.2, -872, 1.45, -238.6); } },
+    { dur: 3.2, init() { sayNow([['Marines', 'UNITED STATES MARINES! DROP YOUR WEAPONS!']]); AU.hit && AU.hit(0.8, 140, 0.3); CUT.shake = 0.3; },
+      run(t, dt) { posePlayer(dt, W0.x, W0.z, Math.PI, { clutch: 0.6 }); poseBoss(dt); marines.forEach((m, i) => { walkTo(m, mSpots[i][0], mSpots[i][1], 4.5, dt); if (m.spd === 0) m.h += wrapA(Math.atan2(-872 - m.x, -238.4 - m.z) - m.h) * Math.min(1, dt * 6); m.aim = 1; });
+        grabbers.forEach((g, i) => { if (t > 1.6 + i * 0.35 && !g.ent) { const mm = marines[i]; shotFX({ x: mm.x + Math.sin(mm.h) * 0.7, y: 1.4, z: mm.z + Math.cos(mm.h) * 0.7 }, { x: g.x, y: 1.4, z: g.z }, 'rifle'); shootDown(g, i === 1 ? 'head' : 'chest', mm); } else if (!g.ent) g.h += wrapA(Math.atan2(mSpots[i][0] - g.x, mSpots[i][1] - g.z) - g.h) * Math.min(1, dt * 4); });
+        cutCam(-862.6, 2.4, -244.6, -869, 1.2, -238.6); } },
+    { dur: 3.8, init() { sayNow([['Marine', "Package secured. El Sangre is ours. You're safe now."]]); rope.visible = false; },
+      run(t, dt) { posePlayer(dt, W0.x, W0.z, Math.PI, {}); marines[0].x = boss.x + 0.8; marines[0].z = boss.z - 0.3; marines[1].x = boss.x - 0.6; marines[1].z = boss.z - 0.7; marines[0].h = marines[1].h = Math.atan2(boss.x - marines[0].x, boss.z - marines[0].z); boss.m.update(dt, { spd: 0, t: gameT, crouch: true }); boss.m.root.position.set(boss.x, 0, boss.z); boss.m.root.rotation.set(0, boss.h, 0); cutCam(-873.6, 1.8, -240.6, boss.x, 1.0, boss.z); if (t > 3.3) $('fade').classList.add('on'); } },
+  ], () => convoyStart());
+}
+// ---------------------------------------------------------------- you are a Marine now: drive El Sangre to Sierra
+// armour kit on the marine truck: built once, the model is cached afterwards
+function militarize(m) {
+  if (m.mil) return; m.mil = true;
+  const M = emergMats(), b = m.body, L = m.L, W = m.W, H = m.H || 2.0;
+  const arm = std({ color: 0x9c8760, roughness: 0.8, metalness: 0.2 }), dk = std({ color: 0x2a2a26, roughness: 0.6, metalness: 0.6 }), tyre = std({ color: 0x151515, roughness: 0.9 });
+  const decal = std({ map: signTex(512, 128, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = '#2b2a22'; g.font = '900 100px Arial Black, Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('USMC', w / 2, h / 2 + 4); }), transparent: true, alphaTest: 0.3, roughness: 0.8 });
+  for (const s of [-1, 1]) {
+    const d = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 0.5), decal); d.position.set(s * (W / 2 + 0.05), 1.05, -0.4); d.rotation.y = s * Math.PI / 2; b.add(d);
+    emBox(b, 0.08, 0.45, L * 0.95, arm, s * (W / 2 + 0.03), 0.55, 0);
+    emBox(b, 0.06, 0.5, 0.7, M.glass, s * (W / 2 + 0.02), 1.55, L * 0.12);
+    emBox(b, 0.08, 0.08, L * 0.7, dk, s * (W * 0.42), H + 0.08, -0.2);
+  }
+  emBox(b, W * 1.02, 0.14, 0.14, dk, 0, 0.55, L / 2 + 0.3); emBox(b, W * 1.02, 0.14, 0.14, dk, 0, 1.05, L / 2 + 0.3);
+  for (const s of [-1, -0.33, 0.33, 1]) emBox(b, 0.12, 0.64, 0.12, dk, s * W * 0.45, 0.8, L / 2 + 0.3);
+  emBox(b, W * 0.9, 0.5, 0.12, arm, 0, 1.25, L / 2 - 0.05);
+  const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.55, 0.3, 14), arm); ring.position.set(0, H + 0.15, -0.3); b.add(ring);
+  emBox(b, 0.9, 0.5, 0.06, arm, 0, H + 0.55, 0.15);
+  const gun = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.3, 8), dk); gun.rotation.x = Math.PI / 2; gun.position.set(0, H + 0.5, 0.5); b.add(gun);
+  emBox(b, 0.22, 0.22, 0.5, dk, 0, H + 0.5, -0.05);
+  const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.28, 16), tyre); sp.rotation.x = Math.PI / 2; sp.position.set(0, 1.0, -L / 2 - 0.2); b.add(sp);
+}
+function convoyStart() {
+  clearM2(); for (const e of MS2.ents) { if (e.m) scene.remove(e.m.root); } MS2.ents.length = 0; for (const p of M4.props) if (p.parent) p.parent.remove(p); M4.props = [];
+  M4.cruz = null; whDoorCol.on = false;
+  dressMarine(0xc68642); giveM4();
+  const base = MIL_BASES[0] || { x: 0, z: 0 }; M4.sierra = { x: base.x, z: base.z };
+  const s = roadSpot(WH.x2 + 30, SIDE_DOOR.z) || { x: WH.x2 + 30, z: SIDE_DOOR.z, h: 0 };
+  CARMAP.mrap = CARMAP.mrap || { id: 'mrap', name: 'Marine MRAP', price: 0, body: 'swatT', color: 0xb39c70, hp: 330, top: 68, mass: 6500, snd: { cyl: 8, bright: 0.5, loud: 1.5 } };
+  const prevSave = save.carId; swapPlayerCar('mrap', s.x, s.z, s.h); save.carId = prevSave; store.set('sl.save', save); militarize(car.m); M4.prevCarAfter = M4.prevCar;
+  P.x = s.x; P.z = s.z; enterCar(); M4.start = { x: s.x, z: s.z };
+  $('fade').classList.remove('on'); show('play');
+  M4.stage = 'convoy'; setObjective('Drive <b>El Sangre</b> to <b>Sierra</b> (the air base)'); sayNow([['Radio', 'Command to Bravo Two: take El Sangre back to Sierra. Safely. Over.'], ['Marine', 'Copy that, Command. En route.']]);
+}
+function ambushStart() {
+  M4.stage = 'ambushcut'; setObjective('');
+  car.vx = car.vz = 0; car.input = { steer: 0, thr: 0, brk: 1, hand: 1 };
+  const route = gpsRoute(car.x, car.z, M4.sierra.x, M4.sierra.z); let acc = 0, pt = route[route.length - 1], hd = car.h;
+  for (let i = 1; i < route.length; i++) { const a = route[i - 1], b = route[i], l = Math.hypot(b.x - a.x, b.z - a.z); if (acc + l >= 42) { const k = (42 - acc) / (l || 1); pt = { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k }; hd = Math.atan2(b.x - a.x, b.z - a.z); break; } acc += l; }
+  const ux = Math.sin(hd), uz = Math.cos(hd), nx = uz, nz = -ux, at = (al, sd) => ({ x: pt.x + ux * al + nx * sd, z: pt.z + uz * al + nz * sd });
+  const t1 = csnVan(), t2 = csnVan(); const a1 = at(0, -2.4), a2 = at(4, 2.6); t1.group.position.set(a1.x, 0, a1.z); t1.group.rotation.y = hd + Math.PI / 2; t2.group.position.set(a2.x, 0, a2.z); t2.group.rotation.y = hd - Math.PI / 2 + 0.3; scene.add(t1.group, t2.group); M4.props.push(t1.group, t2.group);
+  [[-4, -5], [-5, 0], [-4, 4.5], [-6, 2.5], [1, -6], [6, -4], [7, 5], [2, 6.5]].forEach(([al, sd], i) => { const p = at(al, sd), a = csnMan(['tac', 'cap', 'hood', 'tac'][i % 4], p.x, p.z, hd + Math.PI); M4.amb.push(a); });
+  exitCar(false); const drv = { x: car.x + Math.cos(car.h) * 1.4, z: car.z - Math.sin(car.h) * 1.4 }, pas = { x: car.x - Math.cos(car.h) * 1.6, z: car.z + Math.sin(car.h) * 1.6 };
+  const m1 = marineMan(drv.x, drv.z, hd, 0xc68642); m1.gunKind = 'ak'; // the driver, your partner's partner
+  startCut([
+    { dur: 2.6, init() { sayNow([['Marine', 'Contact front! Trucks across the road!']]); player.root.visible = false; }, run(t, dt) { const c = { x: car.x - ux * 7 + nx * 3, z: car.z - uz * 7 + nz * 3 }; cutCam(c.x, 2.6, c.z, pt.x, 1.2, pt.z); M4.amb.forEach(a => a.aim = 1); } },
+    { dur: 2.2, init() { M4.ts = 0.35; }, run(t, dt) { cutCam(m1.x + nx * 2.2 - ux * 1.2, 1.6, m1.z + nz * 2.2 - uz * 1.2, m1.x, 1.55, m1.z); m1.h = hd; m1.aim = 1;
+        if (t > 0.5 && !m1.ent) { const sh = M4.amb[1]; shotFX({ x: sh.x, y: 1.4, z: sh.z }, { x: m1.x, y: 1.65, z: m1.z }, 'rifle'); shootDown(m1, 'head', sh); } } },
+    { dur: 2.8, init() { M4.ts = 1; sayNow([['Marine', "He's down! He's down! You're on me — light them up!"]]); dressMarine(0x5c3a21); player.root.visible = true; },
+      run(t, dt) { posePlayer(dt, pas.x, pas.z, hd, { gun: true, aim: 1 }); const ox = pas.x - car.x, oz = pas.z - car.z, ol = Math.hypot(ox, oz) || 1; cutCam(pas.x + ox / ol * 2.6 - ux * 2.4, 1.8, pas.z + oz / ol * 2.6 - uz * 2.4, pas.x + ux * 6, 1.4, pas.z + uz * 6); } },
+  ], () => {
+    P.x = pas.x; P.z = pas.z; P.h = hd; camYaw = hd + Math.PI; show('play');
+    // four Marines with you, eight CSN as live enemies
+    [[-3, -4], [-3.5, 4], [-6, -2], [-6, 3]].forEach(([al, sd]) => { const p = { x: car.x + ux * al + nx * sd, z: car.z + uz * al + nz * sd }; M4.marines.push(marineMan(p.x, p.z, hd)); });
+    for (const a of M4.amb) { M2.actors = M2.actors.filter(q => q !== a);
+      const e = { m: a.m, x: a.x, z: a.z, h: a.h, kind: 'csn', armed: true, gun: a.gun, state: 'idle', t: 0, y: 0, vx: 0, vz: 0, fall: 0, spd: 0, hp: 3, dead: false, alerted: false, clutch: 0, stagger: 0, cool: 0.6 + Math.random(), aim: 0, cone: 1.4, distract: 1, home: [a.x, a.z], homeH: a.h, lookPh: Math.random() * 6, look: 0.4 };
+      MS2.ents.push(e); e.alertDelay = 0.3 + Math.random() * 1.5; a.ent = e; }
+    M4.stage = 'ambush';
+  });
+}
+// after the ambush: El Sangre is gone; witness protection
+function escapedScene() {
+  M4.stage = 'escapedcut'; setObjective(''); const back = { x: car.x - Math.sin(car.h) * 4.5, z: car.z - Math.cos(car.h) * 4.5 };
+  startCut([
+    { dur: 3.6, init() { sayNow([['Marine', "Check the prisoner!"], ['Marine', "...The back's open. He's gone! El Sangre is GONE!"]]); }, run(t, dt) { cutCam(back.x - Math.sin(car.h) * 4 + 2, 2.0, back.z - Math.cos(car.h) * 4 + 1, car.x, 1.2, car.z); } },
+  ], () => fadeOut(() => { stationScene(); fadeIn(); }));
+}
+function stationScene() {
+  clearM2(); for (const e of MS2.ents) { if (e.m) scene.remove(e.m.root); } MS2.ents.length = 0; for (const p of M4.props) if (p.parent) p.parent.remove(p); M4.props = [];
+  undressMarine(); W.has.m4 = false; if (W.cur !== 'fists') equipGun('fists');
+  // the nearest police station's bullpen: a table of evidence, a SWAT officer, the flag
+  const st = POLICE_INT.slice().sort((a, b) => Math.hypot(a.x - SAFE_INT.door.x, a.z - SAFE_INT.door.z) - Math.hypot(b.x - SAFE_INT.door.x, b.z - SAFE_INT.door.z))[0], L = st.L, wp = (lx, lz) => { const [x, z] = L.W(lx, lz); return { x, z }; };
+  const tz = st.zf - 7.5, T = wp(2.5, tz), tblH = L.rot;
+  const tbl = new THREE.Group(); tbl.position.set(T.x, 0, T.z); tbl.rotation.y = tblH; scene.add(tbl); M4.props.push(tbl);
+  const top = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.06, 1.1), std({ color: 0x8a8a84, roughness: 0.6 })); top.position.y = 0.78; tbl.add(top);
+  for (const [a, b] of [[-1.1, -0.48], [1.1, -0.48], [-1.1, 0.48], [1.1, 0.48]]) { const lg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.76, 0.06), std({ color: 0x3a3a3a })); lg.position.set(a, 0.38, b); tbl.add(lg); }
+  for (let i = 0; i < 2; i++) { const ak = buildAK(); ak.g.rotation.set(0, Math.PI / 2, Math.PI / 2); ak.g.position.set(-0.7 + i * 0.5, 0.82, -0.15 + i * 0.25); ak.g.scale.setScalar(1.5); tbl.add(ak.g); }
+  const gl = buildGlock(); gl.g.rotation.set(Math.PI / 2, 0, 0.6); gl.g.position.set(0.2, 0.82, 0.25); gl.g.scale.setScalar(1.5); tbl.add(gl.g);
+  for (let i = 0; i < 5; i++) { const br = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.1, 0.2), std({ color: 0xe8dcc0, roughness: 0.8 })); br.position.set(0.75 + (i % 2) * 0.32, 0.86 + Math.floor(i / 2) * 0.1, -0.2 + (i % 3) * 0.08); tbl.add(br); }
+  const chairAt = wp(2.5, tz + 1.1), sw = wp(3.6, tz + 1.4), sw2 = wp(1.3, tz + 1.6);
+  const s1 = addActor({ skin: 0x8a5a3a, shirt: 0x1a1a1c, pants: 0x1e1f22, shoes: 0x0c0c0c, sole: 0x111111, hair: 0x15110e, longSleeve: true, bulk: 1.15, gear: 'swat', noMask: true }, sw.x, sw.z, 0);
+  const s2 = addActor({ skin: 0xc89a7a, shirt: 0x1a2436, pants: 0x1a2436, shoes: 0x0c0c0c, sole: 0x111111, hair: 0x2a1a10, longSleeve: true, badge: true, bulk: 1.05, gear: 'police' }, sw2.x, sw2.z, 0);
+  const face = Math.atan2(T.x - chairAt.x, T.z - chairAt.z); s1.h = Math.atan2(chairAt.x - s1.x, chairAt.z - s1.z); s2.h = Math.atan2(chairAt.x - s2.x, chairAt.z - s2.z);
+  startCut([
+    { dur: 4.6, init() { sayNow([['SWAT', "Travis, after tonight the CSN wants you dead more than ever."], ['SWAT', "You're going into witness protection."]]); }, run(t, dt) { posePlayer(dt, chairAt.x, chairAt.z, face, { sit: true }); const c = wp(-1.6, tz - 1.6); cutCam(c.x, 2.2, c.z, T.x, 1.0, T.z); } },
+    { dur: 4.2, init() { sayNow([['SWAT', "New name. A whole different house, in a different city. Fort Worth."], ['Travis', "...Fort Worth. Alright."]]); }, run(t, dt) { posePlayer(dt, chairAt.x, chairAt.z, face, { sit: true }); const c = wp(4.2, tz - 0.6); cutCam(c.x, 1.5, c.z, chairAt.x, 1.1, chairAt.z); } },
+  ], () => fadeOut(() => { newHome(); fadeIn(); }));
+}
+// the new house in Fort Worth; the news on the TV; mission passed
+function newHome() {
+  clearM2(); for (const p of M4.props) if (p.parent) p.parent.remove(p); M4.props = [];
+  save.safehouse = true; store.set('sl.save', save); POIS = null;
+  const S = SAFE_INT; P.x = S.outside.x; P.z = S.outside.z; P.h = S.inDir; camYaw = P.h + Math.PI; camPitch = 0.25;
+  if (M4.prevCarAfter && SAFEHOUSE) { const sp = roadSpot(SAFEHOUSE.x, SAFEHOUSE.z); swapPlayerCar(M4.prevCarAfter, sp ? sp.x : S.outside.x + 6, sp ? sp.z : S.outside.z, sp ? sp.h : 0); M4.prevCarAfter = null; }
+  const tex = signTex(512, 288, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#0a2a6a'); gr.addColorStop(1, '#04102a'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#d0101e'; g.fillRect(0, 0, w, 52); g.fillStyle = '#fff'; g.font = '900 30px Arial Black, Arial'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText('BREAKING NEWS', 16, 27);
+    g.fillStyle = '#2a2e36'; g.fillRect(24, 70, 150, 170); g.fillStyle = '#c68642'; g.beginPath(); g.arc(99, 130, 42, 0, 7); g.fill(); g.fillStyle = '#5a3a1e'; g.fillRect(57, 86, 84, 26); g.fillStyle = '#111'; g.fillRect(64, 122, 70, 14); g.fillStyle = '#1c1c22'; g.fillRect(44, 178, 110, 62);
+    g.fillStyle = '#fff'; g.font = '900 30px Arial Black, Arial'; g.fillText('DRUGLORD', 196, 96); g.fillText('EL SANGRE', 196, 134); g.fillStyle = '#ffd23f'; g.font = '900 28px Arial'; g.fillText('ON THE RUN', 196, 170);
+    g.fillStyle = '#fff'; g.font = '700 22px Arial'; g.fillText('REWARD: $2,000,000', 196, 210);
+    g.fillStyle = '#d0101e'; g.fillRect(0, h - 34, w, 34); g.fillStyle = '#fff'; g.font = '900 17px Arial'; g.fillText('LONE STATE NEWS · CSN LEADER ESCAPED MARINE CUSTODY · CALL 911 WITH ANY INFORMATION', 10, h - 17);
+  });
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(1.86, 1.05), new THREE.MeshBasicMaterial({ map: tex })); scr.position.set(S.tv.x, 1.5, S.tv.z); scr.rotation.y = S.couchH + Math.PI; scene.add(scr); M4.props.push(scr);
+  show('play'); M4.stage = 'newhome'; setObjective('Go inside your <b>new house</b>'); sayNow([['Travis', "New city. New house. Same nightmare."]]);
+}
+function m4Pass() {
+  const id = 4, M = MISSIONS[id];
+  save.missions = save.missions || {}; const replay = !!save.missions[id], earned = replay ? 0 : M.pay;
+  save.cash += earned; save.passed = true; save.missions[id] = true; store.set('sl.save', save);
+  $('passed').querySelector('.sub').textContent = 'El Sangre is still out there.';
+  $('passed').querySelector('.money').textContent = replay ? 'REPLAY · NO REWARD' : '+$' + M.pay.toLocaleString('en-US');
+  $('passed').querySelector('.note').textContent = 'Mission 4 — END OF THE LINE · You now own a house in Fort Worth · Game saved';
+  setObjective(''); AU.passed(); show('passed');
+}
+// ---------------------------------------------------------------- per frame
+function updateM4(dt) {
+  if (MS.free || MS.id !== 4) return;
+  if (M2.cut) updateCut(dt);
+  if (M2.cut || state !== 'play') return;
+  updateCruz(dt);
+  if (M4.stage === 'tocruz' && M4.cruz) { poseActor(M4.cruz, dt); if (!P.inCar && Math.hypot(P.x - M4.cruz.x, P.z - M4.cruz.z) < 3.2) cruzCutscene(); }
+  if (M4.stage === 'drive' && Math.hypot((P.inCar ? car.x : P.x) - (WH.x2 + 14), (P.inCar ? car.z : P.z) - SIDE_DOOR.z) < 70) { M4.stage = 'guards'; sayNow([['Cruz', "That's them. Seven of 'em. Let's go."]]); }
+  if (M4.stage === 'guards') { const dead = M4.guards.filter(e => e.dead).length; setObjective('Kill the <b>CSN</b> guards (' + dead + '/7)'); if (dead >= 7) { M4.stage = 'burst'; setObjective('Burst into the <b>warehouse</b>'); sayNow([['Cruz', "Door. Now. He's inside."]]); } }
+  if (M4.stage === 'burst' && !P.inCar && Math.hypot(P.x - (WH.x2 + 1.2), P.z - SIDE_DOOR.z) < 1.8) showdown();
+  if (M4.stage === 'convoy' && M4.start && Math.hypot(car.x - M4.start.x, car.z - M4.start.z) > 200) ambushStart();
+  if (M4.stage === 'ambush') { for (const a of M4.marines) { allyFire(a, dt); poseActor(a, dt); } const dead = M4.amb.filter(a => a.ent && a.ent.dead).length; setObjective('Kill the <b>CSN</b> ambush (' + dead + '/8)'); if (dead >= 8) { M4.stage = 'cleared'; toast('AMBUSH CLEARED', 2); setTimeout(escapedScene, 1500); } }
+  if (M4.stage === 'newhome' && Math.hypot(P.x - SAFE_INT.tvFront.x, P.z - SAFE_INT.tvFront.z) < 3.5) { M4.stage = 'news'; sayNow([['TV', 'Breaking: druglord El Sangre is on the run. A $2,000,000 reward is offered for information.']]); setTimeout(m4Pass, 4200); }
+}
+animated.push({ u(dt) { updateM4(dt); } });
+window.__M4 = M4; window.__SAFE = () => SAFE_INT;
 // ============================================================================
 //  "LONE STATE" — the theme (original, written for this game, played live):
 //  Texas country: a train-beat shuffle, a twangy chicken-pickin' guitar doing
