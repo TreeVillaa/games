@@ -424,7 +424,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.06-0651</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.06-0739</div>
   </div>
 </div>
 
@@ -522,7 +522,8 @@
   <div class="endCard">
     <h1 class="big display">MISSION FAILED</h1>
     <div class="sub" id="failWhy"></div>
-    <button class="btn primary" data-act="replay">Retry</button>
+    <button class="btn primary hidden" id="btnChk" data-act="x:retryChk">Retry from Checkpoint</button>
+    <button class="btn primary" id="btnReplay" data-act="replay">Retry</button>
     <button class="btn" data-act="menu">Main Menu</button>
   </div>
 </div>
@@ -13193,18 +13194,36 @@ function tiedScene(boss, grabbers) {
   boss.x = -876.5; boss.z = -236.4; boss.h = 2.2; boss.fallK = 0; boss.sitting = true;
   const sq = [[-873.6, -238.2], [-872, -238.8], [-870.4, -238.2]];
   grabbers.forEach((g, i) => { g.x = sq[i][0]; g.z = sq[i][1]; g.h = 0; g.aim = 1; g.spd = 0; });
-  const marines = [[-851.5, -245.6], [-851.5, -244.4], [-850.6, -245.0], [-850.6, -246.2]].map(([x, z]) => marineMan(x, z, -Math.PI / 2));
+  // a four-man stack outside the side door, single file
+  const DX = WH.x2, DZ = SIDE_DOOR.z;
+  const marines = [0, 1, 2, 3].map(i => marineMan(DX + 1.2 + i * 0.9, DZ + (i % 2 ? 0.35 : -0.35), -Math.PI / 2));
+  marines.forEach(m => { m.manual = true; m.spd = 0; });
   const poseBoss = dt => { boss.m.update(dt, { spd: 0, t: gameT, sitGround: true, gun: false }); boss.m.root.position.set(boss.x, 0, boss.z); boss.m.root.rotation.set(0, boss.h, 0); };
-  const mSpots = [[-866.5, -240.2], [-865, -238], [-867.6, -242.2], [-864.6, -241.4]];
+  const mSpots = [[-865.6, -240.4], [-864.2, -238.2], [-866.4, -242.6], [-863.4, -241.6]];
+  // breach: through the door one by one, then fan out to each man's spot; rifles up the whole way
+  const advance = (t, dt) => marines.forEach((m, i) => {
+    const go = t - i * 0.32; if (go < 0) { m.spd = 0; m.aim = 1; poseActor(m, dt); return; }
+    if (!m.inside) { if (walkTo(m, DX - 1.4, DZ + (i % 2 ? 0.3 : -0.3), 3.4, dt)) m.inside = true; }
+    else if (walkTo(m, mSpots[i][0], mSpots[i][1], 3.4, dt)) { m.there = (m.there || 0) + dt; m.h += wrapA(Math.atan2(-872 - m.x, -238.4 - m.z) - m.h) * Math.min(1, dt * 6); }
+    m.aim = 1; poseActor(m, dt); });
+  const fireAt = (t) => grabbers.forEach((g, i) => { const mm = marines[i]; if (g.ent) return;
+    if ((mm.there || 0) > 0.15 || t > 3.0 + i * 0.3) { mm.h = Math.atan2(g.x - mm.x, g.z - mm.z); shotFX({ x: mm.x + Math.sin(mm.h) * 0.7, y: 1.4, z: mm.z + Math.cos(mm.h) * 0.7 }, { x: g.x, y: 1.4, z: g.z }, 'rifle'); shootDown(g, i === 1 ? 'head' : 'chest', mm); }
+    else g.h += wrapA(Math.atan2(mm.x - g.x, mm.z - g.z) - g.h) * Math.min(1, 1 / 60 * 4); });
+  let tb = 0;
   startCut([
     { dur: 3.6, init() { sayNow([['CSN', 'Any last words, Travis?']]); }, run(t, dt) { posePlayer(dt, W0.x, W0.z, Math.PI, { clutch: 0.6 }); poseBoss(dt); cutCam(-872, 1.5, -241.6, W0.x, 1.4, W0.z); } },
     { dur: 2.2, init() { sayNow([['El Sangre', 'Kill him.']]); }, run(t, dt) { posePlayer(dt, W0.x, W0.z, Math.PI, { clutch: 0.6 }); poseBoss(dt); cutCam(W0.x + 0.4, 1.55, W0.z - 1.2, -872, 1.45, -238.6); } },
-    { dur: 3.2, init() { sayNow([['Marines', 'UNITED STATES MARINES! DROP YOUR WEAPONS!']]); AU.hit && AU.hit(0.8, 140, 0.3); CUT.shake = 0.3; },
-      run(t, dt) { posePlayer(dt, W0.x, W0.z, Math.PI, { clutch: 0.6 }); poseBoss(dt); marines.forEach((m, i) => { walkTo(m, mSpots[i][0], mSpots[i][1], 4.5, dt); if (m.spd === 0) m.h += wrapA(Math.atan2(-872 - m.x, -238.4 - m.z) - m.h) * Math.min(1, dt * 6); m.aim = 1; });
-        grabbers.forEach((g, i) => { if (t > 1.6 + i * 0.35 && !g.ent) { const mm = marines[i]; shotFX({ x: mm.x + Math.sin(mm.h) * 0.7, y: 1.4, z: mm.z + Math.cos(mm.h) * 0.7 }, { x: g.x, y: 1.4, z: g.z }, 'rifle'); shootDown(g, i === 1 ? 'head' : 'chest', mm); } else if (!g.ent) g.h += wrapA(Math.atan2(mSpots[i][0] - g.x, mSpots[i][1] - g.z) - g.h) * Math.min(1, dt * 4); });
-        cutCam(-862.6, 2.4, -244.6, -869, 1.2, -238.6); } },
+    { dur: 2.2, init() { sayNow([['Marines', 'UNITED STATES MARINES! DROP YOUR WEAPONS!']]); AU.hit && AU.hit(0.8, 140, 0.3); CUT.shake = 0.3; tb = 0; },
+      run(t, dt) { tb += dt; posePlayer(dt, W0.x, W0.z, Math.PI, { clutch: 0.6 }); poseBoss(dt); advance(tb, dt); fireAt(tb);
+        cutCam(-859.4, 1.8, -236.6, DX - 0.5, 1.3, DZ); } },
+    { dur: 3.0, init() { },
+      run(t, dt) { tb += dt; posePlayer(dt, W0.x, W0.z, Math.PI, { clutch: 0.6 }); poseBoss(dt); advance(tb, dt); fireAt(tb);
+        cutCam(-864.0, 2.5, -233.0, -866.5, 1.1, -240.5); } },
     { dur: 3.8, init() { sayNow([['Marine', "Package secured. El Sangre is ours. You're safe now."]]); rope.visible = false; },
-      run(t, dt) { posePlayer(dt, W0.x, W0.z, Math.PI, {}); marines[0].x = boss.x + 0.8; marines[0].z = boss.z - 0.3; marines[1].x = boss.x - 0.6; marines[1].z = boss.z - 0.7; marines[0].h = marines[1].h = Math.atan2(boss.x - marines[0].x, boss.z - marines[0].z); boss.m.update(dt, { spd: 0, t: gameT, crouch: true }); boss.m.root.position.set(boss.x, 0, boss.z); boss.m.root.rotation.set(0, boss.h, 0); cutCam(-873.6, 1.8, -240.6, boss.x, 1.0, boss.z); if (t > 3.3) $('fade').classList.add('on'); } },
+      run(t, dt) { posePlayer(dt, W0.x, W0.z, Math.PI, {}); fireAt(9);
+        walkTo(marines[0], boss.x + 0.8, boss.z - 0.3, 3.0, dt); walkTo(marines[1], boss.x - 0.6, boss.z - 0.7, 3.0, dt);
+        for (let i = 0; i < 4; i++) { const m = marines[i]; if (i > 1) walkTo(m, mSpots[i][0], mSpots[i][1], 2.2, dt); if (m.spd === 0 || i > 1) m.h += wrapA(Math.atan2((i < 2 ? boss.x : W0.x) - m.x, (i < 2 ? boss.z : W0.z) - m.z) - m.h) * Math.min(1, dt * 5); m.aim = i < 2 ? 0.6 : 0.3; poseActor(m, dt); }
+        boss.m.update(dt, { spd: 0, t: gameT, crouch: true }); boss.m.root.position.set(boss.x, 0, boss.z); boss.m.root.rotation.set(0, boss.h, 0); cutCam(-873.6, 1.8, -240.6, boss.x, 1.0, boss.z); if (t > 3.3) $('fade').classList.add('on'); } },
   ], () => convoyStart());
 }
 // ---------------------------------------------------------------- you are a Marine now: drive El Sangre to Sierra
@@ -13337,6 +13356,122 @@ function updateM4(dt) {
 }
 animated.push({ u(dt) { updateM4(dt); } });
 window.__M4 = M4; window.__SAFE = () => SAFE_INT;
+// ============================================================================
+//  CHECKPOINTS — die in a mission and you can go straight back to the last
+//  fight instead of replaying the whole mission. Free roam: you wake up at the
+//  nearest hospital (see respawnAtHospital).
+// ============================================================================
+const CHK = { id: 0, at: null, label: '' };
+function setCheckpoint(id, at, label) { if (CHK.id === id && CHK.at === at) return; CHK.id = id; CHK.at = at; CHK.label = label; toast('CHECKPOINT', 1.4); }
+function clearCheckpoint() { CHK.id = 0; CHK.at = null; CHK.label = ''; }
+// a fresh start of a mission forgets the old checkpoint
+{ const sm = startMission; startMission = function () { clearCheckpoint(); return sm.apply(this, arguments); }; }
+{ const tm = toMenu; toMenu = function () { clearCheckpoint(); return tm.apply(this, arguments); }; }
+// where each mission saves
+{ const f = warehouseScene; warehouseScene = function () { setCheckpoint(2, 'warehouse', 'The warehouse'); return f.apply(this, arguments); }; }
+{ const f = streetCutscene; streetCutscene = function () { setCheckpoint(3, 'street', 'The street'); return f.apply(this, arguments); }; }
+{ const f = spawnGuards; spawnGuards = function () { if (!CHK.restoring) setCheckpoint(4, 'guards', "Ritter's warehouse"); return f.apply(this, arguments); }; }
+{ const f = convoyStart; convoyStart = function () { setCheckpoint(4, 'convoy', 'The convoy'); return f.apply(this, arguments); }; }
+// the failed screen offers the checkpoint first (A on a controller picks it)
+{ const fm = failMission; failMission = function (why) {
+    const ok = CHK.id && CHK.id === MS.id && !MS.free;
+    $('btnChk').classList.toggle('hidden', !ok); $('btnReplay').classList.toggle('primary', !ok);
+    $('btnReplay').textContent = ok ? 'Restart Mission' : 'Retry';
+    return fm.apply(this, arguments);
+  }; }
+// the common reset every mission start does
+function chkBase(id) {
+  resetWorld(); clearMissionEnts(); clearM2(); clearM3(); clearM4();
+  MS.id = id; MS.free = false; MS.stage = id * 10; MS.t = 0;
+  syncOwned(); W.infinite = true; if (W.cur !== 'fists') equipGun('fists');
+  guard.ko = true; if (guardModel) guardModel.root.visible = false;
+  $('intro').classList.add('hidden'); $('btnRestart').classList.remove('hidden'); show('play');
+}
+function retryCheckpoint() {
+  const id = CHK.id, at = CHK.at; if (!id || !at) { startMission(MS.id || 1); return; }
+  AU.musicOff(); fadeOut(() => {
+    CHK.restoring = true;
+    try {
+      chkBase(id);
+      if (id === 2) { $('fade').classList.add('on'); player.root.visible = false; warehouseScene(); }
+      else if (id === 3) {
+        const H = HOME_INT; setOutage(true); M3.alertOn = true; alertTVs('THE CSN HAS ATTACKED WESTLAKE');
+        W.has.glock = true; equipGun('glock'); P.x = H.outside.x; P.z = H.outside.z; P.h = H.inDir + Math.PI; camYaw = P.h + Math.PI; camPitch = 0.25;
+        streetCutscene(); fadeIn();
+      } else if (id === 4 && at === 'guards') {
+        W.has.glock = true; M4.prevCar = M4.prevCar || (car.spec ? car.spec.id : 'corolla');
+        const s = roadSpot(WH.x2 + 70, SIDE_DOOR.z) || { x: WH.x2 + 70, z: SIDE_DOOR.z, h: 0 };
+        car.set(s.x, s.z, s.h); car.vx = car.vz = 0;
+        const sx = s.x + Math.cos(s.h) * 2.6, sz = s.z - Math.sin(s.h) * 2.6, face = Math.atan2(WH.x2 + 14 - sx, SIDE_DOOR.z - sz);
+        P.x = sx; P.z = sz; P.h = face; camYaw = face + Math.PI; camPitch = 0.22;
+        const c = cruzMan(sx - Math.sin(face) * 1.8 + Math.cos(face) * 1.2, sz - Math.cos(face) * 1.8 - Math.sin(face) * 1.2, face); M4.cruz = c;
+        c.manual = true; c.gun = buildGlock(); mountGun(c.m, c.gun); c.gunKind = 'ak'; c.aim = 0; c.fireT = 1; c.swat = false;
+        equipGun('glock'); spawnGuards(); M4.stage = 'guards'; setObjective('Kill the <b>CSN</b> guards (0/7)');
+        sayNow([['Cruz', "Seven of 'em. Same as before. Let's go."]]); show('play'); fadeIn();
+      } else if (id === 4 && at === 'convoy') { M4.prevCar = M4.prevCar || (car.spec ? car.spec.id : 'corolla'); convoyStart(); fadeIn(); }
+      else { CHK.restoring = false; startMission(id); return; }
+    } finally { CHK.restoring = false; }
+  });
+}
+EXT.retryChk = () => retryCheckpoint();
+window.__CHK = CHK; window.__retryChk = retryCheckpoint;
+
+// actors only animate a walk when they really move (no walking in place into walls or after a teleport)
+let FRAMEN = 0; animated.push({ u() { FRAMEN++; } });
+{ const pa = poseActor; poseActor = function (a, dt, extra) {
+    if (a._pf !== FRAMEN) {
+      const mv = a._lx === undefined || !(dt > 0) ? (a.spd || 0) : Math.hypot(a.x - a._lx, a.z - a._lz) / dt;
+      a._sp = Math.min(a.spd || 0, mv * 1.3); a._lx = a.x; a._lz = a.z; a._pf = FRAMEN;
+    }
+    if (extra && 'spd' in extra) return pa(a, dt, extra);
+    return pa(a, dt, Object.assign({}, extra || {}, { spd: a._sp }));
+  }; }
+// ============================================================================
+//  SOUND FIXES
+//  - a limiter on the master output: many guns at once used to add up past
+//    full scale and crackle (hard clipping)
+//  - a voice budget: one rifle shot is ~25 layered voices; in a big firefight
+//    phones could not mix them all in time and the sound stuttered and popped.
+//    When the mixer is busy, quiet layers are skipped and loud ones still play.
+//  - smooth volume changes (no click when sound is switched on/off)
+//  - the indoor/outdoor reverb check is done a few times a second, not per voice
+// ============================================================================
+{ const init0 = AU.init; AU.init = function () {
+    const first = !this.ctx, r = init0.apply(this, arguments);
+    if (first && this.ctx && this.master && !this.lim) {
+      const c = this.ctx, L = c.createDynamicsCompressor();
+      L.threshold.value = -9; L.knee.value = 4; L.ratio.value = 14; L.attack.value = 0.002; L.release.value = 0.22;
+      this.master.disconnect(); this.master.connect(L); L.connect(c.destination); this.lim = L;
+    }
+    return r;
+  }; }
+AU.setOn = function (on) {
+  if (!this.master) return; const g = this.master.gain, t = this.ctx.currentTime;
+  g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(on ? 0.8 : 0, t + 0.08);
+};
+AU.vo = 0; AU.voPeak = 0; AU.voSkip = 0;
+const VCAP = LITE ? 64 : 120;
+for (const [k, vi] of [['burst', 5], ['blast', 3], ['tone', 4]]) {
+  const f = AU[k]; if (!f) continue;
+  AU[k] = function () {
+    const t = arguments[0], dur = arguments[1], vol = arguments[vi];
+    if (!(vol > 0.004) || !this.ctx) return;                         // inaudible: don't build it at all
+    if ((this.vo > VCAP && vol < 0.5) || this.vo > VCAP * 1.6) { this.voSkip++; return; }
+    this.vo++; if (this.vo > this.voPeak) this.voPeak = this.vo;
+    setTimeout(() => { this.vo--; }, Math.max(0, (t - this.ctx.currentTime + dur) * 1000) + 80);
+    return f.apply(this, arguments);
+  };
+}
+{ let it = -1e9, iv = false; const indoorC = () => { const n = performance.now(); if (n - it > 120) { it = n; iv = isIndoor(); } return iv; };
+  AU.out = function (node, wet = 0.35) {
+    node.connect(this.bus);
+    if (!this.rvIn || wet < 0.06) return;                              // tiny reverb sends aren't worth two more nodes
+    const s = this.ctx.createGain(); s.gain.value = wet; node.connect(s);
+    if (indoorC()) s.connect(this.rvIn); else { s.connect(this.rvOut); const e = this.ctx.createGain(); e.gain.value = wet * 0.6; node.connect(e); e.connect(this.echo); }
+  }; }
+// screams are big (about 20 nodes each): a few at a time is plenty
+{ const s0 = AU.scream; let n = 0; AU.scream = function () { if (n >= (LITE ? 2 : 3)) return; n++; setTimeout(() => { n--; }, 1700); return s0.apply(this, arguments); }; }
+window.__AUV = () => ({ vo: AU.vo, peak: AU.voPeak, skip: AU.voSkip });
 // ============================================================================
 //  "LONE STATE" — the theme (original, written for this game, played live):
 //  Texas country: a train-beat shuffle, a twangy chicken-pickin' guitar doing
