@@ -169,6 +169,11 @@
   #busted.hidden { display: none; }
   body.cutscene #touch, body.cutscene #mapWrap, body.cutscene #hpb, body.cutscene #cash, body.cutscene #phoneBtn, body.cutscene #ammo, body.cutscene #cross, body.cutscene #speedo, body.cutscene #minimap, body.cutscene #objective, body.cutscene #wanted, body.cutscene #prompt, body.cutscene #tSurrender, body.cutscene #toast { display: none !important; }
   body.cutscene::before, body.cutscene::after { content: ''; position: fixed; left: 0; right: 0; height: 11vh; background: #000; z-index: 30; pointer-events: none; }
+  #easBanner { position: fixed; left: 50%; top: -220px; transform: translateX(-50%); width: min(92vw, 420px); z-index: 60; background: rgba(238,238,242,.97); color: #111; border-radius: 18px; padding: 12px 16px; box-shadow: 0 10px 30px rgba(0,0,0,.5); font: 13px/1.35 system-ui, sans-serif; transition: top .45s cubic-bezier(.2,.9,.2,1); pointer-events: none; }
+  #easBanner.on { top: max(12px, env(safe-area-inset-top)); }
+  #easBanner .h { display: flex; justify-content: space-between; color: #c0101e; font-size: 12px; margin-bottom: 3px; } #easBanner .h b { letter-spacing: .03em; }
+  #easBanner .t { font-weight: 800; font-size: 15px; margin-bottom: 4px; }
+  .easPhone { padding: 14px; color: #fff; } .easPhone .eh { color: #ff4a4a; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; } .easPhone .et { font: 900 22px system-ui; margin: 4px 0 10px; } .easPhone p { margin: 0 0 8px; font-size: 14px; line-height: 1.4; }
   body.cutscene::before { top: 0; } body.cutscene::after { bottom: 0; }
   #bubbles { position: fixed; inset: 0; pointer-events: none; z-index: 24; overflow: hidden; }
   .bub { position: absolute; left: 0; top: 0; max-width: 180px; padding: 6px 10px; border-radius: 12px; background: rgba(255,255,255,.96); color: #15161a; font: 800 12px/1.25 system-ui, sans-serif; text-align: center; box-shadow: 0 3px 10px rgba(0,0,0,.35); white-space: normal; transform-origin: 50% 100%; }
@@ -419,7 +424,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.06-0513</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.06-0541</div>
   </div>
 </div>
 
@@ -429,6 +434,7 @@
     <h2 class="display">MISSIONS</h2>
     <button class="btn" data-act="m1" id="mBtn1">1 · The Quiet Job <span class="st"></span></button>
     <button class="btn" data-act="m2" id="mBtn2">2 · El Sangre <span class="st"></span></button>
+    <button class="btn" data-act="m3" id="mBtn3">3 · Street War <span class="st"></span></button>
     <button class="btn primary" data-act="back" data-back>Back</button>
   </div>
 </div>
@@ -6034,6 +6040,7 @@ document.addEventListener('click', e => {
   const a = b.dataset.act;
   if (a === 'play') { AU.musicOn(); refreshMissionList(); show('missions'); }
   else if (a === 'm1') { const id = 1; MS.next = id; fillBrief(id); show('brief'); }
+  else if (a === 'm3') { if (!(save.missions || {})[2]) { toast('PASS MISSION 2 FIRST', 1.6); return; } MS.next = 3; fillBrief(3); show('brief'); }
   else if (a === 'm2') { if (!(save.missions || {})[1]) { toast('PASS MISSION 1 FIRST', 1.6); return; } MS.next = 2; fillBrief(2); show('brief'); }
   else if (a === 'continue') openSlots();
   else if (a === 'surrender') { resumeGame(); surrender(); }
@@ -6215,7 +6222,7 @@ function fillBrief(id) {
 }
 function refreshMissionList() {
   const ms = save.missions || {};
-  for (const id of [1, 2]) { const b = $('mBtn' + id), open = id === 1 || ms[id - 1]; b.classList.toggle('locked', !open); b.querySelector('.st').textContent = ms[id] ? 'PASSED' : open ? '' : 'LOCKED'; }
+  for (const id of [1, 2, 3]) { const b = $('mBtn' + id), open = id === 1 || ms[id - 1]; b.classList.toggle('locked', !open); b.querySelector('.st').textContent = ms[id] ? 'PASSED' : open ? '' : 'LOCKED'; }
 }
 function continueGame() { armGuard();
   const s = save.pos; if (!s) return startFreeRoam();
@@ -6240,6 +6247,7 @@ function clearGore() {
 }
 function startMission(id = 1) { armGuard();
   if (id === 2) { startMission2(); return; }
+  if (id === 3) { startMission3(); return; }
   id = 1;
   AU.musicOff(); fadeOut(() => {
     resetWorld(); MS.id = id;
@@ -11282,7 +11290,7 @@ function homeInterior(x, z, rotY, w, d, wallH, doorX, garX, garW, wallKey, wallT
   hingedDoor(L, doorX, front - t / 2, 1.05, 2.2);
   // where things are, for Mission 2 (couch faces the TV on the left wall; the front door opens into the living room)
   const hw = (lx, lz) => { const [a, b] = W(lx, lz); return { x: a, z: b }; }, hd = (fx, fz) => Math.atan2(W(fx, fz)[0] - W(0, 0)[0], W(fx, fz)[1] - W(0, 0)[1]);
-  HOME_INT = { L, couch: hw(cx + 1.2, lvz), couchH: hd(-1, 0), tv: hw(cx - iw / 2 + 0.25, lvz), door: hw(doorX, front), outside: hw(doorX, front + 4), inDir: hd(0, -1), kneel: hw(doorX, front - 2.2), front, doorX, lvz, cx, door3d: HH_DOORS[HH_DOORS.length - 1] };
+  HOME_INT = { L, couch: hw(cx + 1.2, lvz), couchH: hd(-1, 0), tv: hw(cx - iw / 2 + 0.25, lvz), door: hw(doorX, front), outside: hw(doorX, front + 4), inDir: hd(0, -1), kneel: hw(doorX, front - 2.2), front, doorX, lvz, cx, door3d: HH_DOORS[HH_DOORS.length - 1], bed: hw((bedX + liv) / 2, -front + 2.9), dresser: { lx: liv - 0.45, lz: midZ - 0.9 }, tvFront: hw(cx - iw / 2 + 2.2, lvz) };
 }
 let HOME_INT = null;
 // ============================================================================
@@ -12756,6 +12764,240 @@ animated.push({ u(dt) { updateM2(dt); } });
 // the CSN rifles sound like rifles and shoot in bursts
 window.__M2 = M2; window.__startM2 = () => startMission2();
 window.__M2c = () => HOME_INT.couch;
+// ============================================================================
+//  MISSION 3 — STREET WAR
+//  Out of the hospital, home to bed... the power dies, every screen in the
+//  house and the phone scream an emergency alert: the CSN has attacked Westlake.
+//  Glock in hand, out the door: helicopters overhead, cruisers screaming past,
+//  ten CSN gunmen with trucks on your street, SWAT and police at your side.
+//  Afterwards: a crime scene, paramedics, a curb to sit on. Then home.
+// ============================================================================
+MISSIONS[3] = { title: 'STREET WAR', pay: 10000, brief: "You're out of the hospital and all you want is your own bed. The CSN has other plans for Westlake County tonight.", obj: ['Get home from the hospital.', 'Go to your room.', 'Find out what is happening.', 'Fight off the CSN with SWAT and the police.'] };
+const M3 = { stage: null, allies: [], cars: [], helis: [], outage: false, alertOn: false, ambLight: null };
+// ---------------------------------------------------------------- the emergency alert (styled after the U.S. Emergency Alert System / Wireless Emergency Alerts)
+const EAS_LINES = ['THIS IS NOT A TEST.', 'CIVIL DANGER WARNING for WESTLAKE COUNTY.', 'Armed cartel members (CSN) are attacking', 'homes in Westlake. SHELTER IN PLACE.', 'Lock doors. Stay away from windows.'];
+function easTex(headline) {
+  return signTex(512, 288, (g, w, h) => {
+    g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#d0101e'; g.fillRect(0, 0, w, 64); g.fillStyle = '#fff'; g.font = '900 30px Arial Black, Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('EMERGENCY ALERT', w / 2, 33);
+    g.fillStyle = '#ffd23f'; g.font = '900 25px Arial'; g.fillText(headline || 'THIS IS NOT A TEST', w / 2, 92);
+    g.fillStyle = '#fff'; g.font = '700 20px Arial'; (headline ? ['The CSN cartel has attacked Westlake.', 'Gunfire reported on residential streets.', 'Police and SWAT are responding.', 'SHELTER IN PLACE.'] : EAS_LINES.slice(1)).forEach((l, i) => g.fillText(l, w / 2, 132 + i * 30));
+    g.fillStyle = '#1a3a8a'; g.fillRect(0, h - 30, w, 30); g.fillStyle = '#fff'; g.font = '900 16px Arial'; g.fillText('EMERGENCY ALERT SYSTEM · LONE STATE', w / 2, h - 15);
+  });
+}
+// the attention signal: two tones together (853 Hz + 960 Hz), and a buzzing phone
+function easTone(sec = 3.5) {
+  if (!AU.ctx) return; const c = AU.ctx, t = c.currentTime, g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.09, t + 0.05); g.gain.setValueAtTime(0.09, t + sec - 0.1); g.gain.linearRampToValueAtTime(0.0001, t + sec); g.connect(AU.master);
+  for (const f of [853, 960]) { const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = f; o.connect(g); o.start(t); o.stop(t + sec + 0.05); }
+  if (navigator.vibrate) try { navigator.vibrate([400, 150, 400, 150, 800]); } catch (_) {}
+}
+function easBanner(show) {
+  let el = $('easBanner');
+  if (!el) { el = document.createElement('div'); el.id = 'easBanner'; el.innerHTML = '<div class="h"><b>Emergency Alert</b><span>now</span></div><div class="t">Extreme alert</div><div class="b">THIS IS NOT A TEST. Civil danger warning for Westlake County. Armed cartel members are attacking homes. Shelter in place. Lock doors and stay away from windows.</div>'; document.body.appendChild(el); }
+  el.classList.toggle('on', !!show);
+}
+// the phone shows the alert instead of the home screen
+{ const fp = fillPhone; fillPhone = function () { if (M3.alertOn) { $('phoneScreen').innerHTML = `<div class="easPhone"><div class="eh">Emergency Alert</div><div class="et">Extreme alert</div><p><b>THIS IS NOT A TEST.</b></p><p>Civil danger warning for Westlake County.</p><p>Armed cartel members (CSN) are attacking homes in Westlake. Shelter in place. Lock doors. Stay away from windows.</p><button class="btn" data-act="phClose">OK</button></div>`; return; } return fp.apply(this, arguments); }; }
+// ---------------------------------------------------------------- power outage: interior lights, lamps and glowing panels go dark (the alert screens stay lit)
+let OUT_E = null;
+function setOutage(on) {
+  M3.outage = on;
+  if (!OUT_E) OUT_E = { emit: M.emit.emissiveIntensity, warm: M.emitWarm.emissiveIntensity };
+  M.emit.emissiveIntensity = on ? 0.03 : OUT_E.emit; M.emitWarm.emissiveIntensity = on ? 0.03 : OUT_E.warm;
+}
+{ const up = update; update = function (dt) { up(dt); if (M3.outage) { hemi.intensity *= 0.12; scene.environmentIntensity *= 0.1; if (W && W.pool) for (const L of W.pool) L.intensity = 0; } }; }
+// ---------------------------------------------------------------- the mission
+function startMission3() {
+  if (!HOME_INT || !HOSPITAL_DOORS.length) { toast('MISSION UNAVAILABLE', 2); return; }
+  AU.musicOff(); fadeOut(() => {
+    resetWorld(); clearMissionEnts(); clearM2(); clearM3(); MS.id = 3; MS.free = false; MS.stage = 30; MS.t = 0;
+    syncOwned(); W.infinite = true; if (W.cur !== 'fists') equipGun('fists');
+    guard.ko = true; if (guardModel) guardModel.root.visible = false;
+    let best = HOSPITAL_DOORS[0], bd = 1e18; for (const s of HOSPITAL_DOORS) { const d = Math.hypot(s.x - HOME.x, s.z - HOME.z); if (d < bd) { bd = d; best = s; } }
+    { const sp0 = roadSpot(best.x, best.z); const ax = sp0 ? sp0.x - best.x : Math.sin(best.h), az = sp0 ? sp0.z - best.z : Math.cos(best.h), l = Math.hypot(ax, az) || 1; P.x = best.x + ax / l * 5; P.z = best.z + az / l * 5; P.h = Math.atan2(ax, az); const p0 = { x: P.x, z: P.z }; pushCircle(p0, 0.5); P.x = p0.x; P.z = p0.z; } // a few steps out from the doors, facing the street
+    camYaw = P.h + Math.PI; camPitch = 0.25;
+    const sp = roadSpot(best.x, best.z); if (sp) car.set(sp.x, sp.z, sp.h);
+    $('intro').classList.add('hidden'); $('btnRestart').classList.remove('hidden');
+    M3.stage = 'home'; setObjective('Go <b>home</b>'); sayNow([['Travis', 'Agh... I need to get home.']]);
+    show('play'); fadeIn();
+  });
+}
+function clearM3() {
+  for (const g of M3.cars) if (g.parent) g.parent.remove(g); for (const h of M3.helis) if (h.g.parent) h.g.parent.remove(h.g);
+  M3.cars = []; M3.helis = []; M3.allies = []; M3.stage = null; M3.alertOn = false; easBanner(false); if (M3.outage) setOutage(false);
+  if (M3.tvs) for (const t of M3.tvs) if (t.parent) t.parent.remove(t); M3.tvs = null; if (M3.tvLight) M3.tvLight.intensity = 0;
+  M3.siren && (M3.siren.g.gain.value = 0);
+}
+{ const rw = resetWorld; resetWorld = function () { clearM3(); return rw.apply(this, arguments); }; }
+function m3Target() {
+  const H = HOME_INT;
+  if (M3.stage === 'home') return { x: HOME.x, z: HOME.z, y: 0 };
+  if (M3.stage === 'room') return { x: H.bed.x, z: H.bed.z, y: 0 };
+  if (M3.stage === 'tv') return { x: H.tvFront.x, z: H.tvFront.z, y: 0 };
+  if (M3.stage === 'outside') return { x: H.outside.x, z: H.outside.z, y: 0 };
+  if (M3.stage === 'walkhome') return { x: H.door.x, z: H.door.z, y: 0 };
+  return null;
+}
+{ const mt = missionTarget; missionTarget = function () { if (!MS.free && MS.id === 3) return m3Target(); return mt(); }; }
+// TVs: the living room's and a small one on the bedroom dresser
+function alertTVs(headline) {
+  const H = HOME_INT, tex = easTex(headline), mat = new THREE.MeshBasicMaterial({ map: tex });
+  if (!M3.tvs) {
+    const a = new THREE.Mesh(new THREE.PlaneGeometry(1.86, 1.05), mat); a.position.set(H.tv.x, 1.5, H.tv.z); a.rotation.y = H.couchH + Math.PI; scene.add(a);
+    const d = H.dresser, [bx, bz] = H.L.W(d.lx, d.lz), set = new THREE.Group(); set.position.set(bx, 0, bz); set.rotation.y = H.couchH; scene.add(set);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.46, 0.06), std({ color: 0x0c0c0e, roughness: 0.4 })); body.position.set(0, 1.1, 0); set.add(body);
+    const stand = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.05, 0.14), body.material); stand.position.set(0, 0.84, 0); set.add(stand);
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.4), mat); scr.position.set(0, 1.1, 0.032); set.add(scr);
+    M3.tvs = [a, set];
+    M3.tvLight = M3.tvLight || new THREE.PointLight(0xff3a3a, 0, 9, 1.6); M3.tvLight.position.set(H.tv.x + Math.sin(H.couchH + Math.PI) * 1.2, 1.5, H.tv.z + Math.cos(H.couchH + Math.PI) * 1.2); scene.add(M3.tvLight);
+  } else { M3.tvs[0].material = mat; M3.tvs[1].children[2].material = mat; }
+}
+function bloodyTravis() {
+  player.root.updateMatrixWorld(true); const e = { m: player, wounds: [] };
+  const spots = [['chest', player.torso || player.root, 0.3], ['stomach', player.torso || player.root, 0.08], ['armR', player.arms.R.el, -0.1], ['legL', player.legs.L.kn, -0.1], ['head', player.head, 0.02]];
+  for (const [part, grp, dy] of spots) { if (!grp) continue; const p = grp.getWorldPosition(new THREE.Vector3()); p.y += dy; p.x += Math.sin(P.h) * 0.14; p.z += Math.cos(P.h) * 0.14; try { woundMark(e, part, p, -Math.sin(P.h), -Math.cos(P.h)); } catch (_) {} }
+  M2.wounds.push(...(e.wounds || []));
+}
+// the street: where everything goes (along the road in front of the house)
+function streetFrame() {
+  const H = HOME_INT, s = roadSpot(H.outside.x, H.outside.z) || nearestRoadPoint(H.outside.x, H.outside.z);
+  const h = s.h != null ? s.h : 0, ux = Math.sin(h), uz = Math.cos(h), nx = uz, nz = -ux;
+  const P0 = { x: s.x, z: s.z }, at = (along, side) => ({ x: P0.x + ux * along + nx * side, z: P0.z + uz * along + nz * side });
+  return { at, h, ux, uz, P0 };
+}
+function m3Siren(on) {
+  if (!AU.ctx) return;
+  if (!M3.siren) { const c = AU.ctx, o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain(); o.type = 'triangle'; f.type = 'lowpass'; f.frequency.value = 1700; g.gain.value = 0; o.connect(f); f.connect(g); g.connect(AU.master); o.start(); M3.siren = { o, g }; }
+  const t = AU.ctx.currentTime, ph = performance.now() / 1000; M3.siren.o.frequency.setTargetAtTime(650 + 750 * (0.5 - 0.5 * Math.cos(ph * TAU / 3.2)), t, 0.03); M3.siren.g.gain.setTargetAtTime(on && settings.sound ? 0.04 : 0, t, 0.2);
+}
+function cruiser(x, z, h) { const m = POL.pool.car.length ? POL.pool.car.pop() : policeCarModel(); m.group.position.set(x, 0, z); m.group.rotation.set(0, h, 0); m.group.visible = true; scene.add(m.group); M3.cars.push(m.group); return m; }
+function truck(x, z, h) { const m = csnVan(); m.group.position.set(x, 0, z); m.group.rotation.set(0, h, 0); scene.add(m.group); M3.cars.push(m.group); return m; }
+function heli(kind, x, y, z) { const hp = POL.heliPool[kind], m = hp.length ? hp.pop() : lawHeli(kind); m.g.visible = true; m.g.position.set(x, y, z); scene.add(m.g); const o = { m, g: m.g, kind, x, y, z, ang: 0 }; M3.helis.push(o); return o; }
+// friendly SWAT and police standing their ground behind the cruisers
+function ally(kind, x, z, h) {
+  const swat = kind === 'swat', R = Math.random;
+  const o = swat ? { skin: [0x8a5a3a, 0xc89a7a, 0x5a3a28][(R() * 3) | 0], shirt: 0x1a1a1c, pants: 0x1e1f22, shoes: 0x0c0c0c, sole: 0x111111, hair: 0x15110e, longSleeve: true, bulk: 1.15, gear: 'swat' }
+    : { skin: [0x8a5a3a, 0xc89a7a, 0xe0b090][(R() * 3) | 0], shirt: 0x1a2436, pants: 0x1a2436, shoes: 0x0c0c0c, sole: 0x111111, hair: 0x15110e, longSleeve: true, badge: true, bulk: 1.08, gear: 'police' };
+  const a = addActor(o, x, z, h, null); a.gun = swat ? buildRifle() : buildGlock(); mountGun(a.m, a.gun); a.gunKind = 'ak'; a.aim = 1; a.fireT = 1 + R() * 2; a.swat = swat; a.home = { x, z };
+  M3.allies.push(a); return a;
+}
+function allyFire(a, dt) {
+  a.fireT -= dt; let tgt = null, bd = 48;
+  for (const e of MS2.ents) { if (e.dead || e.rag) continue; const d = Math.hypot(e.x - a.x, e.z - a.z); if (d < bd && !losBlocked(a.x, a.z, e.x, e.z, 1.4)) { bd = d; tgt = e; } }
+  if (!tgt) { a.aim = 0.5; return; }
+  a.h += wrapA(Math.atan2(tgt.x - a.x, tgt.z - a.z) - a.h) * Math.min(1, dt * 6); a.aim = 1;
+  if (a.fireT > 0) return; a.fireT = (a.swat ? 1.3 : 1.9) + Math.random() * 1.4;
+  const m = a.gun.muz.getWorldPosition(new THREE.Vector3()), dir = new THREE.Vector3(tgt.x - m.x, 1.2 - m.y, tgt.z - m.z).normalize();
+  muzzleFX(m, dir, 0.9); AU.gun(0.55, a.x, a.z, a.swat ? 'rifle' : 'pistol');
+  const hit = Math.random() < (a.swat ? 0.3 : 0.2) * (bd < 25 ? 1.2 : 0.8), end = hit ? new THREE.Vector3(tgt.x, 1.25, tgt.z) : m.clone().addScaledVector(dir, bd + 4).add(new THREE.Vector3((Math.random() - .5) * 2, (Math.random() - .5), (Math.random() - .5) * 2));
+  const tp = W.tracer.geometry.attributes.position; tp.setXYZ(0, m.x, m.y, m.z); tp.setXYZ(1, end.x, end.y, end.z); tp.needsUpdate = true; W.tracer.material.opacity = 0.6; W.traceT = 0.05;
+  if (hit) hitPerson(tgt, Math.random() < 0.7 ? 'chest' : 'stomach', end, dir.x, dir.y, dir.z, 'gun', a.swat ? 1.3 : 1);
+}
+// ---------------------------------------------------------------- per frame
+function updateM3(dt) {
+  if (MS.free || MS.id !== 3) return;
+  if (M2.cut) { updateCut(dt); }
+  if (M3.tvLight && M3.alertOn) M3.tvLight.intensity = 2.5 + Math.sin(gameT * 9) * 0.8 + ((gameT * 2) % 1 < 0.5 ? 1 : 0);
+  // a helicopter circles above the fight, sirens wail
+  for (const h of M3.helis) { if (h.circle) { h.ang += dt * 0.25; h.g.position.set(h.cx + Math.sin(h.ang) * 45, h.y, h.cz + Math.cos(h.ang) * 45); h.g.rotation.set(0.1, h.ang + Math.PI / 2, -0.12); } if (h.m.rotor) h.m.rotor.rotation.y += dt * 32; if (h.m.tail) h.m.tail.rotation.x += dt * 40; }
+  m3Siren(M3.stage === 'fight' || M3.stage === 'streetcut');
+  if (M2.cut || state !== 'play') return;
+  const H = HOME_INT;
+  const px3 = P.inCar ? car.x : P.x, pz3 = P.inCar ? car.z : P.z;
+  if (M3.stage === 'home' && (Math.hypot(px3 - HOME.x, pz3 - HOME.z) < 10 || Math.hypot(px3 - H.door.x, pz3 - H.door.z) < 12)) { M3.stage = 'room'; setObjective(P.inCar ? 'Get out and go to your <b>room</b>' : 'Go to your <b>room</b>'); sayNow([['Travis', 'Bed. Finally.']]); }
+  if (M3.stage === 'room' && !P.inCar) setObjective('Go to your <b>room</b>');
+  if (M3.stage === 'room' && !P.inCar && Math.hypot(P.x - H.bed.x, P.z - H.bed.z) < 1.6) {
+    M3.stage = 'dark'; setObjective(''); setOutage(true); shakeAmt = Math.max(shakeAmt, 0.1);
+    if (AU.ctx) { const t = AU.ctx.currentTime; AU.tone && AU.tone(t, 0.6, 'sawtooth', 120, 0.12, 40, 0.2); AU.hit && AU.hit(0.4, 90, 0.3); }
+    sayNow([['Travis', "...What? The power's out."]]);
+    setTimeout(() => { if (M3.stage !== 'dark') return; M3.alertOn = true; alertTVs(); easTone(4); easBanner(true); setTimeout(() => easBanner(false), 7000); M3.stage = 'tv'; setObjective('Go to the <b>TV</b> in the living room'); sayNow([['Travis', "Emergency alert? On every screen...?"]]); }, 2600);
+  }
+  if (M3.stage === 'tv' && Math.hypot(P.x - H.tvFront.x, P.z - H.tvFront.z) < 1.8) tvCutscene();
+  if (M3.stage === 'outside' && Math.hypot(P.x - H.outside.x, P.z - H.outside.z) < 3.2) streetCutscene();
+  if (M3.stage === 'fight') {
+    for (const a of M3.allies) { allyFire(a, dt); poseActor(a, dt); }
+    const dead = MS2.ents.filter(e => e.dead).length; setObjective('Kill the <b>CSN</b> (' + dead + '/10) · SWAT has your back');
+    if (dead >= 10) { M3.stage = 'after'; setTimeout(aftermath, 1800); toast('STREET CLEARED', 2); }
+  }
+  if (M3.stage === 'walkhome' && Math.hypot(P.x - H.door.x, P.z - H.door.z) < 2.0) { M3.stage = 'done'; passMission3(); }
+}
+animated.push({ u(dt) { updateM3(dt); } });
+// cutscene: the alert on the TV, the glock
+function tvCutscene() {
+  M3.stage = 'tvcut'; setObjective(''); const H = HOME_INT;
+  startCut([
+    { dur: 3.4, init() { alertTVs('THE CSN HAS ATTACKED WESTLAKE'); easTone(2.5); sayNow([['TV', 'THIS IS NOT A TEST. The CSN cartel has attacked Westlake. Shelter in place.']]); },
+      run(t, dt) { const fx = Math.sin(H.couchH + Math.PI), fz = Math.cos(H.couchH + Math.PI); cutCam(H.tv.x + fx * (2.6 - t * 0.35), 1.5, H.tv.z + fz * (2.6 - t * 0.35), H.tv.x, 1.5, H.tv.z); posePlayer(dt, H.tvFront.x, H.tvFront.z, H.couchH, {}); } },
+    { dur: 2.8, init() { sayNow([['Travis', "They came back... for all of us."]]); W.has.glock = true; equipGun('glock'); AU.reload && AU.reload('rack'); },
+      run(t, dt) { const bx = Math.sin(H.couchH), bz = Math.cos(H.couchH); cutCam(H.tvFront.x + bx * 1.4 + bz * 0.6, 1.55, H.tvFront.z + bz * 1.4 - bx * 0.6, H.tvFront.x, 1.4, H.tvFront.z); posePlayer(dt, H.tvFront.x, H.tvFront.z, H.couchH + Math.PI, { gun: true, aim: t > 1 ? 0.6 : 0 }); } },
+  ], () => { show('play'); M3.stage = 'outside'; setObjective('Go <b>outside</b>'); });
+}
+// cutscene: helicopters and cruisers rip past; the CSN rolls onto the street
+function streetCutscene() {
+  M3.stage = 'streetcut'; setObjective(''); const F = streetFrame(), H = HOME_INT;
+  const flyby = [heli('police', 0, 46, 0), heli('swat', 0, 52, 0)];
+  const runners = [0, 1, 2, 3].map(i => cruiser(0, 0, F.h));
+  // the CSN trucks and men down the street, the police line the other way
+  const tA = truck(F.at(34, -2.2).x, F.at(34, -2.2).z, F.h + Math.PI - 0.4), tB = truck(F.at(44, 2.4).x, F.at(44, 2.4).z, F.h + Math.PI + 0.5), tC = truck(F.at(54, -1).x, F.at(54, -1).z, F.h + Math.PI);
+  const men = []; const spots = [[30, -4], [31, 3], [33, 5.5], [36, -5], [40, 0.5], [42, -3.5], [46, 5], [48, -2], [51, 3], [56, 1.5]];
+  const vars = ['tac', 'cap', 'hood', 'tac', 'tac', 'hood', 'cap', 'tac', 'hood', 'tac'];
+  spots.forEach(([al, sd], i) => { const p = F.at(al, sd); men.push(csnMan(vars[i], p.x, p.z, F.h + Math.PI)); });
+  startCut([
+    { dur: 4.2, init() { sayNow([['Travis', '...Here they come.']]); },
+      run(t, dt) { const k = t / 4.2; flyby.forEach((h, i) => { const al = -90 + k * 200 + i * 14, p = F.at(al, -14 + i * 18); h.g.position.set(p.x, h.y + i * 4, p.z); h.g.rotation.set(0.18, F.h, 0.05); });
+        runners.forEach((m, i) => { const al = -70 + t * 26 - i * 9, p = F.at(al, i % 2 ? 1.8 : -1.8); m.group.position.set(p.x, 0, p.z); m.group.rotation.set(0, F.h, 0); });
+        const c = F.at(-6, -9); cutCam(c.x, 1.3, c.z, F.at(4, 0).x, 3 + Math.sin(t) * 0.5, F.at(4, 0).z); posePlayer(dt, H.outside.x, H.outside.z, F.h, { gun: true }); } },
+    { dur: 3.2, init() { sayNow([['CSN', 'Burn it all! Nobody leaves this street!']]); },
+      run(t, dt) { men.forEach(m => { m.aim = 1; }); runners.forEach((m, i) => { const p = F.at(16 - i * 6, i % 2 ? 3.6 : -3.6); m.group.position.set(p.x, 0, p.z); m.group.rotation.set(0, F.h + (i % 2 ? 0.9 : -0.9), 0); });
+        const c = F.at(18, 6), l = F.at(42, 0); cutCam(c.x, 2.2, c.z, l.x, 1.3, l.z); posePlayer(dt, H.outside.x, H.outside.z, F.h, { gun: true }); } },
+  ], () => {
+    // the police line: cruisers angled across the street, SWAT and officers behind them
+    flyby[0].circle = true; flyby[0].cx = F.at(30, 0).x; flyby[0].cz = F.at(30, 0).z; flyby[0].y = 42; flyby[1].g.visible = false;
+    const line = [[10, -3.2, 'swat'], [11, -1, 'swat'], [12, 1.4, 'police'], [9, 3.4, 'swat'], [14, 4.6, 'police'], [13, -4.8, 'police']];
+    for (const [al, sd, k] of line) { const p = F.at(al, sd); ally(k, p.x, p.z, F.h); }
+    // the ten CSN become live enemies
+    for (const a of men) {
+      const e = { m: a.m, x: a.x, z: a.z, h: a.h, kind: 'csn', armed: true, gun: a.gun, state: 'idle', t: 0, y: 0, vx: 0, vz: 0, fall: 0, spd: 0, hp: 3, dead: false, alerted: false, clutch: 0, stagger: 0, cool: 0.6 + Math.random() * 1.2, aim: 0, cone: 1.4, distract: 1, home: [a.x, a.z], homeH: a.h, lookPh: Math.random() * 6, look: 0.4 };
+      MS2.ents.push(e); e.alertDelay = 0.5 + Math.random() * 2.5; a.ent = e;
+    }
+    const ix = M2.actors.indexOf.bind(M2.actors); M2.actors = M2.actors.filter(a => !men.includes(a)); // the mission AI drives them now
+    M3.stage = 'fight'; show('play'); sayNow([['SWAT', 'Westlake resident! Stay behind us and take your shots!']]);
+  });
+}
+// cutscene: the crime scene
+function aftermath() {
+  M3.stage = 'aftercut'; setObjective(''); if (W.cur !== 'fists') equipGun('fists');
+  const F = streetFrame(), H = HOME_INT;
+  bloodyTravis();
+  const curb = F.at(2, -6.2); P.x = curb.x; P.z = curb.z;
+  // ambulance, paramedics, tape, evidence markers
+  const amb = (EMERG.models.ambulance ? EMERG.models.ambulance.clone(true) : buildEmergModel('ambulance')); const ap = F.at(-4, -2.5); amb.position.set(ap.x, 0, ap.z); amb.rotation.y = F.h + 0.3; amb.visible = true; scene.add(amb); M3.cars.push(amb);
+  const medic = (x, z, h) => addActor({ skin: 0xc68642, shirt: 0xf2f4f6, pants: 0x1c2a4a, shoes: 0x111111, sole: 0x111111, hair: 0x2a1a10, longSleeve: false, lo: true }, x, z, h, null);
+  const m1p = F.at(2.6, -5.2), m2p = F.at(1.2, -5.6); const md1 = medic(m1p.x, m1p.z, F.h + Math.PI), md2 = medic(m2p.x, m2p.z, F.h + 1.2);
+  const tape = std({ color: 0xf2d21a, roughness: 0.6 }), post = std({ color: 0x3a3d42, roughness: 0.6 });
+  const corners = [F.at(22, -6), F.at(60, -6), F.at(60, 6), F.at(22, 6)];
+  for (let i = 0; i < 4; i++) { const a = corners[i], b = corners[(i + 1) % 4], len = Math.hypot(b.x - a.x, b.z - a.z); const pm = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.1, 6), post); pm.position.set(a.x, 0.55, a.z); scene.add(pm); M3.cars.push(pm); const tm = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.07, len), tape); tm.position.set((a.x + b.x) / 2, 1.0, (a.z + b.z) / 2); tm.rotation.y = Math.atan2(b.x - a.x, b.z - a.z); scene.add(tm); M3.cars.push(tm); }
+  for (let i = 0; i < 8; i++) { const p = F.at(26 + i * 4, (i % 3 - 1) * 2.5), mk2 = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.16, 3), tape); mk2.position.set(p.x, 0.08, p.z); scene.add(mk2); M3.cars.push(mk2); }
+  M3.allies.forEach((a, i) => { const p = F.at(4 + (i % 3) * 3, -3 + Math.floor(i / 3) * 2.5); a.x = p.x; a.z = p.z; a.h = F.h + Math.PI + (i - 2) * 0.4; a.aim = 0; });
+  const cop = M3.allies.find(a => !a.swat) || M3.allies[0];
+  startCut([
+    { dur: 4.2, init() { sayNow([['Officer', "Paramedics! Over here — he's hurt."]]); },
+      run(t, dt) { posePlayer(dt, curb.x, curb.z, F.h + Math.PI / 2, { sitGround: true }); const c = F.at(-8 + t * 0.6, 7); cutCam(c.x, 3.2, c.z, curb.x, 0.8, curb.z); M3.allies.forEach(a => a.spd = 0); } },
+    { dur: 4.4, init() { if (cop) { cop.x = F.at(0.4, -5.0).x; cop.z = F.at(0.4, -5.0).z; cop.h = Math.atan2(curb.x - cop.x, curb.z - cop.z); } [md1, md2].forEach((m, i) => { const q = F.at(1.2 - i * 0.2, -7.2 + i * 0.1); m.x = q.x; m.z = q.z; m.h = Math.atan2(curb.x - m.x, curb.z - m.z); }); sayNow([['Officer', "You held that street, son. Westlake owes you."], ['Travis', '...I just want to go home.']]); },
+      run(t, dt) { posePlayer(dt, curb.x, curb.z, F.h + Math.PI / 2, { sitGround: true }); const fx = Math.sin(F.h + Math.PI / 2), fz = Math.cos(F.h + Math.PI / 2); const c2 = F.at(4.9, -7.0); cutCam(c2.x, 1.15, c2.z, curb.x, 0.7, curb.z); } },
+  ], () => { show('play'); restorePose(player); M3.stage = 'walkhome'; setObjective('Walk <b>home</b>'); });
+}
+function passMission3() {
+  const id = 3, M = MISSIONS[id];
+  save.missions = save.missions || {}; const replay = !!save.missions[id], earned = replay ? 0 : M.pay;
+  save.cash += earned; save.passed = true; save.missions[id] = true;
+  save.pos = { x: HOME.x - 2.4, z: HOME.z + 2, h: Math.PI, inCar: false, cx: HOME.x, cz: HOME.z + 3, ch: Math.PI, carHp: 1000 }; store.set('sl.save', save);
+  $('passed').querySelector('.sub').textContent = 'Westlake is still standing. So are you.';
+  $('passed').querySelector('.money').textContent = replay ? 'REPLAY · NO REWARD' : '+$' + M.pay.toLocaleString('en-US');
+  $('passed').querySelector('.note').textContent = 'Mission 3 — STREET WAR · More missions coming soon · Game saved';
+  setObjective(''); AU.passed(); show('passed');
+}
+window.__M3 = M3; window.__HOME_INT = () => HOME_INT;
 // ============================================================================
 //  "LONE STATE" — the theme (original, written for this game, played live):
 //  Texas country: a train-beat shuffle, a twangy chicken-pickin' guitar doing
