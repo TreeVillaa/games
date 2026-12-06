@@ -167,6 +167,9 @@
   #busted { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 40; background: radial-gradient(ellipse at center, rgba(0,20,80,.18) 0%, rgba(0,10,40,.62) 100%); animation: drIn 1.2s ease-out both; }
   #busted .dr { font: 900 clamp(56px, 14vw, 150px) 'Bebas Neue', Impact, 'Arial Black', sans-serif; letter-spacing: .08em; color: #2a6aff; text-shadow: 0 0 2px #000, 4px 4px 0 #000a2a, 0 0 40px rgba(40,100,255,.5); transform: scaleY(1.15); animation: drText 1.8s .3s ease-out both; }
   #busted.hidden { display: none; }
+  body.cutscene #touch, body.cutscene #mapWrap, body.cutscene #hpb, body.cutscene #cash, body.cutscene #phoneBtn, body.cutscene #ammo, body.cutscene #cross, body.cutscene #speedo, body.cutscene #minimap, body.cutscene #objective, body.cutscene #wanted, body.cutscene #prompt, body.cutscene #tSurrender, body.cutscene #toast { display: none !important; }
+  body.cutscene::before, body.cutscene::after { content: ''; position: fixed; left: 0; right: 0; height: 11vh; background: #000; z-index: 30; pointer-events: none; }
+  body.cutscene::before { top: 0; } body.cutscene::after { bottom: 0; }
   #bubbles { position: fixed; inset: 0; pointer-events: none; z-index: 24; overflow: hidden; }
   .bub { position: absolute; left: 0; top: 0; max-width: 180px; padding: 6px 10px; border-radius: 12px; background: rgba(255,255,255,.96); color: #15161a; font: 800 12px/1.25 system-ui, sans-serif; text-align: center; box-shadow: 0 3px 10px rgba(0,0,0,.35); white-space: normal; transform-origin: 50% 100%; }
   .bub::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: inherit; }
@@ -416,7 +419,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.06-0345</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.06-0437</div>
   </div>
 </div>
 
@@ -425,6 +428,7 @@
   <div class="card">
     <h2 class="display">MISSIONS</h2>
     <button class="btn" data-act="m1" id="mBtn1">1 · The Quiet Job <span class="st"></span></button>
+    <button class="btn" data-act="m2" id="mBtn2">2 · El Sangre <span class="st"></span></button>
     <button class="btn primary" data-act="back" data-back>Back</button>
   </div>
 </div>
@@ -6029,6 +6033,7 @@ document.addEventListener('click', e => {
   const a = b.dataset.act;
   if (a === 'play') { AU.musicOn(); refreshMissionList(); show('missions'); }
   else if (a === 'm1') { const id = 1; MS.next = id; fillBrief(id); show('brief'); }
+  else if (a === 'm2') { if (!(save.missions || {})[1]) { toast('PASS MISSION 1 FIRST', 1.6); return; } MS.next = 2; fillBrief(2); show('brief'); }
   else if (a === 'continue') openSlots();
   else if (a === 'surrender') { resumeGame(); surrender(); }
   else if (a === 'save') { if (MS.free) { saveGame(); resumeGame(); } else toast('SAVE IN FREE ROAM', 1.6); }
@@ -6209,7 +6214,7 @@ function fillBrief(id) {
 }
 function refreshMissionList() {
   const ms = save.missions || {};
-  for (const id of [1]) { const b = $('mBtn' + id), open = id === 1 || ms[id - 1]; b.classList.toggle('locked', !open); b.querySelector('.st').textContent = ms[id] ? 'PASSED' : open ? '' : 'LOCKED'; }
+  for (const id of [1, 2]) { const b = $('mBtn' + id), open = id === 1 || ms[id - 1]; b.classList.toggle('locked', !open); b.querySelector('.st').textContent = ms[id] ? 'PASSED' : open ? '' : 'LOCKED'; }
 }
 function continueGame() { armGuard();
   const s = save.pos; if (!s) return startFreeRoam();
@@ -6233,7 +6238,8 @@ function clearGore() {
   CAS.list.length = 0;
 }
 function startMission(id = 1) { armGuard();
-  id = 1; // only one mission for now
+  if (id === 2) { startMission2(); return; }
+  id = 1;
   AU.musicOff(); fadeOut(() => {
     resetWorld(); MS.id = id;
     MS.free = false; MS.stage = 0; MS.t = 0;
@@ -6292,6 +6298,7 @@ function skipCine() { if (cine && !cine.outro) { cine = null; show('play'); } }
 // interactions
 function currentInteraction() {
   if (seq) return null;
+  { const m2 = mis2Interaction(); if (m2) return m2; }
   { const tk = takedownTarget(); if (tk) return { label: 'Silent takedown', tap: true, go: () => takedown(tk) }; }
   { const ai = airInteraction(); if (ai) return ai; }
   { const ri = rideInteraction(); if (ri) return ri; }
@@ -6845,6 +6852,7 @@ function updateMission(dt) {
 
 function missionTarget() {
   if (MS.free) return null;
+  if (MS.id === 2) { if (M2.stage === 'couch' && HOME_INT) return { x: HOME_INT.couch.x, z: HOME_INT.couch.z, y: 0 }; if (M2.stage === 'gun' && M2.gunPos && W.cur !== 'glock') return { x: M2.gunPos.x, z: M2.gunPos.z, y: 0 }; if (M2.stage === 'exit') return { x: WH.x2 + 1.6, z: SIDE_DOOR.z, y: 0 }; return null; }
   if (MS.stage === 0) return { x: WH.x2 + 1.2, z: SIDE_DOOR.z, y: 0 };
   if (MS.stage === 1) return { x: SAFE.x, z: SAFE.z + 0.6, y: 0 };
   if (MS.stage === 2) return { x: car.x, z: car.z, y: 0 };
@@ -7292,6 +7300,7 @@ function bloodBurst(x, y, z, dx, dy, dz, power = 1, head = false) {
 }
 // wounds on the body: a bullet hole, blood soaking out into the shirt, and a run of blood down from it
 const WOUNDS = [], WALLRUNS = [];
+let WOUND_GEO = null; // one shared quad for every wound (a new geometry per wound leaked graphics memory)
 function woundMark(e, part, point, dx = 0, dz = 0) {
   const m = e.m; if (!DEC) return;
   let grp;
@@ -7302,7 +7311,7 @@ function woundMark(e, part, point, dx = 0, dz = 0) {
   e.wounds = e.wounds || []; if (e.wounds.length > 24) return;
   m.root.updateMatrixWorld(true);
   const out = new THREE.Vector3(-dx, 0, -dz); if (out.lengthSq() < 1e-6) out.set(0, 0, 1); out.normalize();
-  const mkPlane = (mat, w, h) => { const me = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); grp.add(me); me.position.copy(grp.worldToLocal(point.clone().addScaledVector(out, 0.012))); me.lookAt(point.clone().addScaledVector(out, 1)); return me; };
+  const mkPlane = (mat, w, h) => { const me = new THREE.Mesh(WOUND_GEO || (WOUND_GEO = new THREE.PlaneGeometry(1, 1)), mat); me.scale.set(w, h, 1); grp.add(me); me.position.copy(grp.worldToLocal(point.clone().addScaledVector(out, 0.012))); me.lookAt(point.clone().addScaledVector(out, 1)); return me; };
   const ws = (part === 'head' ? 0.1 : part.startsWith('arm') || part.startsWith('leg') ? 0.12 : 0.17) * (0.85 + Math.random() * 0.35) * (gore().stain / 0.18 * 0.5 + 0.5);
   const hole = mkPlane(DEC.entry[(Math.random() * DEC.entry.length) | 0], ws, ws); hole.rotateZ(Math.random() * TAU); hole.translateZ(0.002);
   const stain = mkPlane(DEC.stain, 1, 1); stain.scale.setScalar(0.04);
@@ -7929,7 +7938,7 @@ function updateTargets(dt) {
       e.cool -= dt; e.aim = d ? 1 : 0.4;
       // a beat to react before the first shot
       if (d) e.seeT = (e.seeT || 0) + dt; else e.seeT = 0;
-      if (d && e.cool <= 0 && e.clutch < 0.4 && gameT - (e.alertedAt || 0) > 1.2 && e.seeT > 0.6) { e.cool = 0.85 + Math.random() * 1.0; enemyShoot(e, d); }
+      if (d && e.cool <= 0 && e.clutch < 0.4 && gameT - (e.alertedAt || 0) > 1.2 && e.seeT > 0.6) { e.burst = (e.burst || 0) + 1; e.cool = e.kind === 'csn' ? (e.burst % 3 ? 0.14 : 1.1 + Math.random() * 0.8) : 0.85 + Math.random() * 1.0; enemyShoot(e, d); }
     }
     const p = { x: e.x, z: e.z }; pushCircle(p, 0.3); e.x = p.x; e.z = p.z;
     e.recoil = Math.max(0, (e.recoil || 0) - dt * 7);
@@ -7944,7 +7953,7 @@ function enemyShoot(e, d) {
   const m = e.gun.muz.getWorldPosition(new THREE.Vector3());
   W.eflash.position.copy(m); W.eflash.visible = true; W.elight.position.copy(m); W.elight.intensity = 9; W.eFlashT = 0.05;
   { const dd = new THREE.Vector3(P.x - m.x, 1.2 - m.y, P.z - m.z).normalize(); muzzleFX(m, dd, 0.9); }
-  AU.gun(0.85, e.x, e.z); noiseEvent(e.x, e.z, 60, 'loud');
+  AU.gun(0.85, e.x, e.z, e.kind === 'csn' || e.kind === 'swat' ? 'rifle' : 'pistol'); noiseEvent(e.x, e.z, 60, 'loud');
   e.shots = (e.shots || 0) + 1;
   const sec = e.kind === 'security', acc = e.shots <= (sec ? 1 : 2) ? 0 : clamp((sec ? 0.55 : 0.3) - d * (sec ? 0.008 : 0.012) - Math.min(0.15, P.spd * 0.04) - (P.crouch ? 0.08 : 0) - (e.limp ? 0.08 : 0) - (e.clutch > 0.3 ? 0.12 : 0), 0.04, 0.3);
   const hit = Math.random() < acc;
@@ -7955,7 +7964,7 @@ function enemyShoot(e, d) {
   tp.setXYZ(0, m.x, m.y, m.z); tp.setXYZ(1, end.x, end.y, end.z); tp.needsUpdate = true; W.tracer.material.opacity = 0.6; W.traceT = 0.05;
   if (res.kind === 'wall' || res.kind === 'car' || res.kind === 'ground') { FX.sparks(end.x, end.y, end.z, 4, -dir.x, -dir.z); decal('hole', end.x - dir.x * 0.02, end.y, end.z - dir.z * 0.02, res.kind === 'ground' ? 0 : -dir.x, res.kind === 'ground' ? 1 : 0, res.kind === 'ground' ? 0 : -dir.z, 0.06); return; }
   if (res.kind === 'person') { hitPerson(res.e, res.part, end, dir.x, dir.y, dir.z, 'gun'); return; }
-  if (hit) hurtPlayer((7 + Math.random() * 5) * (e.kind === 'swat' ? 1.7 : 1), e.x, e.z);
+  if (hit) hurtPlayer((7 + Math.random() * 5) * (e.kind === 'swat' ? 1.7 : e.kind === 'csn' ? 1.25 : 1), e.x, e.z);
   else if (AU.ctx && Math.hypot(P.x - end.x, P.z - end.z) < 3) AU.tone(AU.ctx.currentTime, 0.12, 'sine', 2600, 0.05, 900, 0.1); // near-miss whizz
 }
 // silent takedown from behind on someone who hasn't noticed you
@@ -10494,12 +10503,15 @@ function addThrusters(m) {
 // ---- the player's car can be any car you own
 function swapPlayerCar(id, x, z, h) {
   const c = CARMAP[id] || CARS[0];
-  const tm = buildCarOf(c, { physical: QUAL[settings.quality].name !== 'Low', plate: 'TRV-3201' });
-  seatDriver(tm, { skin: 0xa8795a, shirt: 0x121214, pants: 0x25282e, denim: true, shoes: 0xeeeeea, hair: 0x15110e, chain: true, watch: true, lo: true });
-  const old = car; scene.remove(old.m.group);
-  const v = new Vehicle(tm, x, z, h); v.spec = c; v.cfg = c.id === 'corolla' ? null : carCfg(c); v.snd = c.snd;
+  // every model you've driven is kept and reused (building a new one each swap leaked graphics memory until the phone gave up)
+  const old = car; scene.remove(old.m.group); if (!old.m.cacheKey) old.m.cacheKey = old.spec ? old.spec.id : 'corolla'; PCAR_CACHE[old.m.cacheKey] = old.m;
+  let tm = PCAR_CACHE[c.id];
+  if (!tm) { tm = buildCarOf(c, { physical: QUAL[settings.quality].name !== 'Low', plate: 'TRV-3201' }); tm.cacheKey = c.id;
+    seatDriver(tm, { skin: 0xa8795a, shirt: 0x121214, pants: 0x25282e, denim: true, shoes: 0xeeeeea, hair: 0x15110e, chain: true, watch: true, lo: true });
+    tm.flares = []; for (const s of [-1, 1]) { const sp = new THREE.Sprite(old.m.flare); sp.scale.set(0.8, 0.8, 1); sp.position.set(s * 0.66, 0.74, VT[tm.kind].L2 - 0.1); tm.body.add(sp); tm.flares.push(sp); } tm.flare = old.m.flare; }
+  scene.add(tm.group); tm.group.visible = true;
+  const v = new Vehicle(tm, x, z, h); v.spec = c; v.cfg = c.id === 'corolla' ? null : carCfg(c); v.snd = c.snd; try { v.repair(); } catch (_) {}
   tm.group.add(headL); tm.group.add(headTarget);
-  tm.flares = []; for (const s of [-1, 1]) { const sp = new THREE.Sprite(old.m.flare); sp.scale.set(0.8, 0.8, 1); sp.position.set(s * 0.66, 0.74, VT[tm.kind].L2 - 0.1); tm.body.add(sp); tm.flares.push(sp); } tm.flare = old.m.flare;
   car = v; save.carId = c.id; store.set('sl.save', save);
   document.body.classList.toggle('roadster', !!c.thrust);
   return v;
@@ -10508,6 +10520,7 @@ function swapPlayerCar(id, x, z, h) {
 //  DEALERSHIPS
 // ============================================================================
 const DEALERS = [], DEALER_COUNTERS = [];
+const PCAR_CACHE = {};
 let DEALSIGN = null, DEALSIGN2 = null;
 function dealerSigns() {
   if (DEALSIGN) return;
@@ -10752,12 +10765,15 @@ function updateCarjack(dt) {
 // the stolen car becomes a full player car of the same make and colour (traffic cars are light models)
 function adoptVehicle(v) {
   let col = 0x3d4652; try { const pm = Array.isArray(v.m.paint) ? v.m.paint[0] : v.m.paint; if (pm && pm.color) col = pm.color.getHex(); } catch (e) {}
-  const tm = buildCar({ kind: v.m.kind, color: col, physical: QUAL[settings.quality].name !== 'Low', plate: 'TX ' + (1000 + (Math.random() * 8999 | 0)) });
-  seatDriver(tm, { skin: 0xa8795a, shirt: 0x121214, pants: 0x25282e, denim: true, shoes: 0xeeeeea, hair: 0x15110e, chain: true, watch: true, lo: true });
-  const old = car; scene.remove(old.m.group); scene.remove(v.m.group); if (JACK.proxy) setLOD(JACK.proxy, false), JACK.proxy.visible = false;
-  const nv = new Vehicle(tm, v.x, v.z, v.h); nv.snd = null;
+  const key = 'jack:' + v.m.kind + ':' + col, old = car; scene.remove(old.m.group); if (!old.m.cacheKey) old.m.cacheKey = old.spec ? old.spec.id : 'corolla'; PCAR_CACHE[old.m.cacheKey] = old.m;
+  scene.remove(v.m.group); if (JACK.proxy) setLOD(JACK.proxy, false), JACK.proxy.visible = false;
+  let tm = PCAR_CACHE[key];
+  if (!tm) { tm = buildCar({ kind: v.m.kind, color: col, physical: QUAL[settings.quality].name !== 'Low', plate: 'TX ' + (1000 + (Math.random() * 8999 | 0)) }); tm.cacheKey = key;
+    seatDriver(tm, { skin: 0xa8795a, shirt: 0x121214, pants: 0x25282e, denim: true, shoes: 0xeeeeea, hair: 0x15110e, chain: true, watch: true, lo: true });
+    tm.flares = []; for (const s of [-1, 1]) { const sp = new THREE.Sprite(old.m.flare); sp.scale.set(0.8, 0.8, 1); sp.position.set(s * 0.66, 0.74, VT[tm.kind] ? VT[tm.kind].L2 - 0.1 : tm.L / 2 - 0.1); tm.body.add(sp); tm.flares.push(sp); } tm.flare = old.m.flare; }
+  scene.add(tm.group); tm.group.visible = true;
+  const nv = new Vehicle(tm, v.x, v.z, v.h); nv.snd = null; try { nv.repair(); } catch (_) {}
   tm.group.add(headL); tm.group.add(headTarget);
-  tm.flares = []; for (const s of [-1, 1]) { const sp = new THREE.Sprite(old.m.flare); sp.scale.set(0.8, 0.8, 1); sp.position.set(s * 0.66, 0.74, VT[tm.kind] ? VT[tm.kind].L2 - 0.1 : tm.L / 2 - 0.1); tm.body.add(sp); tm.flares.push(sp); } tm.flare = old.m.flare;
   car = nv; document.body.classList.remove('roadster');
   return nv;
 }
@@ -11263,7 +11279,11 @@ function homeInterior(x, z, rotY, w, d, wallH, doorX, garX, garW, wallKey, wallT
   INTERIORS.push({ x1: Math.min(a[0], b[0]) + 0.3, z1: Math.min(a[1], b[1]) + 0.3, x2: Math.max(a[0], b[0]) - 0.3, z2: Math.max(a[1], b[1]) - 0.3, ceil: H - 0.2 });
   const [lx, lz] = W(cx, lvz); LIGHT_ANCHORS.push({ x: lx, y: H - 0.4, z: lz, int: 14, dist: 12, color: 0xfff0dc });
   hingedDoor(L, doorX, front - t / 2, 1.05, 2.2);
+  // where things are, for Mission 2 (couch faces the TV on the left wall; the front door opens into the living room)
+  const hw = (lx, lz) => { const [a, b] = W(lx, lz); return { x: a, z: b }; }, hd = (fx, fz) => Math.atan2(W(fx, fz)[0] - W(0, 0)[0], W(fx, fz)[1] - W(0, 0)[1]);
+  HOME_INT = { L, couch: hw(cx + 1.2, lvz), couchH: hd(-1, 0), tv: hw(cx - iw / 2 + 0.25, lvz), door: hw(doorX, front), outside: hw(doorX, front + 4), inDir: hd(0, -1), kneel: hw(doorX, front - 2.2), front, doorX, lvz, cx, door3d: HH_DOORS[HH_DOORS.length - 1] };
 }
+let HOME_INT = null;
 // ============================================================================
 //  MANSION ROW (Fort Worth)
 // ============================================================================
@@ -11923,7 +11943,7 @@ window.__slots = getSlots;
 //   5-6     : + police and SWAT helicopters with shooters.
 //  Sirens, light bars, cops get out of their cars, chase on foot and in cars.
 // ============================================================================
-const POL = { units: [], cops: [], helis: [], lethal: false, spawnT: 0, bust: null, sirenT: 0, pool: { car: [], swat: [] }, copPool: { cop: [], swat: [] }, dispatchT: 0 };
+const POL = { units: [], cops: [], helis: [], lethal: false, spawnT: 0, bust: null, sirenT: 0, pool: { car: [], swat: [] }, copPool: { cop: [], swat: [] }, heliPool: { police: [], swat: [] }, dispatchT: 0 };
 let STEER_SIGN = -1; // +steer turns the car toward smaller headings
 const COP_MAX_UNITS = { 0: 0, 1: 1, 2: 2, 3: 4, 4: 4, 5: 4, 6: 5 }; // kept small: a readable chase, smooth on phones
 // ---------------------------------------------------------------- uniforms (added to makePerson through o.gear)
@@ -11935,11 +11955,11 @@ function gearMats() {
     navy: std({ color: 0x1e2838, roughness: 0.85 }), black: std({ color: 0x141416, roughness: 0.8 }), belt: std({ color: 0x0c0c0e, roughness: 0.4, metalness: 0.3 }),
     metal: std({ color: 0x8a8e94, metalness: 0.9, roughness: 0.3 }), radio: std({ color: 0x1a1a1c, roughness: 0.5 }), helm: std({ color: 0x111113, roughness: 0.45, metalness: 0.2 }),
     goggle: std({ color: 0x2a3a2a, roughness: 0.1, metalness: 0.7 }), pad: std({ color: 0x1c1c1e, roughness: 0.6 }),
-    polPatch: std({ map: gearText('POLICE', '#141c2c', '#f2f2f2'), roughness: 0.7 }), swatPatch: std({ map: gearText('SWAT', '#111113', '#e8e8e8'), roughness: 0.7 }),
+    polPatch: std({ map: gearText('POLICE', '#141c2c', '#f2f2f2'), roughness: 0.7 }), swatPatch: std({ map: gearText('SWAT', '#111113', '#e8e8e8'), roughness: 0.7 }), csnPatch: std({ map: gearText('CSN', '#111113', '#e0302a'), roughness: 0.7 }),
   });
 }
 function personGear(o, torso, head, legs, hips) {
-  const G = gearMats(), swat = o.gear === 'swat', vestM = swat ? G.black : G.navy;
+  const G = gearMats(), csn = o.gear === 'csn', swat = o.gear === 'swat' || csn, vestM = swat ? G.black : G.navy;
   const add = (geo, m, x, y, z, p, rx = 0, ry = 0, rz = 0) => { const me = new THREE.Mesh(geo, m); me.position.set(x, y, z); me.rotation.set(rx, ry, rz); me.castShadow = true; p.add(me); return me; };
   const bulk = Math.round((o.bulk ?? 1) * 10) / 10;
   // plate carrier: front & back plates, shoulder straps, cummerbund around the ribs
@@ -11948,8 +11968,8 @@ function personGear(o, torso, head, legs, hips) {
   const cb = add(new THREE.CylinderGeometry(0.19, 0.19, 0.22, 16, 1, true), vestM, 0, 0.25, 0, torso); cb.scale.set(1.08 * bulk, 1, 0.82 * bulk); cb.material = vestM;
   for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.07, 0.04, 0.28), vestM, s * 0.1, 0.52, 0, torso);
   // patches: POLICE / SWAT across the chest and big on the back
-  add(new THREE.PlaneGeometry(0.2, 0.05), swat ? G.swatPatch : G.polPatch, -0.02, 0.45, 0.167 * bulk, torso);
-  add(new THREE.PlaneGeometry(0.26, 0.07), swat ? G.swatPatch : G.polPatch, 0, 0.4, -0.162 * bulk, torso, 0, Math.PI, 0);
+  add(new THREE.PlaneGeometry(0.2, 0.05), csn ? G.csnPatch : swat ? G.swatPatch : G.polPatch, -0.02, 0.45, 0.167 * bulk, torso);
+  add(new THREE.PlaneGeometry(0.26, 0.07), csn ? G.csnPatch : swat ? G.swatPatch : G.polPatch, 0, 0.4, -0.162 * bulk, torso, 0, Math.PI, 0);
   // magazine pouches, admin pouch, radio with a coiled cord up to a shoulder mic
   for (let i = 0; i < 3; i++) add(new THREE.BoxGeometry(0.045, 0.1, 0.035), vestM, -0.1 + i * 0.05, 0.2, 0.17 * bulk, torso);
   add(new THREE.BoxGeometry(0.07, 0.09, 0.03), vestM, 0.05, 0.22, 0.168 * bulk, torso);
@@ -11963,10 +11983,11 @@ function personGear(o, torso, head, legs, hips) {
   if (!swat && o.arms) {}
   if (swat) {
     // helmet with goggles, balaclava, knee pads
-    const hm = add(new THREE.SphereGeometry(0.118, 18, 12, 0, TAU, 0, Math.PI * 0.55), G.helm, 0, 0.018, -0.004, head); hm.scale.set(0.96, 1.05, 1.06);
+    if (!o.noHelmet) { const hm = add(new THREE.SphereGeometry(0.118, 18, 12, 0, TAU, 0, Math.PI * 0.55), G.helm, 0, 0.018, -0.004, head); hm.scale.set(0.96, 1.05, 1.06);
     add(new THREE.BoxGeometry(0.16, 0.035, 0.03), G.goggle, 0, 0.065, 0.098, head); add(new THREE.TorusGeometry(0.112, 0.008, 6, 20), G.helm, 0, 0.055, 0, head, Math.PI / 2);
-    const mask = add(new THREE.SphereGeometry(0.11, 16, 10, 0, TAU, Math.PI * 0.52, Math.PI * 0.48), G.black, 0, 0.0, 0.012, head); mask.scale.set(0.92, 1.12, 1.05); // lower face covered
-    add(new THREE.ConeGeometry(0.018, 0.045, 6), G.black, 0, -0.006, 0.113, head, Math.PI / 2 + 0.3);
+    if (csn) { add(new THREE.BoxGeometry(0.05, 0.045, 0.05), G.helm, 0, 0.1, 0.09, head); for (const s of [-1, 1]) add(new THREE.CylinderGeometry(0.014, 0.014, 0.05, 8), G.goggle, s * 0.02, 0.1, 0.13, head, Math.PI / 2); } } // night-vision mount
+    if (!o.noMask) { const mask = add(new THREE.SphereGeometry(0.11, 16, 10, 0, TAU, Math.PI * 0.52, Math.PI * 0.48), G.black, 0, 0.0, 0.012, head); mask.scale.set(0.92, 1.12, 1.05); // lower face covered
+    add(new THREE.ConeGeometry(0.018, 0.045, 6), G.black, 0, -0.006, 0.113, head, Math.PI / 2 + 0.3); }
     for (const k of ['L', 'R']) { const lg = legs[k]; if (!lg || !lg.kn) continue; const pad = add(new THREE.SphereGeometry(0.06, 10, 8), G.pad, 0, 0.0, 0.055, lg.kn); pad.scale.set(1, 1.15, 0.6); }
   }
 }
@@ -12063,16 +12084,16 @@ function spawnUnit(type) {
   POL.units.push(u); return u;
 }
 function spawnHeli(kind) {
-  const m = lawHeli(kind); m.g.userData.dynamic = true; scene.add(m.g);
+  const hp = POL.heliPool[kind], m = hp.length ? hp.pop() : lawHeli(kind); m.g.userData.dynamic = true; m.g.visible = true; scene.add(m.g);
   const px = P.inCar ? car.x : P.x, pz = P.inCar ? car.z : P.z, a = Math.random() * TAU;
   POL.helis.push({ m, kind, x: px + Math.sin(a) * 260, z: pz + Math.cos(a) * 260, y: 70, h: 0, ang: a, cool: 3, hp: 18, dead: false });
 }
-function retireUnit(u) { scene.remove(u.v.m.group); const pl = POL.pool[u.swat ? 'swat' : 'car']; if (pl.length < 6) pl.push(u.v.m); }
-function retireCop(e) { scene.remove(e.m.root); if (e.m.hair) scene.remove(e.m.hair.mesh); e.rag = null; const pl = POL.copPool[e.kind]; if (pl && pl.length < 10) pl.push({ m: e.m, gun: e.gun }); }
+function retireUnit(u) { scene.remove(u.v.m.group); POL.pool[u.swat ? 'swat' : 'car'].push(u.v.m); }
+function retireCop(e) { scene.remove(e.m.root); if (e.m.hair) scene.remove(e.m.hair.mesh); e.rag = null; const pl = POL.copPool[e.kind]; if (pl) pl.push({ m: e.m, gun: e.gun }); }
 function clearPolice() {
   for (const u of POL.units) retireUnit(u);
   for (const e of POL.cops) retireCop(e);
-  for (const hh of POL.helis) scene.remove(hh.m.g);
+  for (const hh of POL.helis) { scene.remove(hh.m.g); POL.heliPool[hh.kind].push(hh.m); }
   POL.units.length = 0; POL.cops.length = 0; POL.helis.length = 0; POL.lethal = false; POL.bust = null;
 }
 // ---------------------------------------------------------------- the pursuit
@@ -12276,6 +12297,7 @@ animated.push({ u(dt) { updatePolice(dt); } });
 // stars: the first one comes straight away, the rest build up slowly (see updatePolice); a fresh crime resets the search clock
 const addWantedRaw = addWanted;
 addWanted = function (n, set) {
+  if (!MS.free) return; // missions have their own rules
   const cur = Math.max(WANTED.want || 0, WANTED.n), target = Math.min(6, set ? Math.max(cur, n) : cur + n);
   WANTED.want = target; WANTED.seenT = 0;
   if (WANTED.n === 0 && target > 0) { addWantedRaw(1, true); WANTED.upT = 0; POL.dispatchT = LITE ? 14 : 10; }
@@ -12362,7 +12384,7 @@ function updateBubbles() {
 }
 // ---------------------------------------------------------------- personalities
 function persOf(n) {
-  if (!n.pers) { const h = Math.abs(Math.floor(n.home ? n.home.a[0] * 7.3 + n.home.a[1] * 3.1 : n.x * 5 + n.z * 3)); n.pers = PERS_KEYS[h % PERS_KEYS.length]; const P2 = PERS[n.pers]; n.brave = Math.random() < P2.brave; }
+  if (!n.pers) { const h = Math.abs(Math.floor(n.home && n.home.a ? n.home.a[0] * 7.3 + n.home.a[1] * 3.1 : n.x * 5 + n.z * 3)); n.pers = PERS_KEYS[h % PERS_KEYS.length]; const P2 = PERS[n.pers]; n.brave = Math.random() < P2.brave; }
   return PERS[n.pers];
 }
 const pick = a => a && a.length ? a[(Math.random() * a.length) | 0] : '';
@@ -12371,7 +12393,8 @@ AU.scream = function (x, z) {
   let best = null, bd = 4; for (const n of npcs) { if (n.dead && !n.rag) continue; const d = Math.hypot(n.x - x, n.z - z); if (d < bd) { bd = d; best = n; } }
   if (!best) for (const e of MS2.ents.concat(SEC)) { const d = Math.hypot(e.x - x, e.z - z); if (d < bd) { bd = d; best = e; } }
   if (!best || (best.lineCool || 0) > gameT) return; best.lineCool = gameT + 2.5;
-  sayOver(best, best.home ? pick(persOf(best).scream) : pick(['Help!', 'Somebody help!', 'Stop!', 'Please!']), 2);
+  if (best.kind === 'csn') { sayOver(best, pick(['Get him!', 'Kill him!', "He's got a gun!", 'Aagh!', 'Cover me!']), 1.8); return; }
+  sayOver(best, npcs.includes(best) ? pick(persOf(best).scream) : pick(['Help!', 'Somebody help!', 'Stop!', 'Please!']), 2);
 };
 // ---------------------------------------------------------------- reactions
 const TALK = { t: 0, gunOut: false, convos: [], greetT: 0, convoT: 3 };
@@ -12444,104 +12467,394 @@ function talkTo(n) {
 window.__sayOver = sayOver; window.__TALK = TALK;
 window.__makePerson = makePerson; window.__PAL = { SKIN, SHIRT, PANTS };
 // ============================================================================
-//  "DUST ROAD" — the original theme (written for this game, played live):
-//  swampy southern rock in E with a bending blues riff, a stomp-clap groove
-//  and a heavy overdriven chorus.
+//  MISSION 2 — EL SANGRE
+//  Home. Sit on the couch, reach for the TV... the CSN cartel blows the door,
+//  drags you down, and their boss El Sangre walks in: "Take him."
+//  A van ride to Ritter's warehouse. A machete. A pistol on the floor.
+//  Three gunmen with rifles. Walk out bloody and limping.
+// ============================================================================
+MISSIONS[2] = { title: 'EL SANGRE', pay: 5000, brief: "A quiet night in. That's the plan, anyway. Word is the CSN cartel wants to know who hit Ritter's safe — and they don't ask nicely.", obj: ['Sit on the couch and turn on the TV.', 'Survive.', 'Get out of the warehouse alive.'] };
+function sayNow(lines) { MS.subs = lines.slice(); MS.subT = 0; } // cutscene lines show right away (no queue)
+const M2 = { actors: [], props: [], stage: 0, cut: null, gunPos: null, fightT: 0, wounds: [] };
+const CUT = { on: false, cam: new THREE.Vector3(), look: new THREE.Vector3(), shake: 0 };
+// ---------------------------------------------------------------- props: rifle, machete, check mark, van, TV picture
+function buildAK() {
+  const M = gunMats(), g = new THREE.Group(), slide = new THREE.Group(); g.add(slide);
+  const wood = std({ color: 0x7a3a18, roughness: 0.5 }), blk = std({ color: 0x18181a, roughness: 0.5, metalness: 0.5 });
+  mk(new THREE.BoxGeometry(0.044, 0.055, 0.3), blk, 0, 0, 0.04, g);                                   // receiver
+  mk(new THREE.BoxGeometry(0.046, 0.012, 0.28), blk, 0, 0.033, 0.04, slide);                           // dust cover
+  mk(new THREE.CylinderGeometry(0.01, 0.01, 0.42, 10), M.steel, 0, 0.012, 0.42, g, Math.PI / 2);     // barrel
+  mk(new THREE.CylinderGeometry(0.009, 0.009, 0.22, 8), blk, 0, 0.038, 0.3, g, Math.PI / 2);         // gas tube
+  mk(new THREE.BoxGeometry(0.052, 0.05, 0.18), wood, 0, 0.008, 0.27, g);                             // wooden handguard
+  mk(new THREE.BoxGeometry(0.01, 0.04, 0.01), M.dark, 0, 0.045, 0.6, g);                            // front sight post
+  const mag = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.018, 6, 12, 0.95), blk); mag.rotation.set(0, Math.PI / 2, 2.05); mag.position.set(0, -0.07, 0.19); mag.scale.set(1, 1, 1.7); g.add(mag); // banana magazine
+  mk(new THREE.BoxGeometry(0.032, 0.09, 0.04), wood, 0, -0.06, -0.06, g, -0.45);                    // pistol grip
+  mk(new THREE.BoxGeometry(0.038, 0.075, 0.28), wood, 0, -0.035, -0.25, g, 0.16);                  // wooden stock
+  mk(new THREE.TorusGeometry(0.022, 0.004, 6, 14, Math.PI), M.dark, 0, -0.035, 0.03, g, 0, Math.PI / 2, Math.PI);
+  const muz = new THREE.Object3D(); muz.position.set(0, 0.012, 0.64); g.add(muz);
+  return { g, slide, muz, eject: new THREE.Object3D(), mag, sup: new THREE.Object3D() };
+}
+function buildMachete() {
+  const g = new THREE.Group(), steel = std({ color: 0xc8ccd0, metalness: 0.9, roughness: 0.28 }), grip = std({ color: 0x141414, roughness: 0.7 });
+  const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.lineTo(0.05, 0); sh.lineTo(0.06, 0.42); sh.quadraticCurveTo(0.04, 0.5, -0.01, 0.48); sh.lineTo(0, 0);
+  const bl = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.004, bevelEnabled: false }), steel); bl.rotation.x = Math.PI / 2; bl.position.set(-0.025, 0, 0.06); g.add(bl);
+  const h = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.018, 0.13, 8), grip); h.rotation.x = Math.PI / 2; g.add(h);
+  return { g, muz: new THREE.Object3D(), slide: new THREE.Group(), mag: new THREE.Object3D(), sup: new THREE.Object3D(), eject: new THREE.Object3D() };
+}
+function checkMark() { // a big green check, drawn (no emoji)
+  const t = signTex(128, 128, (g, w, h) => { g.clearRect(0, 0, w, h); g.strokeStyle = '#0b3d1a'; g.lineWidth = 30; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); g.moveTo(24, 66); g.lineTo(54, 98); g.lineTo(106, 30); g.stroke(); g.strokeStyle = '#3aff6a'; g.lineWidth = 18; g.stroke(); });
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false })); sp.scale.set(0.7, 0.7, 1); sp.renderOrder = 20; return sp;
+}
+let CSN_DECAL = null;
+function csnVan() {
+  const m = buildCar({ kind: 'swatT', color: 0x111214, physical: false, lite: true, plate: 'CSN 666' });
+  if (!CSN_DECAL) CSN_DECAL = std({ map: signTex(512, 128, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = '#c8241e'; g.font = '900 104px Arial Black, Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('CSN', w / 2, h / 2 + 4); }), transparent: true, alphaTest: 0.3, roughness: 0.6 });
+  const b = m.body, L = m.L, W = m.W;
+  for (const s of [-1, 1]) { const d = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 0.55), CSN_DECAL); d.position.set(s * (W / 2 + 0.03), 1.05, -0.4); d.rotation.y = s * Math.PI / 2; if (s < 0) d.scale.x = -1; b.add(d); }
+  const blk = std({ color: 0x0c0c0e, roughness: 0.6, metalness: 0.4 });
+  emBox(b, W * 0.95, 0.12, 0.1, blk, 0, 0.55, L / 2 + 0.22); emBox(b, W * 0.95, 0.12, 0.1, blk, 0, 0.95, L / 2 + 0.22); // bull bar
+  if (m.driver) m.driver.visible = true;
+  return m;
+}
+let TV_SCREEN = null;
+function tvScreen() {
+  if (TV_SCREEN) return TV_SCREEN;
+  const t = signTex(512, 288, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#0a2a6a'); gr.addColorStop(1, '#04102a'); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.fillStyle = '#c8102e'; g.fillRect(0, h - 70, w, 70); g.fillStyle = '#fff'; g.font = '900 34px Arial Black, Arial'; g.fillText('LONE STATE NEWS', 18, h - 26); g.font = '900 48px Arial Black, Arial'; g.fillText('BREAKING', 18, 70); g.font = '700 26px Arial'; g.fillText('Ritter Feed & Supply robbed', 18, 118); g.fillText('Cartel "CSN" looking for answers', 18, 152); });
+  TV_SCREEN = new THREE.Mesh(new THREE.PlaneGeometry(1.86, 1.05), new THREE.MeshBasicMaterial({ map: t })); return TV_SCREEN;
+}
+// ---------------------------------------------------------------- people
+function addActor(o, x, z, h, gun) {
+  const m = makePerson(Object.assign({ lo: true }, o)); scene.add(m.root);
+  let G = null; if (gun === 'ak') { G = buildAK(); mountGun(m, G); } else if (gun === 'machete') { G = buildMachete(); mountGun(m, G); }
+  const a = { m, x, z, h, gun: G, gunKind: gun, spd: 0, aim: 0, crouch: false, y: 0, fall: 0 };
+  M2.actors.push(a); return a;
+}
+function csnMan(variant, x, z, h, gun = 'ak') {
+  const skin = [0x8d5524, 0xc68642, 0xa87a5c, 0x6a4430][(M2.actors.length * 3) % 4];
+  const o = { skin, shirt: 0x141416, pants: 0x18181a, shoes: 0x0c0c0c, sole: 0x111111, hair: 0x15110e, longSleeve: true, bulk: 1.12, gear: 'csn' };
+  if (variant === 'cap') Object.assign(o, { noHelmet: true, noMask: true, capHat: 0x18181a, beard: 0.9, shades: true });
+  if (variant === 'hood') Object.assign(o, { noHelmet: true, noMask: true, shades: true, hair: 0x2a1a10 });
+  return addActor(o, x, z, h, gun);
+}
+function elSangre(x, z, h) {
+  const a = addActor({ skin: 0xc68642, shirt: 0xf4f4f2, pants: 0x1a1a1e, jacket: 0x1c1c22, shoes: 0x0e0c0a, sole: 0x0a0a0a, hair: 0x5a3a1e, shades: true, beard: 0.2, bulk: 1.06, longSleeve: true }, x, z, h, null);
+  const m = a.m, red = std({ color: 0x7a0e12, roughness: 0.5 }), hair = std({ color: 0x5a3a1e, roughness: 0.4, metalness: 0.15 });
+  const tie = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.26, 0.01), red); tie.position.set(0, 0.42, 0.13); m.torso.add(tie);
+  const slick = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 10), hair); slick.scale.set(0.92, 0.55, 1.15); slick.position.set(0, 0.075, -0.03); m.head.add(slick); // slicked back
+  const scar = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.07, 0.004), std({ color: 0x8a3a36, roughness: 0.6 })); scar.position.set(-0.05, -0.005, 0.094); scar.rotation.z = 0.5; m.head.add(scar); // scar across the left cheek
+  return a;
+}
+function poseActor(a, dt, extra = {}) {
+  a.m.update(dt, Object.assign({ spd: a.spd, t: gameT + a.x, gun: !!a.gun && a.gunKind === 'ak', aim: a.aim, aimPitch: 0, recoil: 0, reload: -1, crouch: a.crouch }, extra));
+  a.m.root.position.set(a.x, a.y, a.z); a.m.root.rotation.set(0, a.h, 0);
+}
+// walk an actor toward a point at a speed; returns true when there
+function walkTo(a, x, z, sp, dt) { const dx = x - a.x, dz = z - a.z, d = Math.hypot(dx, dz); if (d < 0.08) { a.spd = 0; return true; } const h = Math.atan2(dx, dz); a.h += wrapA(h - a.h) * Math.min(1, dt * 8); const st = Math.min(d, sp * dt); a.x += Math.sin(a.h) * st; a.z += Math.cos(a.h) * st; a.spd = sp; return false; }
+function clearM2() {
+  for (const a of M2.actors) { scene.remove(a.m.root); if (a.m.hair) scene.remove(a.m.hair.mesh); }
+  for (const p of M2.props) { if (p.parent) p.parent.remove(p); }
+  M2.actors = []; M2.props = []; M2.cut = null; M2.stage = 0; CUT.on = false; document.body.classList.remove('cutscene');
+  if (TV_SCREEN && TV_SCREEN.parent) TV_SCREEN.parent.remove(TV_SCREEN);
+  for (const w of M2.wounds) w.removeFromParent(); M2.wounds = [];
+  if (HOME_INT && HOME_INT.door3d) { const d = HOME_INT.door3d, outer = d.g.parent; if (outer && outer.userData.p0) { outer.position.copy(outer.userData.p0); outer.rotation.copy(outer.userData.r0); outer.visible = true; } }
+}
+// ---------------------------------------------------------------- cutscenes: shots with a timeline, a camera, letterbox bars
+function cutCam(x, y, z, lx, ly, lz) { CUT.cam.set(x, y, z); CUT.look.set(lx, ly, lz); }
+function hw(lx, lz) { const [x, z] = HOME_INT.L.W(lx, lz); return { x, z }; }
+function startCut(shots, done) {
+  M2.cut = { shots, i: 0, t: 0, done }; CUT.on = true; document.body.classList.add('cutscene'); show('cine');
+  if (shots[0].init) shots[0].init();
+}
+function updateCut(dt) {
+  const c = M2.cut; if (!c) return;
+  const sh = c.shots[c.i]; c.t += dt;
+  sh.run(c.t, dt);
+  for (const a of M2.actors) if (!a.manual) poseActor(a, dt);
+  if (c.t >= sh.dur) {
+    c.i++; c.t = 0;
+    if (c.i >= c.shots.length) { M2.cut = null; CUT.on = false; document.body.classList.remove('cutscene'); c.done && c.done(); return; }
+    const nx = c.shots[c.i]; if (nx.init) nx.init();
+  }
+}
+{ const uc = updateCamera; updateCamera = function (dt) { if (CUT.on) { camera.position.copy(CUT.cam); if (CUT.shake > 0) { camera.position.x += (Math.random() - .5) * CUT.shake; camera.position.y += (Math.random() - .5) * CUT.shake; CUT.shake = Math.max(0, CUT.shake - dt * 1.5); } camera.lookAt(CUT.look); return; } uc(dt); }; }
+{ const sk = skipCine; skipCine = function () { if (M2.cut) { const c = M2.cut; if (c.shots[c.i].noSkip) return; c.t = c.shots[c.i].dur; return; } sk(); }; }
+// the player as an actor during cutscenes
+function posePlayer(dt, x, z, h, extra = {}) { P.x = x; P.z = z; P.h = h; player.root.visible = true; player.update(dt, Object.assign({ spd: 0, t: gameT }, extra)); player.root.position.set(x, extra.y || 0, z); player.root.rotation.set(0, h, 0); }
+function boom(x, z) {
+  for (let i = 0; i < 60; i++) { const a = Math.random() * TAU; FXS.add.spawn(x, 1.1 + Math.random() * 0.8, z, Math.cos(a) * (2 + Math.random() * 5), 1 + Math.random() * 3, Math.sin(a) * (2 + Math.random() * 5), 0.35 + Math.random() * 0.4, 0.5, 0xffb060, 1, 4, 1, 0); }
+  for (let i = 0; i < 16; i++) FXS.norm.spawn(x + (Math.random() - .5), 1 + Math.random(), z + (Math.random() - .5), (Math.random() - .5) * 2, 1 + Math.random() * 1.5, (Math.random() - .5) * 2, 3, 0.9, 0x3a3634, 0.7, -0.3, 1.2, 2);
+  for (let i = 0; i < 3; i++) FXS.add.spawn(x, 1.2, z, 0, 0.4, 0, 0.2, 3 + i, 0xffe0b0, 0.9, 0, 3, 0);
+  if (AU.ctx && AU.blast) { const t = AU.ctx.currentTime; AU.blast(t, 2.2, 1600, 1.3, 0.6, 14); AU.blast(t + 0.04, 3, 240, 1.1, 0.7, 6); }
+  CUT.shake = 0.5;
+}
+// ---------------------------------------------------------------- the mission
+function startMission2() {
+  if (!HOME_INT) { toast('MISSION UNAVAILABLE', 2); return; }
+  AU.musicOff(); fadeOut(() => {
+    resetWorld(); clearMissionEnts(); clearM2(); MS.id = 2; MS.free = false; MS.stage = 20; MS.t = 0;
+    syncOwned(); W.infinite = true; if (W.cur !== 'fists') equipGun('fists');
+    guard.ko = true; if (guardModel) guardModel.root.visible = false;
+    const st = hw(HOME_INT.doorX + 0.4, HOME_INT.front - 1.6); P.x = st.x; P.z = st.z; P.h = HOME_INT.inDir; camYaw = P.h + Math.PI; camPitch = 0.25;
+    $('intro').classList.add('hidden'); $('btnRestart').classList.remove('hidden');
+    setObjective('Sit on the <b>couch</b>'); M2.stage = 'couch';
+    sayNow([['Travis', "Long night. Couch, TV, done."]]);
+    show('play'); fadeIn();
+  });
+}
+// interactions: couch, TV, the gun on the floor
+function mis2Interaction() {
+  if (MS.free || MS.id !== 2 || P.inCar) return null;
+  const c = HOME_INT && HOME_INT.couch;
+  if (M2.stage === 'couch' && c && Math.hypot(P.x - c.x, P.z - c.z) < 1.7) return { label: 'Sit on the couch', tap: true, go: () => { M2.stage = 'tv'; M2.sitT = 0; setObjective('Turn on the <b>TV</b>'); } };
+  if (M2.stage === 'tv') return { label: 'Turn on the TV', tap: true, go: homeInvasion };
+  if (M2.stage === 'gun' && M2.gunPos && Math.hypot(P.x - M2.gunPos.x, P.z - M2.gunPos.z) < 1.6) return { label: 'Grab the gun', tap: true, go: grabGun };
+  return null;
+}
+// cutscene 1: the door blows, they take him, El Sangre
+function homeInvasion() {
+  M2.stage = 'cut1'; setObjective('');
+  const H = HOME_INT, k = H.kneel, door = H.door, out = H.outside, inH = H.inDir, outH = inH + Math.PI, c = H.couch;
+  const scr = tvScreen(); scr.position.set(H.tv.x, 1.5, H.tv.z); scr.rotation.y = H.couchH + Math.PI; scr.visible = false; scene.add(scr);
+  const dg = H.door3d && H.door3d.g.parent;
+  if (dg && !dg.userData.p0) { dg.userData.p0 = dg.position.clone(); dg.userData.r0 = dg.rotation.clone(); }
+  const t3 = [], bodyguards = [];
+  const back = (n, s) => { const p = { x: out.x + Math.sin(outH) * n + Math.cos(outH) * s, z: out.z + Math.cos(outH) * n - Math.sin(outH) * s }; return p; };
+  let boss = null, flyT = -1;
+  const kneelSpots = [{ x: k.x + Math.cos(inH) * 0.8, z: k.z - Math.sin(inH) * 0.8 }, { x: k.x - Math.cos(inH) * 0.8, z: k.z + Math.sin(inH) * 0.8 }, { x: k.x - Math.sin(inH) * 0.9, z: k.z - Math.cos(inH) * 0.9 }];
+  const bossStop = { x: k.x + Math.sin(outH) * 1.5, z: k.z + Math.cos(outH) * 1.5 };
+  const L = (lx, ly, lz) => { const p = hw(lx, lz); return [p.x, ly, p.z]; };
+  startCut([
+    { dur: 2.6, init() { posePlayer(0, c.x, c.z, H.couchH, { sit: true }); }, run(t, dt) { posePlayer(dt, c.x, c.z, H.couchH, { sit: true }); const cp = L(H.cx + 2.6, 1.7, H.lvz + 1.4), tv = H.tv; cutCam(cp[0], cp[1], cp[2], tv.x, 1.2, tv.z); if (t > 1.1 && !scr.visible) { scr.visible = true; AU.beep && AU.beep(1200, 0.05, 'sine', 0.05); } } },
+    { dur: 3.0, noSkip: false, init() { boom(door.x, door.z); if (H.door3d) { H.door3d.col.on = false; flyT = 0; } for (let i = 0; i < 3; i++) { const p = back(1.5 + i * 0.9, (i - 1) * 0.7); t3.push(csnMan('tac', p.x, p.z, inH)); } },
+      run(t, dt) { posePlayer(dt, c.x, c.z, H.couchH, { sit: true }); const cp = L(H.cx - 3.2, 2.0, H.lvz - 1.2); cutCam(cp[0], cp[1], cp[2], door.x, 1.2, door.z);
+        if (dg && flyT >= 0) { flyT += dt; const k2 = Math.min(1, flyT / 0.6); dg.position.set(dg.userData.p0.x + Math.sin(inH) * 2.4 * k2, 0.1 * k2, dg.userData.p0.z + Math.cos(inH) * 2.4 * k2); dg.rotation.set(-k2 * 1.45, dg.userData.r0.y + k2 * 0.4, 0, 'YXZ'); }
+        if (t > 0.4) t3.forEach((a, i) => { a.aim = 1; walkTo(a, kneelSpots[i].x + (k.x - c.x) * -0.0 + (c.x - k.x) * 0.5, kneelSpots[i].z + (c.z - k.z) * 0.5, 4.2, dt); }); } },
+    { dur: 2.4, run(t, dt) { const kk = Math.min(1, t / 1.0), px = lerp(c.x, k.x, kk), pz = lerp(c.z, k.z, kk); posePlayer(dt, px, pz, lerp(H.couchH, outH, kk), { crouch: true, flail: 1 - kk });
+        t3.forEach((a, i) => { walkTo(a, kneelSpots[i].x, kneelSpots[i].z, 3, dt); if (a.spd === 0) a.h += wrapA(Math.atan2(k.x - a.x, k.z - a.z) - a.h) * Math.min(1, dt * 6); a.aim = 1; });
+        const cp = L(H.doorX + 2.2, 1.4, H.front - 3.6); cutCam(cp[0], cp[1], cp[2], k.x, 0.8, k.z); if (t > 0.2 && t < 0.3) { AU.hit && AU.hit(0.6, 200, 0.2); CUT.shake = 0.15; } } },
+    { dur: 4.2, init() { const p0 = back(2.2, 0), p1 = back(1.6, -0.8), p2 = back(1.6, 0.8); boss = elSangre(p0.x, p0.z, inH); bodyguards.push(csnMan('cap', p1.x, p1.z, inH), csnMan('hood', p2.x, p2.z, inH)); },
+      run(t, dt) { posePlayer(dt, k.x, k.z, outH, { crouch: true }); t3.forEach(a => { a.aim = 1; a.spd = 0; });
+        if (t > 0.3) { walkTo(boss, bossStop.x, bossStop.z, 1.2, dt); bodyguards.forEach((g, i) => { const s = i ? 1 : -1; walkTo(g, bossStop.x + Math.cos(outH) * s * 1.1 + Math.sin(inH) * 0.6, bossStop.z - Math.sin(outH) * s * 1.1 + Math.cos(inH) * 0.6, 1.2, dt); g.aim = 0.4; }); }
+        const cp = L(H.doorX - 0.6, 0.7, H.front - 3.3); cutCam(cp[0], cp[1], cp[2], door.x, 1.6, door.z); } },
+    { dur: 3.4, init() { boss.x = bossStop.x; boss.z = bossStop.z; boss.h = inH; boss.spd = 0; sayNow([['El Sangre', 'Take him.']]); sayOver(boss, 'Take him.', 3); },
+      run(t, dt) { posePlayer(dt, k.x, k.z, outH, { crouch: true }); boss.spd = 0; const fx = Math.sin(outH), fz = Math.cos(outH);
+        cutCam(k.x + fx * 0.55 + fz * 0.25, 1.45, k.z + fz * 0.55 - fx * 0.25, boss.x, 1.68, boss.z); } },
+  ], vanRide);
+}
+// cutscene 2: the van
+function vanRide() {
+  fadeOut(() => {
+    const H = HOME_INT; for (const a of M2.actors) { scene.remove(a.m.root); } M2.actors = []; player.root.visible = false;
+    const s1 = roadSpot(H.outside.x, H.outside.z) || { x: H.outside.x, z: H.outside.z, h: 0 };
+    const vm = csnVan(), v = new Vehicle(vm, s1.x, s1.z, s1.h); scene.add(vm.group); M2.props.push(vm.group); v.lightsOn = true;
+    const wh = roadSpot(WH.x2 + 40, SIDE_DOOR.z) || { x: WH.x2 + 40, z: SIDE_DOOR.z, h: 0 };
+    let leg = 0;
+    startCut([
+      { dur: 4.5, run(t, dt) { v.input = { steer: 0, thr: 0.55, brk: 0, hand: 0 }; v.update(dt); const bx = v.x - Math.sin(v.h) * 9 + Math.cos(v.h) * 3, bz = v.z - Math.cos(v.h) * 9 - Math.sin(v.h) * 3; cutCam(bx, 2.8, bz, v.x, 1.2, v.z); if (t > 3.9 && !leg) { leg = 1; $('fade').classList.add('on'); } } },
+      { dur: 3.6, init() { $('fade').classList.remove('on'); v.set(wh.x - Math.sin(wh.h) * 40, wh.z - Math.cos(wh.h) * 40, wh.h); v.vx = Math.sin(wh.h) * 9; v.vz = Math.cos(wh.h) * 9; sayNow([['CSN', "Ritter's place. Get him inside."]]); },
+        run(t, dt) { v.input = { steer: 0, thr: t < 2.4 ? 0.35 : 0, brk: t < 2.4 ? 0 : 1, hand: 0 }; v.update(dt); cutCam(wh.x + Math.cos(wh.h) * 12, 3.2, wh.z - Math.sin(wh.h) * 12, v.x, 1, v.z); if (t > 3.0) $('fade').classList.add('on'); } },
+    ], warehouseScene);
+    fadeIn();
+  });
+}
+// cutscene 3: the warehouse, the machete
+function warehouseScene() {
+  for (const p of M2.props) if (p.parent) p.parent.remove(p); M2.props = [];
+  const K = { x: -876, z: -237.8 }, face = Math.PI; // kneeling in the open floor north of the racks, facing south
+  const A = csnMan('tac', -878.2, -239.6, 0.4), B = csnMan('cap', -873.8, -239.6, -0.4), C = csnMan('hood', -871.5, -235.5, -2.2, 'machete');
+  const gun = { x: -866.5, z: -236.4 }; M2.gunPos = gun;
+  const gm = buildGlock(); gm.g.rotation.set(Math.PI / 2, 0, 1.2); gm.g.position.set(gun.x, 0.03, gun.z); gm.g.scale.setScalar(1.4); scene.add(gm.g); M2.props.push(gm.g); M2.floorGun = gm.g;
+  const ck = checkMark(); ck.position.set(gun.x, 1.0, gun.z); scene.add(ck); M2.props.push(ck); M2.check = ck;
+  $('fade').classList.remove('on');
+  startCut([
+    { dur: 3.6, init() { sayNow([['CSN', "Somebody took Ritter's money. El Sangre wants it back."]]); }, run(t, dt) { posePlayer(dt, K.x, K.z, face, { crouch: true }); A.aim = B.aim = 1; [A, B].forEach(a => a.h += wrapA(Math.atan2(K.x - a.x, K.z - a.z) - a.h) * Math.min(1, dt * 5)); cutCam(-868.5, 2.6, -243.5, K.x, 0.9, K.z); } },
+    { dur: 3.2, init() { sayNow([['CSN', 'You talk, or you lose a hand.']]); sayOver(C, 'You talk, or you lose a hand.', 3); }, run(t, dt) { posePlayer(dt, K.x, K.z, face, { crouch: true }); walkTo(C, K.x + 1.0, K.z - 0.9, 1.3, dt); if (C.spd === 0) C.h += wrapA(Math.atan2(K.x - C.x, K.z - C.z) - C.h) * Math.min(1, dt * 5); C.aim = 0;
+        cutCam(K.x - 3.4, 1.6, K.z - 2.8, (C.x + K.x) / 2, 1.0, (C.z + K.z) / 2); } },
+    { dur: 2.4, init() { sayNow([['Travis', '...Not today.']]); }, run(t, dt) { posePlayer(dt, K.x, K.z, face, { crouch: t < 1.6 }); C.aim = 1;
+        const fx = Math.sin(face), fz = Math.cos(face); cutCam(K.x + fx * 0.9, 0.75, K.z + fz * 0.9, K.x, 0.75, K.z); if (t > 1.6 && t < 1.7) { CUT.shake = 0.2; AU.hit && AU.hit(0.7, 180, 0.2); } } },
+  ], () => {
+    // control back: shove the machete guy over, run for the pistol
+    M2.stage = 'gun'; show('play'); P.x = K.x; P.z = K.z; P.h = Math.atan2(gun.x - K.x, gun.z - K.z); camYaw = P.h + Math.PI; camPitch = 0.2;
+    restorePose(player); player.root.rotation.set(0, P.h, 0);
+    setObjective('Grab the <b>gun</b>!'); toast('GO! GRAB THE GUN!', 1.8);
+    for (const a of [A, B, C]) a.stun = 2.6;
+    C.fallT = 0; // the machete guy goes down from the headbutt for a moment
+    M2.fightT = 0;
+  });
+}
+function grabGun() {
+  W.has.glock = true; equipGun('glock'); M2.stage = 'fight'; setObjective('Kill the <b>CSN</b> gunmen (0/3)');
+  if (M2.floorGun) M2.floorGun.visible = false; if (M2.check) M2.check.visible = false;
+  AU.reload && AU.reload('rack'); armCSN();
+}
+// turn the three into real enemies (the mission AI shoots, takes cover, hunts you)
+function armCSN() {
+  if (M2.armed) return; M2.armed = true;
+  for (const a of M2.actors) {
+    if (a.gunKind === 'machete') { a.gun.g.removeFromParent(); a.gun = buildAK(); mountGun(a.m, a.gun); a.gunKind = 'ak'; }
+    const e = { m: a.m, x: a.x, z: a.z, h: a.h, kind: 'csn', armed: true, gun: a.gun, state: 'idle', t: 0, y: 0, vx: 0, vz: 0, fall: 0, spd: 0, hp: 3, dead: false, alerted: false, clutch: 0, stagger: 0, cool: 0.6 + Math.random(), aim: 0, cone: 1.4, distract: 1, home: [a.x, a.z], homeH: a.h, lookPh: Math.random() * 6, look: 0.4 };
+    a.ent = e; MS2.ents.push(e); e.alertDelay = 0.4 + Math.random() * 0.8;
+  }
+}
+// ---------------------------------------------------------------- per frame
+function updateM2(dt) {
+  if (MS.free || MS.id !== 2) return;
+  if (M2.cut) { updateCut(dt); return; }
+  if (state !== 'play') return;
+  // seated on the couch
+  if (M2.stage === 'tv') { const c = HOME_INT.couch; if (Math.abs(inp.mx) + Math.abs(inp.my) > 0.6 && (M2.sitT += dt) > 0.4) { M2.stage = 'couch'; setObjective('Sit on the <b>couch</b>'); } else posePlayer(dt, c.x, c.z, HOME_INT.couchH, { sit: true }); }
+  // the gun on the floor bobs its check mark
+  if (M2.check && M2.check.visible) M2.check.position.y = 1.0 + Math.sin(gameT * 3) * 0.12;
+  // before you have the gun, the three are still recovering
+  if (M2.stage === 'gun') {
+    M2.fightT += dt;
+    for (const a of M2.actors) { a.stun = (a.stun || 0) - dt; if (a.gunKind === 'machete') { a.fallT += dt; poseActor(a, dt, { crouch: a.fallT < 1.6, reel: a.fallT < 0.6 ? 0.8 : 0 }); } else { a.aim = 0.6; a.h += wrapA(Math.atan2(P.x - a.x, P.z - a.z) - a.h) * Math.min(1, dt * 3); poseActor(a, dt); } }
+    if (M2.fightT > 3.2) armCSN(); // dawdle and they open fire anyway
+  }
+  if (M2.armed && M2.stage !== 'exit' && M2.stage !== 'out') {
+    const dead = M2.actors.filter(a => a.ent && a.ent.dead).length;
+    if (M2.stage === 'fight' || M2.stage === 'gun') setObjective((W.cur === 'glock' ? '' : 'Grab the <b>gun</b>! · ') + 'Kill the <b>CSN</b> gunmen (' + dead + '/3)');
+    if (dead >= 3) { M2.stage = 'exit'; whDoorCol.on = false; MS.doorOpen = 1; setObjective('Get out through the <b>side door</b>'); sayNow([['Travis', 'Gotta get out of here...']]); }
+  }
+  if (M2.stage === 'exit' && Math.hypot(P.x - (WH.x2 + 1.6), P.z - SIDE_DOOR.z) < 1.4) walkOut();
+}
+// cutscene 4: walking out, bloody and limping → MISSION PASSED
+function walkOut() {
+  M2.stage = 'out'; setObjective(''); if (W.cur !== 'fists') equipGun('fists');
+  // blood on his clothes
+  player.root.updateMatrixWorld(true); const e = { m: player, wounds: [] };
+  const spots = [['chest', player.torso || player.root, 0.32], ['stomach', player.torso || player.root, 0.1], ['armL', player.arms.L.el, -0.1], ['legR', player.legs.R.kn, -0.15], ['head', player.head, 0.0]];
+  for (const [part, grp, dy] of spots) { if (!grp) continue; const p = grp.getWorldPosition(new THREE.Vector3()); p.y += dy; p.x += Math.sin(P.h) * 0.14; p.z += Math.cos(P.h) * 0.14; try { woundMark(e, part, p, -Math.sin(P.h), -Math.cos(P.h)); } catch (_) {} }
+  M2.wounds = e.wounds || [];
+  const x0 = WH.x2 - 0.6, z0 = SIDE_DOOR.z, h = Math.PI / 2; let drip = 0;
+  startCut([
+    { dur: 5.6, run(t, dt) { const x = x0 + Math.min(t, 5.2) * 0.85, lim = Math.sin(t * 4.4); posePlayer(dt, x, z0 + Math.sin(t * 2.2) * 0.05, h + lim * 0.06, { spd: 0.95 + lim * 0.35, clutch: 0.85 }); player.root.position.y = -Math.max(0, lim) * 0.05;
+        drip -= dt; if (drip <= 0) { drip = 0.25; bloodBurst(x, 0.8, z0, 0.1, -1, 0, 0.15); }
+        cutCam(x0 + 7.5, 1.5, z0 + 1.8, x - 0.4, 1.1, z0); if (t > 4.2 && !M2.passShown) { M2.passShown = true; passMission2(); } }, noSkip: true },
+  ], () => {});
+}
+function passMission2() {
+  const id = 2, M = MISSIONS[id];
+  save.missions = save.missions || {}; const replay = !!save.missions[id], earned = replay ? 0 : M.pay;
+  save.cash += earned; save.passed = true; save.missions[id] = true;
+  save.pos = { x: HOME.x - 2.4, z: HOME.z + 2, h: Math.PI, inCar: false, cx: HOME.x, cz: HOME.z + 3, ch: Math.PI, carHp: 1000 }; store.set('sl.save', save);
+  $('passed').querySelector('.sub').textContent = 'You made it out alive.';
+  $('passed').querySelector('.money').textContent = replay ? 'REPLAY · NO REWARD' : '+$' + M.pay.toLocaleString('en-US');
+  $('passed').querySelector('.note').textContent = 'Mission 2 — EL SANGRE · More missions coming soon · Game saved';
+  setTimeout(() => { M2.cut = null; CUT.on = false; document.body.classList.remove('cutscene'); AU.passed(); show('passed'); }, 1400);
+}
+animated.push({ u(dt) { updateM2(dt); } });
+// leaving / restarting a mission cleans up
+{ const rw = resetWorld; resetWorld = function () { clearM2(); M2.armed = false; M2.passShown = false; M2.gunPos = null; M2.floorGun = null; M2.check = null; if (guardModel) guardModel.root.visible = true; return rw.apply(this, arguments); }; }
+// the CSN rifles sound like rifles and shoot in bursts
+window.__M2 = M2; window.__startM2 = () => startMission2();
+window.__M2c = () => HOME_INT.couch;
+// ============================================================================
+//  "LONE STATE" — the theme (original, written for this game, played live):
+//  Texas country: a train-beat shuffle, a twangy chicken-pickin' guitar doing
+//  boom-chicka, walking upright bass, a fiddle on the melody, a pedal-steel
+//  solo and a banjo roll. E major, 118 BPM, swung. A 16-bar loop.
 //  Starts on the first tap of the loading screen, plays through the menu,
 //  fades out when you start playing.
 // ============================================================================
 const THEME = { on: false, step: 0, nextT: 0, iv: 0, ks: {}, out: null, verb: null };
-// "Dust Road" — swampy southern rock: an open low-E drone under a bluesy riff with quarter-step bends,
-// a swung stomp-clap groove, then a heavy chorus of overdriven power chords. E minor/blues, 92 BPM, 16-bar loop.
-const T_BPM = 92, T_16 = 60 / T_BPM / 4, T_SW = 0.24;
-// the riff, two bars long: [step 0-31, midi, bend in semitones (0.5 = quarter-step), velocity, slide-in]
-const T_RIFF = [
-  [0, 40, 0, 1], [2, 59, 0, 0.7], [3, 62, 0.5, 0.85], [6, 59, 0, 0.6], [8, 40, 0, 0.9], [10, 57, 0, 0.7], [11, 59, 0, 0.75, 2], [12, 55, 0, 0.65], [14, 52, 0, 0.7],
-  [16, 40, 0, 1], [18, 55, 0, 0.7], [19, 57, 0.5, 0.85], [22, 55, 0, 0.6], [24, 40, 0, 0.9], [26, 50, 0, 0.7], [27, 52, 0, 0.75], [28, 43, 0, 0.8], [30, 40, 0, 0.7],
-];
-const T_TURN = [[28, 58, 0, 0.75], [29, 59, 0, 0.8, 1], [30, 64, 0.5, 0.9]]; // turnaround at the end of every 4 bars
-// chorus: power chords (root, fifth, octave), one per bar, syncopated strums
-const T_CHORUS = [40, 43, 45, 48], T_STRUM = { 0: 1, 3: 0.7, 6: 0.9, 8: 0.5, 10: 0.9, 12: 0.6, 14: 0.8 };
-const T_LEAD = [[8, 67, 0.5, 0.8], [10, 64, 0, 0.7], [11, 62, 0, 0.7], [12, 64, 1, 0.9]]; // little bend lick over the last chorus bar
+const T_BPM = 118, T_16 = 60 / T_BPM / 4, T_SW = 0.34;
+// chords: [bass root, triad]  E = 40, A = 45, B = 47
+const T_E = [40, [52, 56, 59]], T_A = [45, [57, 61, 64]], T_B = [47, [59, 63, 66]];
+const T_PROG = [T_E, T_E, T_A, T_E, T_E, T_A, T_E, T_B, T_E, T_A, T_B, T_E, T_A, T_A, T_E, T_B];
+// fiddle melody (bars 4-11): [bar, step, midi, length in 16ths]
+const T_FID = [[4, 0, 71, 6], [4, 6, 73, 2], [4, 8, 76, 4], [4, 12, 73, 4], [5, 0, 73, 6], [5, 6, 71, 2], [5, 8, 69, 8], [6, 0, 68, 4], [6, 4, 66, 4], [6, 8, 64, 8], [7, 0, 66, 6], [7, 6, 68, 2], [7, 8, 71, 8],
+  [8, 0, 76, 6], [8, 6, 78, 2], [8, 8, 76, 4], [8, 12, 73, 4], [9, 0, 73, 4], [9, 4, 76, 4], [9, 8, 73, 4], [9, 12, 69, 4], [10, 0, 71, 6], [10, 6, 73, 2], [10, 8, 75, 8], [11, 0, 76, 14]];
+// pedal steel (bars 12-15): long swelling notes that slide into each other
+const T_STEEL = [[12, 0, 73, 8], [12, 8, 76, 8], [13, 0, 81, 12], [13, 12, 80, 4], [14, 0, 76, 8], [14, 8, 71, 8], [15, 0, 75, 6], [15, 6, 76, 10]];
+// chicken-pickin' lick at the end of the intro and of each phrase: [step, midi, slide]
+const T_LICK = [[8, 64, 0], [9, 66, 0], [10, 68, 2], [11, 71, 0], [12, 73, 0], [13, 71, 0], [14, 68, 0], [15, 66, 0]];
 const mtofT = m => 440 * Math.pow(2, (m - 69) / 12);
-// plucked string (Karplus-Strong), rendered once per note
-function ksBuffer(c, midi) {
-  if (THEME.ks[midi]) return THEME.ks[midi];
-  const sr = c.sampleRate, f = mtofT(midi), N = Math.max(2, Math.round(sr / f)), len = Math.floor(sr * 2.2), b = c.createBuffer(1, len, sr), d = b.getChannelData(0);
-  const ring = new Float32Array(N); let lp = 0; for (let i = 0; i < N; i++) { const r = Math.random() * 2 - 1; lp = lp * 0.4 + r * 0.6; ring[i] = lp; }
-  const decay = midi > 64 ? 0.9965 : 0.9985; let idx = 0;
+// plucked string (Karplus-Strong), rendered once per note; banjo strings ring shorter and brighter
+function ksBuffer(c, midi, kind = 'g') {
+  const key = kind + midi; if (THEME.ks[key]) return THEME.ks[key];
+  const sr = c.sampleRate, f = mtofT(midi), N = Math.max(2, Math.round(sr / f)), len = Math.floor(sr * (kind === 'b' ? 0.9 : 1.8)), b = c.createBuffer(1, len, sr), d = b.getChannelData(0);
+  const ring = new Float32Array(N); let lp = 0; for (let i = 0; i < N; i++) { const r = Math.random() * 2 - 1; lp = lp * (kind === 'b' ? 0.2 : 0.45) + r * (kind === 'b' ? 0.8 : 0.55); ring[i] = lp; }
+  const decay = kind === 'b' ? 0.992 : midi > 64 ? 0.9968 : 0.9985; let idx = 0;
   for (let i = 0; i < len; i++) { const a = ring[idx], bb = ring[(idx + 1) % N]; ring[idx] = (a + bb) * 0.5 * decay; d[i] = a; idx = (idx + 1) % N; }
-  return (THEME.ks[midi] = b);
+  return (THEME.ks[key] = b);
 }
-function shaper(c, k) { const sh = c.createWaveShaper(), cv = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; cv[i] = Math.tanh(x * k) / Math.tanh(k); } sh.curve = cv; sh.oversample = '2x'; return sh; }
 function themeBuild() {
   const c = AU.ctx;
   const out = c.createGain(); out.gain.value = 0;
-  const lim = c.createDynamicsCompressor(); lim.threshold.value = -10; lim.knee.value = 6; lim.ratio.value = 8; lim.attack.value = 0.004; lim.release.value = 0.18; out.connect(lim); lim.connect(AU.master); // keeps it loud but never distorting
-  const len = Math.floor(c.sampleRate * 1.8), ir = c.createBuffer(2, len, c.sampleRate);
-  for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3) * (i < 300 ? i / 300 : 1); }
-  const verb = c.createConvolver(); verb.buffer = ir; const vg = c.createGain(); vg.gain.value = 0.38; verb.connect(vg); vg.connect(out);
-  // riff guitar: crunchy (lightly driven through an amp-ish EQ)
-  const gtr = c.createGain(); gtr.gain.value = 0.75; const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 70;
-  const drv = shaper(c, 2.6), cab = c.createBiquadFilter(); cab.type = 'lowpass'; cab.frequency.value = 3600; const mid = c.createBiquadFilter(); mid.type = 'peaking'; mid.frequency.value = 850; mid.gain.value = 4; mid.Q.value = 0.9;
-  const gOut = c.createGain(); gOut.gain.value = 0.42; gtr.connect(hp); hp.connect(drv); drv.connect(mid); mid.connect(cab); cab.connect(gOut); gOut.connect(out); const gv = c.createGain(); gv.gain.value = 0.35; gOut.connect(gv); gv.connect(verb);
-  // chorus guitar: heavier overdrive, doubled wide
-  const dist = c.createGain(); dist.gain.value = 0.9; const d2 = shaper(c, 7), cab2 = c.createBiquadFilter(); cab2.type = 'lowpass'; cab2.frequency.value = 3000; const scoop = c.createBiquadFilter(); scoop.type = 'peaking'; scoop.frequency.value = 600; scoop.gain.value = -3;
-  const dOut = c.createGain(); dOut.gain.value = 0.24; dist.connect(d2); d2.connect(scoop); scoop.connect(cab2); cab2.connect(dOut); dOut.connect(out);
-  const dl = c.createDelay(); dl.delayTime.value = 0.018; const dlg = c.createGain(); dlg.gain.value = 0.8; cab2.connect(dl); dl.connect(dlg); dlg.connect(out);
-  const drums = c.createGain(); drums.gain.value = 0.85; drums.connect(out);
-  const bass = c.createGain(); bass.gain.value = 0.5; const bl = c.createBiquadFilter(); bl.type = 'lowpass'; bl.frequency.value = 520; bass.connect(bl); bl.connect(out);
-  Object.assign(THEME, { out, verb, gtr, dist, drums, bass });
+  const lim = c.createDynamicsCompressor(); lim.threshold.value = -10; lim.knee.value = 6; lim.ratio.value = 8; lim.attack.value = 0.004; lim.release.value = 0.18; out.connect(lim); lim.connect(AU.master);
+  // a dance-hall room
+  const len = Math.floor(c.sampleRate * 1.6), ir = c.createBuffer(2, len, c.sampleRate);
+  for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2) * (i < 250 ? i / 250 : 1); }
+  const verb = c.createConvolver(); verb.buffer = ir; const vg = c.createGain(); vg.gain.value = 0.32; verb.connect(vg); vg.connect(out);
+  const bus = (gain, verbAmt, chain) => { const g = c.createGain(); g.gain.value = gain; let last = g; for (const n of chain || []) { last.connect(n); last = n; } last.connect(out); if (verbAmt) { const vs = c.createGain(); vs.gain.value = verbAmt; last.connect(vs); vs.connect(verb); } return { g, last }; };
+  // telecaster twang: bright mid bump, a touch of clip, slap-back echo
+  const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 90; const tw = c.createBiquadFilter(); tw.type = 'peaking'; tw.frequency.value = 2400; tw.gain.value = 6; tw.Q.value = 1.0; const cl = shaper(c, 1.6);
+  const G = bus(0.6, 0.25, [hp, tw, cl]); const slap = c.createDelay(); slap.delayTime.value = 0.11; const sg = c.createGain(); sg.gain.value = 0.28; G.last.connect(slap); slap.connect(sg); sg.connect(out);
+  const ban = bus(0.32, 0.2, [(() => { const f = c.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 300; return f; })()]);
+  const fid = bus(0.3, 0.5, [(() => { const f = c.createBiquadFilter(); f.type = 'peaking'; f.frequency.value = 1500; f.gain.value = 8; f.Q.value = 1.2; return f; })(), (() => { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 4200; return f; })()]);
+  const stl = bus(0.3, 0.7, [(() => { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2600; return f; })()]);
+  const drums = bus(0.8, 0.12), bass = bus(0.62, 0.05, [(() => { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 700; return f; })()]);
+  Object.assign(THEME, { out, verb, gtr: G.g, banjo: ban.g, fiddle: fid.g, steel: stl.g, drums: drums.g, bass: bass.g });
 }
-function tPluck(t, midi, vel = 1, bend = 0, slide = 0, bus = THEME.gtr, len = 2.0) {
-  const c = AU.ctx, s = c.createBufferSource(); s.buffer = ksBuffer(c, midi);
+function shaper(c, k) { const sh = c.createWaveShaper(), cv = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; cv[i] = Math.tanh(x * k) / Math.tanh(k); } sh.curve = cv; return sh; }
+function tPluck(t, midi, vel = 1, bend = 0, slide = 0, bus = THEME.gtr, len = 1.6, kind = 'g') {
+  const c = AU.ctx, s = c.createBufferSource(); s.buffer = ksBuffer(c, midi, kind);
   if (slide) { s.playbackRate.setValueAtTime(Math.pow(2, -slide / 12), t); s.playbackRate.linearRampToValueAtTime(1, t + 0.07); }
-  else if (bend) { s.playbackRate.setValueAtTime(1, t); s.playbackRate.setValueAtTime(1, t + 0.05); s.playbackRate.linearRampToValueAtTime(Math.pow(2, bend / 12), t + 0.16); }
-  const g = c.createGain(); g.gain.setValueAtTime(vel, t); g.gain.setValueAtTime(vel, t + len - 0.1); g.gain.linearRampToValueAtTime(0.0001, t + len);
+  else if (bend) { s.playbackRate.setValueAtTime(1, t + 0.04); s.playbackRate.linearRampToValueAtTime(Math.pow(2, bend / 12), t + 0.15); }
+  const g = c.createGain(); g.gain.setValueAtTime(vel, t); g.gain.setValueAtTime(vel, t + len - 0.06); g.gain.linearRampToValueAtTime(0.0001, t + len);
   s.connect(g); g.connect(bus); s.start(t); s.stop(t + len + 0.02);
 }
-function tPower(t, root, vel, mute) { for (const [k, iv] of [[0, 0], [1, 7], [2, 12]]) tPluck(t + k * 0.007, root + iv, vel * 0.9, 0, 0, THEME.dist, mute ? 0.16 : 0.9); }
+// upright bass: a round thump
 function tBass(t, midi, dur) {
-  const c = AU.ctx, o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain(); o.type = 'sawtooth'; o2.type = 'square'; o.frequency.value = mtofT(midi); o2.frequency.value = mtofT(midi) / 2;
-  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.5, t + 0.01); g.gain.setValueAtTime(0.42, t + dur * 0.7); g.gain.linearRampToValueAtTime(0.0001, t + dur);
-  const g2 = c.createGain(); g2.gain.value = 0.5; o.connect(g); o2.connect(g2); g2.connect(g); g.connect(THEME.bass); o.start(t); o2.start(t); o.stop(t + dur + 0.02); o2.stop(t + dur + 0.02);
+  const c = AU.ctx, o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain(); o.type = 'triangle'; o2.type = 'sine'; o.frequency.value = mtofT(midi); o2.frequency.value = mtofT(midi) * 2;
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.85, t + 0.008); g.gain.exponentialRampToValueAtTime(0.25, t + 0.12); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  const g2 = c.createGain(); g2.gain.value = 0.25; o.connect(g); o2.connect(g2); g2.connect(g); g.connect(THEME.bass); o.start(t); o2.start(t); o.stop(t + dur + 0.02); o2.stop(t + dur + 0.02);
 }
-function tKick(t) { // stomp kick: a thump with a woody click
-  const c = AU.ctx, o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(115, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.11);
-  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(1.1, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.4); o.connect(g); g.connect(THEME.drums); o.start(t); o.stop(t + 0.42);
-  tNoise(t, 0.025, 'bandpass', 2400, 1.5, 0.25);
+// fiddle: two slightly detuned saws, delayed vibrato, a bow scrape at the start, slides between notes
+function tFiddle(t, midi, dur, prev) {
+  const c = AU.ctx, f = mtofT(midi), g = c.createGain(), vib = c.createOscillator(), vg = c.createGain();
+  vib.frequency.value = 6; vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(f * 0.009, t + Math.min(0.35, dur * 0.6)); vib.connect(vg);
+  for (const det of [-4, 4]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.detune.value = det; o.frequency.setValueAtTime(prev ? mtofT(prev) : f * 0.985, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.06); vg.connect(o.frequency); o.connect(g); o.start(t); o.stop(t + dur + 0.15); }
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.32, t + 0.05); g.gain.setValueAtTime(0.28, t + dur - 0.06); g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.1);
+  g.connect(THEME.fiddle); vib.start(t); vib.stop(t + dur + 0.15);
+  tNoise(t, 0.08, 'bandpass', 2600, 1.5, 0.05, 0, THEME.fiddle);
 }
-function tNoise(t, dur, type, f, q, vol, verb = 0) {
+// pedal steel: pure tone that swells in and glides from the last note
+function tSteel(t, midi, dur, prev) {
+  const c = AU.ctx, f = mtofT(midi), g = c.createGain(), vib = c.createOscillator(), vg = c.createGain();
+  vib.frequency.value = 4.5; vg.gain.value = f * 0.004; vib.connect(vg);
+  for (const [type, mul, v] of [['triangle', 1, 1], ['sine', 2, 0.35], ['sine', 3, 0.12]]) { const o = c.createOscillator(), og = c.createGain(); o.type = type; o.frequency.setValueAtTime((prev ? mtofT(prev) : f) * mul, t); o.frequency.linearRampToValueAtTime(f * mul, t + (prev ? 0.22 : 0.01)); vg.connect(o.frequency); og.gain.value = v; o.connect(og); og.connect(g); o.start(t); o.stop(t + dur + 0.3); }
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.5, t + 0.18); g.gain.setValueAtTime(0.45, t + dur - 0.1); g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.25);
+  g.connect(THEME.steel); vib.start(t); vib.stop(t + dur + 0.3);
+}
+function tKick(t, v = 1) { const c = AU.ctx, o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(105, t); o.frequency.exponentialRampToValueAtTime(52, t + 0.1); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.9 * v, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32); o.connect(g); g.connect(THEME.drums); o.start(t); o.stop(t + 0.34); }
+function tNoise(t, dur, type, f, q, vol, verb = 0, dest) {
   const c = AU.ctx, n = c.createBufferSource(); n.buffer = AU.noise; const fl = c.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q;
   const g = c.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  n.connect(fl); fl.connect(g); g.connect(THEME.drums); if (verb) { const vs = c.createGain(); vs.gain.value = verb; g.connect(vs); vs.connect(THEME.verb); }
+  n.connect(fl); fl.connect(g); g.connect(dest || THEME.drums); if (verb) { const vs = c.createGain(); vs.gain.value = verb; g.connect(vs); vs.connect(THEME.verb); }
   n.start(t, Math.random() * 1.5); n.stop(t + dur + 0.02);
 }
-function tSnare(t, vol = 1) { const c = AU.ctx, o = c.createOscillator(), g = c.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(210, t); o.frequency.exponentialRampToValueAtTime(160, t + 0.08); g.gain.setValueAtTime(0.5 * vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12); o.connect(g); g.connect(THEME.drums); o.start(t); o.stop(t + 0.14); tNoise(t, 0.2, 'bandpass', 1900, 0.8, 0.55 * vol, 0.4); }
-function tClap(t) { for (let i = 0; i < 3; i++) tNoise(t + i * 0.012, 0.05, 'bandpass', 1250, 1.1, 0.4); tNoise(t + 0.034, 0.18, 'bandpass', 1400, 0.9, 0.3, 0.5); }
-function tTamb(t, v) { tNoise(t, 0.09, 'bandpass', 8800, 2.5, 0.22 * v); tNoise(t, 0.05, 'highpass', 6000, 0.7, 0.1 * v); }
+function tBrush(t, accent) { tNoise(t, accent ? 0.16 : 0.08, 'bandpass', accent ? 2400 : 3600, 0.9, accent ? 0.42 : 0.16, accent ? 0.25 : 0); if (accent) { const c = AU.ctx, o = c.createOscillator(), g = c.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(200, t); o.frequency.exponentialRampToValueAtTime(165, t + 0.06); g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1); o.connect(g); g.connect(THEME.drums); o.start(t); o.stop(t + 0.12); } }
 function themeStep(s, t) {
-  const bar = Math.floor(s / 16) % 16, st = s % 16, rs = (bar % 2) * 16 + st, chorus = bar >= 8 && bar < 12, intro = bar < 4;
-  const sw = st % 2 ? T_16 * T_SW : 0, tt = t + sw;
-  if (!chorus) {
-    const turn = bar % 4 === 3 && st >= 12;
-    for (const e of T_RIFF) if (e[0] === rs && !(turn && e[0] >= 28)) tPluck(tt, e[1], e[3], e[2], e[4] || 0);
-    if (turn) for (const e of T_TURN) if (e[0] === rs) tPluck(tt, e[1], e[3], e[2], e[4] || 0);
-    if (!intro && (st === 0 || st === 8)) tBass(tt, 28, T_16 * (st === 0 ? 5 : 3.5));
-    if (!intro && rs === 28) tBass(tt, 31, T_16 * 1.8);
-  } else {
-    const root = T_CHORUS[bar - 8];
-    if (T_STRUM[st] != null) tPower(tt, root, T_STRUM[st], st === 8 || st === 12);
-    if (st === 0 || st === 6 || st === 10) tBass(tt, root - 12, T_16 * (st === 0 ? 5.5 : 3.5));
-    if (bar === 11) for (const e of T_LEAD) if (e[0] === st) tPluck(tt, e[1], e[3], e[2], 0, THEME.gtr, 1.2);
-  }
-  // drums: stomp + clap in the intro (from bar 3), then the full groove
-  if (intro) { if (bar >= 2) { if (st === 0 || st === 8) tKick(tt); if (st === 4 || st === 12) tClap(tt); } return; }
-  if (st === 0 || st === 8 || (st === 10 && bar % 2)) tKick(tt);
-  if (st === 4 || st === 12) { tSnare(tt, chorus ? 1.1 : 0.9); tClap(tt); }
-  if (st % 2 === 0) tTamb(tt, st % 4 === 2 ? 1 : 0.6);
-  if (chorus && st === 0) tNoise(tt, 1.1, 'highpass', 5200, 0.5, 0.2, 0.6); // crash
-  if (bar === 7 && st >= 12) tSnare(tt, 0.55 + (st - 12) * 0.15); // fill into the chorus
+  const bar = Math.floor(s / 16) % 16, st = s % 16, [root, tri] = T_PROG[bar], next = T_PROG[(bar + 1) % 16][0];
+  const sw = st % 4 === 2 ? T_16 * T_SW : 0, tt = t + sw, intro = bar < 4;
+  // guitar boom-chicka: bass note on the beat (root, then the fifth), a muted chord "chick" on the off-beats
+  if (st === 0) tPluck(tt, root + 12, 0.9); if (st === 8) tPluck(tt, root + 19, 0.85);
+  if (st === 4 || st === 12) for (let k = 0; k < 3; k++) tPluck(tt + k * 0.008, tri[k], 0.5, 0, 0, THEME.gtr, 0.16);
+  if (!intro && (st === 6 || st === 14)) for (let k = 0; k < 3; k++) tPluck(tt + k * 0.008, tri[k], 0.28, 0, 0, THEME.gtr, 0.1);
+  // chicken-pickin' lick into the next section
+  if (bar % 4 === 3 && bar !== 15) for (const [ls, m, sl] of T_LICK) if (st === ls) tPluck(tt, m, 0.7, 0, sl, THEME.gtr, 0.35);
+  // banjo roll under the steel solo and the intro
+  if (intro || bar >= 12) { const roll = [tri[0] + 12, tri[1] + 12, tri[2] + 12, tri[1] + 12]; if (st % 2 === 0 && !(bar % 4 === 3 && st >= 8 && bar !== 15)) tPluck(tt, roll[(st / 2) % 4], 0.45, 0, 0, THEME.banjo, 0.5, 'b'); }
+  // walking upright bass
+  if (!intro) { if (st === 0) tBass(tt, root - 12, 0.4); if (st === 8) tBass(tt, root - 5, 0.4); if (st === 12) tBass(tt, next - 12 + (next > root ? -1 : 2), 0.3); }
+  // fiddle and steel
+  for (let i = 0; i < T_FID.length; i++) { const [b, s0, m, l] = T_FID[i]; if (b === bar && s0 === st) tFiddle(tt, m, l * T_16, i ? T_FID[i - 1][2] : 0); }
+  for (let i = 0; i < T_STEEL.length; i++) { const [b, s0, m, l] = T_STEEL[i]; if (b === bar && s0 === st) tSteel(tt, m, l * T_16, i ? T_STEEL[i - 1][2] : 0); }
+  // train beat: brushes on every eighth, the snare snapping on 2 and 4, kick on 1 and 3
+  if (bar >= 2) { if (st % 2 === 0) tBrush(tt, st === 4 || st === 12); if (st === 0 || st === 8) tKick(tt, bar >= 4 ? 1 : 0.6); }
+  if (bar === 15 && st >= 12) tBrush(tt, true); // fill back to the top
 }
 function themeSched() {
   const c = AU.ctx; if (!THEME.on || !c) return;
