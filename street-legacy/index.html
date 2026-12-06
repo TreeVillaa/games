@@ -419,7 +419,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.06-0437</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.06-0513</div>
   </div>
 </div>
 
@@ -3009,7 +3009,8 @@ function buildHouse(x, z, rotY, R, opt = {}) {
   // porch & front door
   const doorX = -w / 2 + 4.2 + R() * 2;
   if (opt.interior) homeInterior(x, z, rotY, w, d, wallH, doorX, garX, garW, wallKey, wallTint); else P('door', boxG(1.0, 2.15, 0.08), doorX, 0.35 + 1.08, front + 0.03);
-  P('trim', boxG(1.3, 2.35, 0.05), doorX, 0.35 + 1.15, front + 0.01);
+  if (opt.interior) { for (const s of [-1, 1]) P('trim', boxG(0.12, 2.32, 0.07), doorX + s * 0.6, 1.16, front + 0.02); P('trim', boxG(1.32, 0.12, 0.07), doorX, 2.32, front + 0.02); } // an open frame round a real doorway
+  else P('trim', boxG(1.3, 2.35, 0.05), doorX, 0.35 + 1.15, front + 0.01);
   P('concreteBox', boxG(3.2, opt.interior ? 0.06 : 0.2, 1.8, 2), doorX, opt.interior ? 0.03 : 0.1, front + 1.0, 0xd9d5cc);
   for (const s of [-1, 1]) P('trim', boxG(0.2, wallH, 0.2), doorX + s * 1.45, 0.35 + wallH / 2, front + 1.65);
   // windows
@@ -11264,7 +11265,7 @@ function homeInterior(x, z, rotY, w, d, wallH, doorX, garX, garW, wallKey, wallT
   wall(bedX, -front, bedX + t, midZ);
   // living room (front): sofa facing a wall TV, rug, coffee table, armchair, plant, lamp, art
   const lvz = (front + midZ) / 2;
-  bigTV(L, cx - iw / 2 + 0.2, 1.5, lvz, Math.PI / 2, 2.0); tvStand(L, cx - iw / 2 + 0.45, lvz, Math.PI / 2);
+  bigTV(L, cx - iw / 2 + 0.2, 1.5, lvz, Math.PI / 2, 2.0); P('wood', boxG(0.45, 0.5, 1.8), cx - iw / 2 + 0.45, 0.25, lvz, 0x2a2420); { const a = W(cx - iw / 2 + 0.22, lvz - 0.9), b = W(cx - iw / 2 + 0.68, lvz + 0.9); col(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1]), 0.6); }
   couch(L, cx + 1.2, lvz, -Math.PI / 2, 0x5a4a3a); rug(L, cx - 0.6, lvz, 3.4, 2.6, 0x8a5a3a); table(L, cx - 0.6, lvz, 1.2, 0.6, 0x3a2a1c);
   plant(L, cx - iw / 2 + 0.6, front - 0.6, 1.2); wallArt(L, cx + 0.5, 1.7, front - 0.14, Math.PI, 1.2, 0x3a6a9a);
   P('emitWarm', new THREE.CylinderGeometry(0.16, 0.22, 0.3, 10), liv - 0.5, 1.45, front - 0.5, 0xfff0d0); P('steel', new THREE.CylinderGeometry(0.02, 0.02, 1.3, 6), liv - 0.5, 0.65, front - 0.5, 0x3a3a3a);
@@ -12519,7 +12520,13 @@ function csnVan() {
 let TV_SCREEN = null;
 function tvScreen() {
   if (TV_SCREEN) return TV_SCREEN;
-  const t = signTex(512, 288, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#0a2a6a'); gr.addColorStop(1, '#04102a'); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.fillStyle = '#c8102e'; g.fillRect(0, h - 70, w, 70); g.fillStyle = '#fff'; g.font = '900 34px Arial Black, Arial'; g.fillText('LONE STATE NEWS', 18, h - 26); g.font = '900 48px Arial Black, Arial'; g.fillText('BREAKING', 18, 70); g.font = '700 26px Arial'; g.fillText('Ritter Feed & Supply robbed', 18, 118); g.fillText('Cartel "CSN" looking for answers', 18, 152); });
+  const t = signTex(512, 288, (g, w, h) => { // Friday night football
+    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#1a5a2a'); gr.addColorStop(1, '#2f8a3e'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 3; for (let x = -40; x < w + 40; x += 64) { g.beginPath(); g.moveTo(x + 40, 40); g.lineTo(x - 20, h); g.stroke(); }
+    for (let i = 0; i < 6; i++) { g.fillStyle = i < 3 ? '#c8102e' : '#f2f2f2'; g.beginPath(); g.arc(150 + i * 42, 150 + (i % 2) * 22, 9, 0, 7); g.fill(); }
+    g.fillStyle = 'rgba(10,14,24,.85)'; g.fillRect(18, h - 54, 300, 40); g.fillStyle = '#fff'; g.font = '900 22px Arial'; g.fillText('SAN FELIPE 21   FORT WORTH 17', 30, h - 26);
+    g.fillStyle = '#ffd23f'; g.fillRect(318, h - 54, 70, 40); g.fillStyle = '#111'; g.fillText('4TH', 332, h - 26);
+  });
   TV_SCREEN = new THREE.Mesh(new THREE.PlaneGeometry(1.86, 1.05), new THREE.MeshBasicMaterial({ map: t })); return TV_SCREEN;
 }
 // ---------------------------------------------------------------- people
@@ -12625,10 +12632,10 @@ function homeInvasion() {
   const L = (lx, ly, lz) => { const p = hw(lx, lz); return [p.x, ly, p.z]; };
   startCut([
     { dur: 2.6, init() { posePlayer(0, c.x, c.z, H.couchH, { sit: true }); }, run(t, dt) { posePlayer(dt, c.x, c.z, H.couchH, { sit: true }); const cp = L(H.cx + 2.6, 1.7, H.lvz + 1.4), tv = H.tv; cutCam(cp[0], cp[1], cp[2], tv.x, 1.2, tv.z); if (t > 1.1 && !scr.visible) { scr.visible = true; AU.beep && AU.beep(1200, 0.05, 'sine', 0.05); } } },
-    { dur: 3.0, noSkip: false, init() { boom(door.x, door.z); if (H.door3d) { H.door3d.col.on = false; flyT = 0; } for (let i = 0; i < 3; i++) { const p = back(1.5 + i * 0.9, (i - 1) * 0.7); t3.push(csnMan('tac', p.x, p.z, inH)); } },
+    { dur: 3.6, noSkip: false, init() { boom(door.x, door.z); if (H.door3d) { H.door3d.col.on = false; flyT = 0; } for (let i = 0; i < 3; i++) { const p = back(1.5 + i * 0.9, (i - 1) * 0.7); t3.push(csnMan('tac', p.x, p.z, inH)); } },
       run(t, dt) { posePlayer(dt, c.x, c.z, H.couchH, { sit: true }); const cp = L(H.cx - 3.2, 2.0, H.lvz - 1.2); cutCam(cp[0], cp[1], cp[2], door.x, 1.2, door.z);
         if (dg && flyT >= 0) { flyT += dt; const k2 = Math.min(1, flyT / 0.6); dg.position.set(dg.userData.p0.x + Math.sin(inH) * 2.4 * k2, 0.1 * k2, dg.userData.p0.z + Math.cos(inH) * 2.4 * k2); dg.rotation.set(-k2 * 1.45, dg.userData.r0.y + k2 * 0.4, 0, 'YXZ'); }
-        if (t > 0.4) t3.forEach((a, i) => { a.aim = 1; walkTo(a, kneelSpots[i].x + (k.x - c.x) * -0.0 + (c.x - k.x) * 0.5, kneelSpots[i].z + (c.z - k.z) * 0.5, 4.2, dt); }); } },
+        if (t > 0.8 + 0) t3.forEach((a, i) => { if (t > 0.8 + i * 0.35) { a.aim = 1; walkTo(a, kneelSpots[i].x + (c.x - k.x) * 0.5, kneelSpots[i].z + (c.z - k.z) * 0.5, 3.0, dt); } }); } },
     { dur: 2.4, run(t, dt) { const kk = Math.min(1, t / 1.0), px = lerp(c.x, k.x, kk), pz = lerp(c.z, k.z, kk); posePlayer(dt, px, pz, lerp(H.couchH, outH, kk), { crouch: true, flail: 1 - kk });
         t3.forEach((a, i) => { walkTo(a, kneelSpots[i].x, kneelSpots[i].z, 3, dt); if (a.spd === 0) a.h += wrapA(Math.atan2(k.x - a.x, k.z - a.z) - a.h) * Math.min(1, dt * 6); a.aim = 1; });
         const cp = L(H.doorX + 2.2, 1.4, H.front - 3.6); cutCam(cp[0], cp[1], cp[2], k.x, 0.8, k.z); if (t > 0.2 && t < 0.3) { AU.hit && AU.hit(0.6, 200, 0.2); CUT.shake = 0.15; } } },
