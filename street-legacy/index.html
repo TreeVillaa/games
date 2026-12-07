@@ -424,7 +424,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.06-1717</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.07-0237</div>
   </div>
 </div>
 
@@ -436,6 +436,7 @@
     <button class="btn" data-act="m2" id="mBtn2">2 · El Sangre <span class="st"></span></button>
     <button class="btn" data-act="m3" id="mBtn3">3 · Street War <span class="st"></span></button>
     <button class="btn" data-act="m4" id="mBtn4">4 · End of the Line <span class="st"></span></button>
+    <button class="btn" data-act="x:m5" id="mBtn5">5 · The Last Goodbye <span class="st"></span></button>
     <button class="btn primary" data-act="back" data-back>Back</button>
   </div>
 </div>
@@ -3668,7 +3669,7 @@ function streamInstances(cx, cz, force) {
 
 // ---------------------------------------------------------------- grass tufts near the camera
 let grass = null, grassMax = 0, grassAt = { x: 1e9, z: 1e9 };
-const GRASS_BLOCK = []; let grassBlockKey = '';
+const GRASS_BLOCK = [], NO_GRASS = []; let grassBlockKey = ''; // NO_GRASS: [x1, z1, x2, z2] boxes kept mown (the cemetery)
 function buildGrass() {
   grassMax = 9000;
   const g = new THREE.PlaneGeometry(0.9, 0.55); g.translate(0, 0.27, 0);
@@ -3699,6 +3700,7 @@ function updateGrass(px, pz, want) {
         if (GRASS_BLOCK.some(b => (x - b[0]) ** 2 + (z - b[1]) ** 2 < 9)) continue;
         if (INTERIORS.some(I => x > I.x1 - 0.5 && x < I.x2 + 0.5 && z > I.z1 - 0.5 && z < I.z2 + 0.5)) continue;
         if (x > WH.x1 - 16 && x < -800 && z > -315 && z < -200) continue;
+        if (NO_GRASS.some(b => x > b[0] && x < b[2] && z > b[1] && z < b[3])) continue;
         const s = 0.5 + hash2(cx, cz + k * 9) * 0.7;
         grass.setMatrixAt(n, mat(x, 0, z, hash2(cz, cx) * TAU, 0, 0, s, s * (0.8 + hash2(cx + 5, cz) * 0.6), s));
         _gc.setHSL(0.13 + hash2(cx, cz + 7) * 0.08, 0.35, 0.55 + hash2(cx + 2, cz) * 0.25);
@@ -3797,6 +3799,8 @@ function punchCurve(t) { // <0 wind-up, 1 = full extension (impact at t≈0.45)
 }
 // smooth anatomical body parts: rings of super-ellipse cross-sections lofted along y
 // rings: [y, rx, rz, oz, ox]  (rx = half width, rz = half depth, oz/ox = offset of the ring centre)
+// the white V of a shirt between the lapels of a suit jacket (neck down to mid-chest)
+function shirtVGeo() { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-0.068, 0.075, 0, 0, -0.12, 0, 0.068, 0.075, 0], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 1, 0.5, 0, 1, 1], 2)); g.computeVertexNormals(); return g; }
 function loftGeo(rings, seg = 16, pw = 2.4) {
   const pos = [], uv = [], idx = [], n = rings.length;
   for (let j = 0; j < n; j++) {
@@ -3936,6 +3940,11 @@ function makePerson(o) {
     const ph = mesh(new THREE.BoxGeometry(0.032, 0.01, 0.008), silver, 0, -0.025, 0, pendant); ph.userData.keep = true;
     const pl = mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.02, 4), silver, 0, -0.005, 0, pendant); pl.userData.keep = true;
   }
+  if (o.tie) { // suit: white shirt front and a tie between the jacket panels
+    const sf = mesh(shirtVGeo(), std({ color: 0xf0f0ee, roughness: 0.7 }), 0, 0.37, 0.165, torso); sf.userData.keep = true;
+    const tm = std({ color: o.tie, roughness: 0.45 }); mesh(new THREE.BoxGeometry(0.03, 0.2, 0.012), tm, 0, 0.33, 0.171, torso); mesh(new THREE.BoxGeometry(0.04, 0.035, 0.016), tm, 0, 0.428, 0.172, torso);
+  }
+  if (o.collar) mesh(new THREE.BoxGeometry(0.05, 0.035, 0.01), std({ color: 0xf6f6f2, roughness: 0.6 }), 0, 0.5, 0.15, torso); // clergy collar
   if (o.badge) mesh(new THREE.BoxGeometry(0.05, 0.06, 0.01), std({ color: 0xd8b050, metalness: 1, roughness: 0.3 }), 0.09, 0.42, 0.15, torso);
   const bag = new THREE.Group(); bag.position.set(0, 0.32, -0.2); torso.add(bag); bag.visible = false;
   const bb = mesh(cap(0.14, 0.38), std({ color: 0x15171a, roughness: 0.7 }), 0, 0, 0, bag); bb.rotation.z = Math.PI / 2;
@@ -13358,6 +13367,359 @@ function updateM4(dt) {
 }
 animated.push({ u(dt) { updateM4(dt); } });
 window.__M4 = M4; window.__SAFE = () => SAFE_INT;
+// ============================================================================
+//  MISSION 5 — THE LAST GOODBYE
+//  Cruz's funeral. Travis puts on a suit, drives from the Fort Worth house to
+//  Greenlawn Memorial Park, walks to the grave. Mourners in suits, white
+//  folding chairs under a green funeral tent, the casket over the open grave,
+//  a pastor, flowers, a portrait on an easel. "Goodbye, Cruz."
+// ============================================================================
+MISSIONS[5] = { title: 'THE LAST GOODBYE', pay: 10, brief: "Cruz took the bullet that was meant for you. Today they lay him to rest at Greenlawn Memorial Park, outside Fort Worth. Put on your suit. Go say goodbye.", obj: ['Drive to the cemetery.', "Walk to Cruz's grave.", 'Say goodbye.'] };
+const M5 = { stage: null, funeral: null, people: [], dress: null, cars: [], rose: null, hymn: null };
+VT.hearse = deriveVT(VT.suv, 1.32, 0.96, 1.0, { HW: 0.95, roofHW: 0.8 });
+
+// ---------------------------------------------------------------- the cemetery (part of the world, built while loading)
+let CEMETERY = null;
+function cemPlane(w, d, uvs = 4) { const g = new THREE.PlaneGeometry(w, d); g.rotateX(-Math.PI / 2); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / uvs, uv.getY(i) * d / uvs); return g; }
+function buildCemetery(cands, ok) {
+  const S = SAFEHOUSE || { x: (TOWNS.find(t => t.name === 'Fort Worth').X1 + TOWNS.find(t => t.name === 'Fort Worth').X2) / 2, z: (TOWNS.find(t => t.name === 'Fort Worth').Z1 + TOWNS.find(t => t.name === 'Fort Worth').Z2) / 2 };
+  const far = (c, list, r) => list.every(m => Math.hypot(m.x - c.x, m.z - c.z) > r);
+  const list = cands.filter(c => c.r && Math.abs(Math.sin(2 * c.rot)) < 0.02 && Math.hypot(c.x - S.x, c.z - S.z) > 300 && Math.hypot(c.x - S.x, c.z - S.z) < 2600)
+    .sort((a, b) => Math.abs(Math.hypot(a.x - S.x, a.z - S.z) - 900) - Math.abs(Math.hypot(b.x - S.x, b.z - S.z) - 900));
+  for (const c of list) {
+    if (!far(c, MANSIONS, 120) || !far(c, MIL_BASES, 200) || (SAFEHOUSE && Math.hypot(c.x - SAFEHOUSE.x, c.z - SAFEHOUSE.z) < 150)) continue;
+    if (!ok(c, 32)) continue;
+    // face the road: the front fence (local +z) goes on the road side
+    let rot = c.rot; { const L0 = localPlacer(c.x, c.z, rot), f = L0.W(0, 28), b = L0.W(0, -28), pf = nearestRoadPoint(f[0], f[1]), pb = nearestRoadPoint(b[0], b[1]); if (pf && pb && pb.d < pf.d) rot += Math.PI; }
+    const L = localPlacer(c.x, c.z, rot), { P, W, col } = L, R = rng(5150);
+    const roadZ = 30 - (c.r.w || 8) / 2 + 0.6;
+    reserve(c.x - 32, c.z - 32, c.x + 32, c.z + 32);
+    // ground: a well-kept lawn, the drive, the parking lot and gravel walks
+    P('lawn', cemPlane(52, 50), 0, 0.02, -5, 0x86a85a);
+    P('asphalt', cemPlane(8, roadZ - 8), 0, 0.03, (roadZ + 8) / 2, 0x5a5a5c);
+    P('asphalt', cemPlane(18, 9), -13.5, 0.03, 13, 0x5a5a5c);
+    for (let i = 0; i < 6; i++) P('paint', boxG(0.1, 0.01, 4.2), -21 + i * 3, 0.045, 14.6, 0xf2f2ee);
+    P('gravel', cemPlane(2.4, 38), 0, 0.035, -11, 0xb8ad98);
+    P('gravel', cemPlane(48, 1.8), 0, 0.036, -6, 0xb8ad98);
+    P('gravel', cemPlane(48, 1.8), 0, 0.036, -21, 0xb8ad98);
+    // wrought iron fence on brick pillars; the gates stand open
+    const fenceRun = (x1, z1, x2, z2) => {
+      const len = Math.hypot(x2 - x1, z2 - z1), ry = Math.atan2(x2 - x1, z2 - z1), n = Math.round(len / 0.24);
+      const mx = (x1 + x2) / 2, mz = (z1 + z2) / 2;
+      P('dark', boxG(0.05, 0.05, len), mx, 0.25, mz, 0x161616, ry); P('dark', boxG(0.05, 0.05, len), mx, 1.55, mz, 0x161616, ry);
+      for (let i = 0; i <= n; i++) { const k = i / n, x = lerp(x1, x2, k), z = lerp(z1, z2, k); P('dark', boxG(0.025, 1.72, 0.025), x, 0.86, z, 0x161616); if (i % 2 === 0) P('dark', new THREE.ConeGeometry(0.035, 0.12, 4), x, 1.78, z, 0x161616); }
+      col(Math.min(x1, x2) - 0.1, Math.min(z1, z2) - 0.1, Math.max(x1, x2) + 0.1, Math.max(z1, z2) + 0.1, 1.8, 'wall');
+    };
+    fenceRun(-26, 20, -4.6, 20); fenceRun(4.6, 20, 26, 20); fenceRun(-26, -30, 26, -30); fenceRun(-26, -30, -26, 20); fenceRun(26, -30, 26, 20);
+    for (const [x, z] of [[-26, 20], [26, 20], [-26, -30], [26, -30], [-15, 20], [15, 20], [-26, -5], [26, -5], [0, -30]]) { P('brick', boxG(0.6, 2.1, 0.6), x, 1.05, z, 0x9a5a44); P('concrete', boxG(0.74, 0.12, 0.74), x, 2.16, z, 0xc8c2b4); }
+    for (const s of [-1, 1]) {
+      P('brick', boxG(0.8, 3.6, 0.8), s * 4.4, 1.8, 20, 0x9a5a44); P('concrete', boxG(0.96, 0.16, 0.96), s * 4.4, 3.68, 20, 0xc8c2b4); P('concrete', new THREE.SphereGeometry(0.26, 10, 8), s * 4.4, 3.96, 20, 0xc8c2b4);
+      col(s * 4.4 - 0.4, 19.6, s * 4.4 + 0.4, 20.4, 3.6, 'wall');
+      // open gate leaf, swung inward against the drive edge
+      const hx = s * 4.0; for (let i = 0; i <= 15; i++) P('dark', boxG(0.025, 1.9, 0.025), hx, 0.95, 20 - i * 0.24, 0x161616);
+      P('dark', boxG(0.05, 0.05, 3.7), hx, 0.25, 18.2, 0x161616); P('dark', boxG(0.05, 0.05, 3.7), hx, 1.7, 18.2, 0x161616); P('dark', boxG(0.05, 0.05, 3.7), hx, 1.9, 18.2, 0x161616);
+    }
+    // the arch sign between the gate pillars
+    signMat('cem_sign', 1024, 160, (g, w, h) => { g.fillStyle = '#141414'; g.fillRect(0, 0, w, h); g.strokeStyle = '#b89a50'; g.lineWidth = 6; g.strokeRect(10, 10, w - 20, h - 20); g.fillStyle = '#d8c07a'; g.font = '700 64px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('GREENLAWN MEMORIAL PARK', w / 2, h / 2 - 8); g.font = 'italic 28px Georgia, serif'; g.fillText('Est. 1887', w / 2, h / 2 + 46); });
+    P('cem_sign', new THREE.PlaneGeometry(7.2, 1.12), 0, 3.15, 20.06, 0xffffff); P('dark', boxG(8.0, 0.08, 0.08), 0, 3.75, 20, 0x161616); P('dark', boxG(8.0, 0.08, 0.08), 0, 2.56, 20, 0x161616);
+    // rows of headstones (none on the paths, the drive, or where the funeral is)
+    const funeral = (x, z) => x > 7 && x < 20.5 && z > -19.6 && z < -3.6;
+    const greys = [0x8c8a86, 0x6e6e70, 0x9c9890, 0x7a7672, 0x8a7470, 0xa8a49c, 0x58585c];
+    for (let z = 5; z > -29; z -= 3.1) {
+      if (Math.abs(z + 6) < 1.6 || Math.abs(z + 21) < 1.6) continue;
+      for (let x = -24; x <= 24; x += 2.3) {
+        if (Math.abs(x) < 2.2 || funeral(x, z) || (z > 2 && x < -2) || (Math.abs(x) < 4 && z < -24.5) || R() < 0.1) continue;
+        const jx = x + (R() - 0.5) * 0.3, jz = z + (R() - 0.5) * 0.2, cl = greys[(R() * greys.length) | 0], k = R(), ry = (R() - 0.5) * 0.08;
+        const key = R() < 0.4 ? 'paint' : 'concrete';
+        if (k < 0.5) { // upright slab with a rounded top on a base
+          const w = 0.55 + R() * 0.3, h = 0.55 + R() * 0.35, d = 0.14 + R() * 0.06;
+          P('concrete', boxG(w + 0.2, 0.14, d + 0.22), jx, 0.07, jz, 0x9a968e, ry);
+          P(key, boxG(w, h, d), jx, 0.14 + h / 2, jz, cl, ry);
+          if (R() < 0.7) { const cy = new THREE.CylinderGeometry(w / 2, w / 2, d, 14, 1, false, -Math.PI / 2, Math.PI); cy.rotateX(-Math.PI / 2); P(key, cy, jx, 0.14 + h, jz, cl, ry); }
+          col(jx - w / 2, jz - d / 2 - 0.1, jx + w / 2, jz + d / 2 + 0.1, 1.0, 'wall');
+        } else if (k < 0.66) { // cross
+          P('concrete', boxG(0.5, 0.2, 0.4), jx, 0.1, jz, 0x9a968e, ry); P(key, boxG(0.13, 1.25, 0.13), jx, 0.82, jz, cl, ry); P(key, boxG(0.62, 0.13, 0.13), jx, 1.1, jz, cl, ry);
+          col(jx - 0.25, jz - 0.2, jx + 0.25, jz + 0.2, 1.4, 'wall');
+        } else if (k < 0.9) { // flat marker, flush with the grass
+          P(key, boxG(0.62, 0.06, 0.36), jx, 0.04, jz + 0.4, cl, ry);
+        } else { // obelisk
+          P('concrete', boxG(0.7, 0.3, 0.7), jx, 0.15, jz, 0x9a968e); const ob = new THREE.CylinderGeometry(0.13, 0.22, 1.9, 4); ob.rotateY(Math.PI / 4); P(key, ob, jx, 1.25, jz, cl);
+          const tp = new THREE.ConeGeometry(0.18, 0.3, 4); tp.rotateY(Math.PI / 4); P(key, tp, jx, 2.35, jz, cl); col(jx - 0.35, jz - 0.35, jx + 0.35, jz + 0.35, 2.4, 'wall');
+        }
+        if (R() < 0.28) { const fc = [0xc8102e, 0xf2e04a, 0xf4f4f0, 0x9a4ab8, 0xf08aa8][(R() * 5) | 0]; P('dark', new THREE.CylinderGeometry(0.06, 0.05, 0.2, 8), jx + 0.25, 0.1, jz + 0.35, 0x3a3a30); P('paint', new THREE.IcosahedronGeometry(0.13, 0), jx + 0.25, 0.3, jz + 0.35, fc); P('leaf', new THREE.IcosahedronGeometry(0.1, 0), jx + 0.2, 0.24, jz + 0.38, 0x3f6a2c); }
+      }
+    }
+    // big old oaks and two benches along the walk
+    [[-23, -27, 124], [23, -27, 155], [-23, -10, 155], [22.5, 2, 124], [-9, -24, 124], [6, 6, 155]].forEach(([x, z, sd]) => {
+      const t = buildTreeGeo('oak', sd, true); P('bark', t.trunk, x, 0, z, 0x5a4a3c); P('leaf', t.leaves, x, 0, z, 0x4d6b34); col(x - 0.4, z - 0.4, x + 0.4, z + 0.4, 3, 'wall');
+    });
+    for (const [x, z] of [[-2.1, -1], [2.1, -14]]) {
+      const ry = x < 0 ? Math.PI / 2 : -Math.PI / 2;
+      for (let i = 0; i < 3; i++) P('wood', boxG(0.14, 0.04, 1.6), x + (x < 0 ? -1 : 1) * (i * 0.16 - 0.16), 0.46, z, 0x7a5434);
+      P('wood', boxG(0.04, 0.3, 1.6), x + (x < 0 ? -0.3 : 0.3), 0.7, z, 0x7a5434);
+      for (const dz of [-0.7, 0.7]) P('dark', boxG(0.4, 0.46, 0.05), x, 0.23, z + dz, 0x222222);
+    }
+    // a stone mausoleum at the back
+    P('concrete', boxG(5.2, 0.3, 4.4), 0, 0.15, -27, 0xb8b2a6); P('concrete', boxG(4.4, 3.0, 3.4), 0, 1.8, -27.3, 0xcbc5b8);
+    P('concrete', boxG(5.0, 0.3, 4.0), 0, 3.45, -27.2, 0xb8b2a6); P('concrete', boxG(4.2, 0.4, 3.2), 0, 3.8, -27.2, 0xb8b2a6); P('concrete', boxG(3.0, 0.3, 2.2), 0, 4.15, -27.2, 0xb8b2a6);
+    for (const s of [-1, 1]) P('concrete', new THREE.CylinderGeometry(0.17, 0.19, 3.0, 12), s * 1.7, 1.8, -25.25, 0xd6d0c2);
+    P('dark', boxG(1.3, 2.3, 0.08), 0, 1.45, -25.56, 0x3a3428); col(-2.2, -29.1, 2.2, -25.5, 4, 'wall');
+    { const cs = [W(-26.5, -30.5), W(26.5, -30.5), W(-26.5, 20.5), W(26.5, 20.5)]; NO_GRASS.push([Math.min(...cs.map(q => q[0])), Math.min(...cs.map(q => q[1])), Math.max(...cs.map(q => q[0])), Math.max(...cs.map(q => q[1]))]); }
+    CEMETERY = { x: c.x, z: c.z, rot, L, park: W(-13.5, 13), gate: W(0, 21), center: W(0, 0) };
+    return;
+  }
+}
+{ const f = buildSafehouse; buildSafehouse = function (cands, ok) { const r = f.apply(this, arguments); try { buildCemetery(cands, ok); } catch (e) { console.warn('cemetery', e); } return r; }; }
+
+// ---------------------------------------------------------------- the funeral (built once, shown only during the mission)
+const CW = (lx, lz) => { const w = CEMETERY.L.W(lx, lz); return { x: w[0], z: w[1] }; };
+const G5 = { x: 13, z: -14.5 }; // the casket, in cemetery coordinates
+function buildFuneral() {
+  if (M5.funeral) return M5.funeral;
+  const g = new THREE.Group(); g.position.set(CEMETERY.x, 0, CEMETERY.z); g.rotation.y = CEMETERY.rot;
+  const add = (geo, m, x, y, z, ry = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.y = ry; g.add(o); return o; };
+  const vc = std({ vertexColors: true, roughness: 0.75 });
+  const wood = std({ color: 0x4a2214, roughness: 0.25, metalness: 0.15 }), brass = std({ color: 0xc9a04a, metalness: 0.9, roughness: 0.3 });
+  const dirt = std({ color: 0x2a1d14, roughness: 1 }), turf = std({ color: 0x4f7d3a, roughness: 1 }), cloth = std({ color: 0xf6f4ef, roughness: 0.95 });
+  const tentM = std({ color: 0x1f4a2e, roughness: 0.85, side: THREE.DoubleSide }), pole = std({ color: 0xd8d8d4, metalness: 0.6, roughness: 0.35 });
+  // the open grave, framed with green turf; the dirt pile under a green tarp
+  add(new THREE.BoxGeometry(2.8, 0.02, 3.9), turf, G5.x, 0.03, G5.z);
+  add(new THREE.BoxGeometry(1.05, 0.02, 2.4), dirt, G5.x, 0.045, G5.z);
+  { const m = add(new THREE.SphereGeometry(1, 14, 8, 0, TAU, 0, Math.PI / 2), turf, G5.x + 2.6, 0, G5.z); m.scale.set(0.9, 0.55, 1.5); }
+  // the lowering device: brass frame and straps; the casket on top
+  for (const s of [-1, 1]) { add(new THREE.BoxGeometry(0.06, 0.06, 2.6), brass, G5.x + s * 0.62, 0.32, G5.z); add(new THREE.BoxGeometry(1.3, 0.06, 0.06), brass, G5.x, 0.32, G5.z + s * 1.27); }
+  for (const s of [-1, 0, 1]) add(new THREE.BoxGeometry(1.2, 0.015, 0.1), std({ color: 0x24402a }), G5.x, 0.36, G5.z + s * 0.7);
+  add(new THREE.BoxGeometry(0.66, 0.46, 2.05), wood, G5.x, 0.6, G5.z);
+  add(new THREE.BoxGeometry(0.7, 0.08, 2.09), wood, G5.x, 0.86, G5.z);
+  { const lg = new THREE.CylinderGeometry(0.33, 0.33, 2.02, 16, 1, false, -Math.PI / 2, Math.PI); lg.rotateX(-Math.PI / 2); const lid = add(lg, wood, G5.x, 0.9, G5.z); lid.scale.set(1, 0.36, 1); }
+  for (const s of [-1, 1]) { const b = add(new THREE.CylinderGeometry(0.018, 0.018, 1.6, 8), brass, G5.x + s * 0.37, 0.62, G5.z); b.rotation.x = Math.PI / 2; for (const k of [-0.6, 0, 0.6]) add(new THREE.BoxGeometry(0.04, 0.05, 0.05), brass, G5.x + s * 0.35, 0.62, G5.z + k); }
+  // flowers: the casket spray, two wreaths on stands, vases on the tables
+  const fl = [], R = rng(77);
+  const blob = (x, y, z, r, c) => fl.push(prep(new THREE.IcosahedronGeometry(r, 0), mat(x, y, z), c));
+  for (let i = 0; i < 46; i++) { const a = R() * TAU, rr = Math.sqrt(R()); blob(G5.x + Math.cos(a) * 0.26 * rr, 1.02 + R() * 0.06, G5.z + 0.15 + Math.sin(a) * 0.55 * rr, 0.045 + R() * 0.025, R() < 0.6 ? 0xb0102a : 0xf4f2ee); }
+  for (let i = 0; i < 18; i++) blob(G5.x + (R() - 0.5) * 0.6, 0.98, G5.z + 0.15 + (R() - 0.5) * 1.3, 0.06, 0x3a6a2a);
+  for (const [wx, wz] of [[G5.x - 2.0, G5.z - 1.4], [G5.x + 2.0, G5.z - 1.4]]) {
+    for (let i = 0; i < 34; i++) { const a = i / 34 * TAU; blob(wx + Math.cos(a) * 0.42, 1.3 + Math.sin(a) * 0.42, wz, 0.07 + R() * 0.03, i % 3 ? 0xf4f2ee : 0xc8102e); }
+    for (let i = 0; i < 16; i++) { const a = R() * TAU; blob(wx + Math.cos(a) * 0.42, 1.3 + Math.sin(a) * 0.42, wz - 0.04, 0.06, 0x3a6a2a); }
+    for (const s of [-1, 1]) { const l = add(new THREE.CylinderGeometry(0.012, 0.012, 1.4, 6), pole, wx + s * 0.25, 0.68, wz + 0.1); l.rotation.z = s * 0.18; }
+    { const l = add(new THREE.CylinderGeometry(0.012, 0.012, 1.4, 6), pole, wx, 0.68, wz - 0.25); l.rotation.x = -0.2; }
+  }
+  // Cruz's headstone: polished black granite, engraved
+  const gr = std({ color: 0x1c1d20, roughness: 0.22, metalness: 0.25 });
+  add(new THREE.BoxGeometry(1.5, 0.2, 0.5), std({ color: 0x55565a, roughness: 0.5 }), G5.x, 0.1, G5.z - 2.35);
+  add(new THREE.BoxGeometry(1.2, 0.9, 0.22), gr, G5.x, 0.65, G5.z - 2.35);
+  { const t = signTex(512, 384, (c, w, h) => { c.fillStyle = '#1c1d20'; c.fillRect(0, 0, w, h); c.fillStyle = '#c8c8c4'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.font = '700 92px Georgia, serif'; c.fillText('CRUZ', w / 2, 110); c.font = '40px Georgia, serif'; c.fillText('1999  -  2026', w / 2, 200);
+      c.font = 'italic 32px Georgia, serif'; c.fillText('Brother. Friend.', w / 2, 262); c.fillText('Gone but never forgotten.', w / 2, 310);
+      c.strokeStyle = '#8a8a86'; c.lineWidth = 3; c.strokeRect(26, 26, w - 52, h - 52); });
+    add(new THREE.PlaneGeometry(1.14, 0.855), std({ map: t, roughness: 0.25, metalness: 0.2 }), G5.x, 0.65, G5.z - 2.35 + 0.112); }
+  // portrait on an easel
+  { const t = signTex(256, 320, (c, w, h) => { const gd = c.createLinearGradient(0, 0, 0, h); gd.addColorStop(0, '#4a5a6a'); gd.addColorStop(1, '#1a2028'); c.fillStyle = gd; c.fillRect(0, 0, w, h);
+      c.fillStyle = '#7a4a2e'; c.beginPath(); c.ellipse(w / 2, 128, 46, 58, 0, 0, TAU); c.fill(); c.fillStyle = '#141414'; c.beginPath(); c.ellipse(w / 2, 86, 50, 26, 0, Math.PI, TAU); c.fill(); c.fillRect(w / 2 - 50, 80, 100, 12); c.fillRect(w / 2 - 6, 80, 70, 10);
+      c.fillStyle = '#2a2c30'; c.beginPath(); c.moveTo(40, h); c.quadraticCurveTo(50, 200, w / 2, 196); c.quadraticCurveTo(w - 50, 200, w - 40, h); c.fill();
+      c.fillStyle = '#e8e0c8'; c.font = '700 26px Georgia, serif'; c.textAlign = 'center'; c.fillText('CRUZ', w / 2, h - 22); });
+    const eg = new THREE.Group(); eg.position.set(G5.x + 2.5, 0, G5.z + 1.2); eg.rotation.y = -0.5; g.add(eg);
+    const fr = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.78, 0.04), brass); fr.position.set(0, 1.35, 0); eg.add(fr);
+    const ph = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 0.7), std({ map: t, roughness: 0.4 })); ph.position.set(0, 1.35, 0.025); eg.add(ph);
+    for (const s of [-1, 1]) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.7, 6), std({ color: 0x5a3a22 })); l.position.set(s * 0.25, 0.8, 0.04); l.rotation.z = s * 0.12; eg.add(l); }
+    const bl = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.7, 6), std({ color: 0x5a3a22 })); bl.position.set(0, 0.8, -0.3); bl.rotation.x = -0.3; eg.add(bl); }
+  // the funeral tent over the grave and the front row
+  { const x1 = 9.6, x2 = 16.4, z1 = -17.4, z2 = -10.0, cx = (x1 + x2) / 2, cz = (z1 + z2) / 2, w = x2 - x1, d = z2 - z1;
+    for (const x of [x1, x2]) for (const z of [z1, z2]) add(new THREE.CylinderGeometry(0.035, 0.035, 2.3, 8), pole, x, 1.15, z);
+    const rg = new THREE.ConeGeometry(Math.SQRT1_2, 0.8, 4, 1, true); rg.rotateY(Math.PI / 4); const roof = add(rg, tentM, cx, 2.7, cz); roof.scale.set(w, 1, d);
+    for (const [px, pz, len, ry] of [[cx, z1, w, 0], [cx, z2, w, 0], [x1, cz, d, Math.PI / 2], [x2, cz, d, Math.PI / 2]]) { add(new THREE.PlaneGeometry(len, 0.32), tentM, px, 2.14, pz, ry); add(new THREE.PlaneGeometry(len, 0.04), std({ color: 0xf2f2ee, side: THREE.DoubleSide }), px, 1.97, pz + (ry ? 0 : 0.001), ry); } }
+  // white folding chairs in rows, facing the grave
+  const chairs = []; const seats = [];
+  for (let r = 0; r < 3; r++) for (let i = 0; i < 6; i++) {
+    const x = 10.5 + i * 1.0, z = -10.6 + r * 1.2; seats.push({ x, z: z + 0.12, r, i });
+    const c = 0xf2f0ea; chairs.push(prep(new THREE.BoxGeometry(0.44, 0.04, 0.42), mat(x, 0.46, z), c), prep(new THREE.BoxGeometry(0.44, 0.34, 0.03), mat(x, 0.74, z + 0.22, 0, -0.12), c));
+    for (const [lx, lz] of [[-0.2, -0.19], [0.2, -0.19], [-0.2, 0.2], [0.2, 0.2]]) chairs.push(prep(new THREE.CylinderGeometry(0.012, 0.012, lz > 0 ? 0.92 : 0.46, 5), mat(x + lx, lz > 0 ? 0.46 : 0.23, z + lz), 0xd8d8d4));
+  }
+  add(mergeGeos(chairs), vc, 0, 0, 0);
+  // two tables with white cloths: the memorial table and the refreshments
+  for (const [tx, tz] of [[18.6, -12.8], [18.6, -8.6]]) { add(new THREE.BoxGeometry(0.82, 0.74, 1.84), cloth, tx, 0.37, tz); add(new THREE.BoxGeometry(0.86, 0.02, 1.88), cloth, tx, 0.75, tz); }
+  { const T = { x: 18.6, z: -12.8 }, cnd = std({ color: 0xf4f0e4, roughness: 0.6 }), flame = new THREE.MeshBasicMaterial({ color: 0xffc46a });
+    for (const dz of [-0.6, 0.6]) { add(new THREE.CylinderGeometry(0.035, 0.035, 0.24, 10), cnd, T.x, 0.88, T.z + dz); add(new THREE.SphereGeometry(0.018, 6, 6), flame, T.x, 1.02, T.z + dz).scale.set(1, 1.8, 1); }
+    add(new THREE.BoxGeometry(0.28, 0.03, 0.4), std({ color: 0x2a1a12 }), T.x, 0.77, T.z - 0.15); add(new THREE.BoxGeometry(0.26, 0.01, 0.37), std({ color: 0xf6f2e4 }), T.x, 0.79, T.z - 0.15); // guest book
+    add(new THREE.CylinderGeometry(0.07, 0.05, 0.22, 10), std({ color: 0xcfe4ee, transparent: true, opacity: 0.6, roughness: 0.1 }), T.x, 0.87, T.z + 0.2);
+    for (let i = 0; i < 14; i++) blob(T.x + (R() - 0.5) * 0.18, 1.02 + R() * 0.1, T.z + 0.2 + (R() - 0.5) * 0.18, 0.04, [0xf4f2ee, 0xc8102e, 0xf2e04a][i % 3]);
+    const W2 = { x: 18.6, z: -8.6 }; add(new THREE.CylinderGeometry(0.13, 0.13, 0.42, 14), pole, W2.x, 0.97, W2.z - 0.55);
+    for (let i = 0; i < 8; i++) add(new THREE.CylinderGeometry(0.035, 0.03, 0.09, 8), cloth, W2.x - 0.2 + (i % 2) * 0.12, 0.8, W2.z + 0.1 + (i >> 1) * 0.12);
+    for (let i = 0; i < 6; i++) add(new THREE.CylinderGeometry(0.028, 0.028, 0.2, 8), std({ color: 0xbcd8ee, transparent: true, opacity: 0.7, roughness: 0.15 }), W2.x + 0.22, 0.86, W2.z - 0.1 + i * 0.1); }
+  add(mergeGeos(fl), vc, 0, 0, 0);
+  M5.seats = seats; M5.funeral = g;
+  return g;
+}
+
+// ---------------------------------------------------------------- people in black
+function suitOpts(i, R) {
+  const fem = R() < 0.42, skin = SKIN[(R() * SKIN.length) | 0], jk = [0x111214, 0x1a1c22, 0x23262c, 0x141820, 0x2a2a2e][(R() * 5) | 0];
+  const o = { skin, shirt: jk, pants: jk, shoes: 0x141210, sole: 0x0a0a08, hair: [0x15110e, 0x2a1c12, 0x3a2a1a, 0x6a6a6a][(R() * 4) | 0], longSleeve: true, jacket: jk, tie: fem ? 0 : [0x101010, 0x1a1a2a, 0x3a0c12][(R() * 3) | 0], bulk: 0.95 + R() * 0.2, lo: true, female: fem };
+  if (fem) { o.longHair = R() < 0.75; o.tie = 0; o.shirtFront = 0; o.bulk = Math.min(o.bulk, 1); }
+  return o;
+}
+function mourner(o, lx, lz, lh, pose) {
+  const m = makePerson(o), p = CW(lx, lz); scene.add(m.root);
+  const e = { m, x: p.x, z: p.z, h: lh + CEMETERY.rot, pose: pose || {}, ph: Math.random() * 6 };
+  M5.people.push(e); return e;
+}
+function spawnMourners() {
+  const R = rng(2026);
+  const sitIdx = [0, 1, 2, 3, 5, 6, 8, 9, 10, 13, 14, 16];
+  for (const k of sitIdx) { const s = M5.seats[k]; mourner(suitOpts(k, R), s.x, s.z, Math.PI, { sit: true, bow: R() < 0.5 }); }
+  [[9.0, -7.0, 2.6], [17.0, -7.2, -2.6], [12.4, -6.5, Math.PI], [13.8, -6.6, Math.PI], [9.3, -12.4, 1.9], [17.6, -11.4, -1.6]].forEach(([x, z, h]) => mourner(suitOpts(0, R), x, z, h, { bow: R() < 0.6 }));
+  // the pastor at the head of the grave, in black with a white collar, a Bible in his hands
+  const pr = mourner({ skin: 0xc68642, shirt: 0x0e0e10, pants: 0x0e0e10, shoes: 0x141210, sole: 0x0a0a08, hair: 0x9a9a9a, longSleeve: true, jacket: 0x0e0e10, collar: true, bulk: 1.05, lo: true }, G5.x - 1.3, G5.z - 1.6, 0.35, { book: true });
+  M5.pastor = pr;
+  { const fist = pr.m.arms && pr.m.arms.L && pr.m.arms.L.fist; const b = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.04, 0.2), std({ color: 0x141414 })); b.position.set(0, -0.06, 0.05); if (fist) fist.add(b); else pr.m.torso.add(b); }
+}
+function poseMourners(dt) {
+  for (const e of M5.people) {
+    const o = e.pose, talk = e === M5.pastor && M5.talkT > 0;
+    e.m.update(dt, { spd: 0, t: gameT + e.ph, sit: !!o.sit, gun: false, aim: 0 });
+    if (o.bow && e.m.head) e.m.head.rotation.x = 0.32 + Math.sin(gameT * 0.4 + e.ph) * 0.03;
+    if (o.book && e.m.arms) { for (const s of ['L', 'R']) { const a = e.m.arms[s]; if (a && a.sh) { a.sh.rotation.x = -0.55; a.sh.rotation.z = s === 'L' ? 0.25 : -0.25; if (a.el) a.el.rotation.x = -1.2; } } if (e.m.head) e.m.head.rotation.x = talk ? 0.1 + Math.sin(gameT * 7) * 0.04 : 0.25; }
+    e.m.root.position.set(e.x, 0, e.z); e.m.root.rotation.set(0, e.h, 0);
+  }
+}
+function clearMourners() { for (const e of M5.people) { scene.remove(e.m.root); if (e.m.hair) scene.remove(e.m.hair.mesh); } M5.people = []; M5.pastor = null; }
+
+// Travis in a black suit: jacket, white shirt, black tie, long sleeves, black trousers and shoes
+function dressSuit() {
+  if (M5.dress) return;
+  const mats = new Map(); player.root.traverse(o => { if (o.isMesh && o.material && o.material.color && !mats.has(o.material)) mats.set(o.material, { c: o.material.color.getHex(), map: o.material.map }); });
+  for (const [m, o] of mats) { if (o.c === 0x25282e) { m.color.setHex(0x16171a); m.map = null; m.needsUpdate = true; } if (o.c === 0xeeeeea) m.color.setHex(0x141210); }
+  const added = [], jk = std({ color: 0x17181b, roughness: 0.8, side: THREE.DoubleSide }), wh = std({ color: 0xf2f2ee, roughness: 0.7 }), tie = std({ color: 0x0c0c0e, roughness: 0.45 });
+  const put = (geo, m, x, y, z, parent) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); parent.add(o); added.push(o); return o; };
+  put(new THREE.CapsuleGeometry(0.18, 0.2, 4, 10), jk, 0, 0.38, -0.01, player.torso).scale.set(1.38, 1.03, 0.88);
+  put(shirtVGeo(), wh, 0, 0.37, 0.168, player.torso);
+  put(new THREE.BoxGeometry(0.03, 0.2, 0.012), tie, 0, 0.33, 0.176, player.torso); put(new THREE.BoxGeometry(0.04, 0.035, 0.016), tie, 0, 0.428, 0.177, player.torso);
+  for (const s of [-1, 1]) { const p = put(new THREE.PlaneGeometry(0.14, 0.34), jk, s * 0.11, 0.26, 0.175, player.torso); p.rotation.y = s * 0.22; }
+  for (const k of ['L', 'R']) { const a = player.arms[k]; if (!a) continue;
+    put(new THREE.CylinderGeometry(0.078, 0.068, 0.31, 12, 1, true), jk, 0, -0.15, 0, a.sh);
+    if (a.el) { put(new THREE.CylinderGeometry(0.066, 0.052, 0.25, 12, 1, true), jk, 0, -0.12, 0, a.el); put(new THREE.CylinderGeometry(0.05, 0.05, 0.03, 10, 1, true), wh, 0, -0.255, 0, a.el); } }
+  player.root.traverse(o => { if (o.isMesh && o.material && o.material.metalness > 0.8 && o.material.color && o.material.color.getHex() >= 0xc0a000 && o.material.color.getHex() <= 0xffe0a0 && !added.includes(o)) { o.userData.m5hid = o.visible; o.visible = false; added.push({ chain: o }); } });
+  M5.dress = { mats, added };
+}
+function undressSuit() {
+  if (!M5.dress) return;
+  for (const [m, o] of M5.dress.mats) { m.color.setHex(o.c); m.map = o.map; m.needsUpdate = true; }
+  for (const o of M5.dress.added) { if (o.chain) o.chain.visible = o.chain.userData.m5hid !== false; else o.removeFromParent(); }
+  M5.dress = null;
+}
+
+// a soft organ hymn for the service
+function hymn(on) {
+  if (!AU.ctx) return;
+  if (!on) { if (M5.hymn) { const h = M5.hymn; M5.hymn = null; clearInterval(h.iv); try { h.out.gain.setTargetAtTime(0, AU.ctx.currentTime, 0.6); } catch (e) { } setTimeout(() => { try { h.out.disconnect(); } catch (e) { } }, 4000); } return; }
+  if (M5.hymn) return;
+  const c = AU.ctx, out = c.createGain(); out.gain.value = 0; out.gain.setTargetAtTime(0.05, c.currentTime, 1.2); out.connect(AU.bus);
+  const chords = [[48, 55, 64, 67], [45, 52, 60, 64], [41, 53, 57, 65], [43, 50, 59, 67], [48, 55, 60, 64], [41, 53, 57, 60], [43, 55, 59, 62], [48, 52, 55, 60]];
+  let i = 0; const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+  const play = () => { const t = c.currentTime, ch = chords[i++ % chords.length];
+    for (const n of ch) for (const [type, mul, v] of [['sine', 1, 0.5], ['triangle', 2, 0.14], ['sine', 0.5, 0.22]]) {
+      const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.value = mtof(n) * mul;
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + 0.5); g.gain.setValueAtTime(v, t + 2.7); g.gain.linearRampToValueAtTime(0.0001, t + 3.4);
+      o.connect(g); g.connect(out); o.start(t); o.stop(t + 3.5); } };
+  play(); M5.hymn = { out, iv: setInterval(play, 3000) };
+}
+
+// ---------------------------------------------------------------- the mission
+function startMission5() {
+  if (!CEMETERY || !SAFEHOUSE || !SAFE_INT) { toast('MISSION UNAVAILABLE', 2); return; }
+  AU.musicOff(); fadeOut(() => {
+    resetWorld(); clearMissionEnts(); clearM2(); clearM3(); clearM4(); clearM5();
+    MS.id = 5; MS.free = false; MS.stage = 50; MS.t = 0;
+    syncOwned(); W.infinite = true; if (W.cur !== 'fists') equipGun('fists');
+    guard.ko = true; if (guardModel) guardModel.root.visible = false;
+    $('intro').classList.add('hidden'); $('btnRestart').classList.remove('hidden');
+    dressSuit();
+    const g = buildFuneral(); if (!g.parent) scene.add(g); spawnMourners(); funeralCars();
+    // your car in the driveway of the Fort Worth house, nose to the street
+    const d = SAFEHOUSE.drive, rs = roadSpot(d.x, d.z), ch = rs ? Math.atan2(rs.x - d.x, rs.z - d.z) : 0; car.set(d.x, d.z, ch); car.vx = car.vz = 0;
+    const o = SAFE_INT.outside; P.x = o.x; P.z = o.z; P.h = Math.atan2(d.x - o.x, d.z - o.z); camYaw = P.h + Math.PI; camPitch = 0.22;
+    M5.stage = 'intro';
+    startCut([
+      { dur: 4.2, init() { sayNow([['Travis', "Cruz's funeral is today."], ['Travis', "I owe him this."]]); }, run(t, dt) { const k = Math.min(1, t / 3.5), x = lerp(o.x, o.x + Math.sin(P.h) * 2.6, k), z = lerp(o.z, o.z + Math.cos(P.h) * 2.6, k); posePlayer(dt, x, z, P.h, { spd: k < 1 ? 1.3 : 0 });
+          cutCam(x + Math.sin(P.h) * 3.2 + Math.cos(P.h) * 1.3, 1.65, z + Math.cos(P.h) * 3.2 - Math.sin(P.h) * 1.3, x, 1.45, z); } },
+    ], () => { show('play'); M5.stage = 'drive'; setObjective('Drive to <b>Greenlawn Memorial Park</b>'); P.x += Math.sin(P.h) * 2.6; P.z += Math.cos(P.h) * 2.6; restorePose(player); });
+    show('play'); fadeIn();
+  });
+}
+function clearM5() {
+  M5.stage = null; hymn(false); clearMourners(); undressSuit();
+  if (M5.funeral && M5.funeral.parent) M5.funeral.parent.remove(M5.funeral);
+  if (M5.rose && M5.rose.parent) M5.rose.parent.remove(M5.rose); M5.rose = null;
+  for (const g of M5.cars) if (g.parent) g.parent.remove(g);
+}
+{ const rw = resetWorld; resetWorld = function () { clearM5(); return rw.apply(this, arguments); }; }
+function m5Target() {
+  if (M5.stage === 'drive' && CEMETERY) return { x: CEMETERY.park[0], z: CEMETERY.park[1], y: 0 };
+  if (M5.stage === 'walk') { const s = CW(G5.x - 1.3, G5.z + 0.9); return { x: s.x, z: s.z, y: 0 }; }
+  return null;
+}
+{ const mt = missionTarget; missionTarget = function () { if (!MS.free && MS.id === 5) return m5Target(); return mt(); }; }
+// the service: the pastor, the mourners, Travis says goodbye
+function funeralScene() {
+  M5.stage = 'service'; setObjective(''); hymn(true);
+  const S = CW(G5.x - 1.3, G5.z + 0.9), C = CW(G5.x, G5.z), HS = CW(G5.x, G5.z - 2.35), r = CEMETERY.rot;
+  const lw = (lx, lz) => CW(lx, lz), face = Math.atan2(C.x - S.x, C.z - S.z);
+  const K = CW(G5.x - 0.62, G5.z + 0.35), kneelH = Math.atan2(C.x - K.x, C.z - K.z);
+  startCut([
+    { dur: 5.6, init() { M5.talkT = 5.6; sayNow([['Pastor', "We are gathered here today to say goodbye to Cruz."], ['Pastor', "A son. A brother. A friend to every one of us."]]); },
+      run(t, dt) { posePlayer(dt, S.x, S.z, face, {}); const a = lw(G5.x + 4.5 - t * 0.35, G5.z + 12.5), l = lw(G5.x, G5.z - 0.5); cutCam(a.x, 3.4 - t * 0.12, a.z, l.x, 0.9, l.z); } },
+    { dur: 5.0, init() { M5.talkT = 5; sayNow([['Pastor', "He stood by the people he loved... right to the very end."]]); },
+      run(t, dt) { posePlayer(dt, S.x, S.z, face, {}); const a = lw(9.6 + t * 1.0, -12.2), l = lw(9.6 + t * 1.0 + 0.4, -8.8); cutCam(a.x, 1.25, a.z, l.x, 0.95, l.z); } },
+    { dur: 4.6, init() { M5.talkT = 4.6; sayNow([['Pastor', "Earth to earth, ashes to ashes, dust to dust."], ['Pastor', "Rest in peace, Cruz."]]); },
+      run(t, dt) { posePlayer(dt, S.x, S.z, face, {}); const p = M5.pastor, a = { x: p.x + Math.sin(p.h) * 2.0 + Math.cos(p.h) * 0.8, z: p.z + Math.cos(p.h) * 2.0 - Math.sin(p.h) * 0.8 }; cutCam(a.x, 1.6, a.z, p.x, 1.5, p.z); } },
+    { dur: 5.2, init() { M5.talkT = 0; sayNow([['Travis', "Goodbye, Cruz."]]); },
+      run(t, dt) { const k = Math.min(1, t / 1.4), x = lerp(S.x, K.x, k), z = lerp(S.z, K.z, k);
+        posePlayer(dt, x, z, kneelH, { spd: k < 1 ? 0.9 : 0, crouch: t > 1.6 && t < 4.4 });
+        if (t > 2.4 && !M5.rose) { const rg = new THREE.Group(); const st = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.42, 5), std({ color: 0x2a5a22 })); st.rotation.z = Math.PI / 2; rg.add(st); const bud = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), std({ color: 0x9a0a1e, roughness: 0.6 })); bud.position.x = 0.21; rg.add(bud); rg.position.set(C.x, 1.12, C.z); rg.rotation.y = r + 0.5; scene.add(rg); M5.rose = rg; }
+        const a = lw(G5.x - 2.6, G5.z + 2.2); cutCam(a.x, 1.2, a.z, (x + C.x) / 2, 0.8, (z + C.z) / 2); } },
+    { dur: 3.8, init() { sayNow([]); },
+      run(t, dt) { posePlayer(dt, K.x, K.z, kneelH, {}); const a = lw(G5.x + 0.25, G5.z - 2.35 + 1.5 - t * 0.12); cutCam(a.x, 0.95, a.z, HS.x, 0.68, HS.z); } },
+    { dur: 5.0, init() { sayNow([['Travis', "That fucker..."], ['Travis', "He killed my friend."]]); },
+      run(t, dt) { const away = kneelH + Math.PI * Math.min(1, t / 1.2); posePlayer(dt, K.x, K.z, away, {}); const fx = Math.sin(away), fz = Math.cos(away); cutCam(K.x + fx * 1.55 + fz * 0.4, 1.62, K.z + fz * 1.55 - fx * 0.4, K.x, 1.5, K.z); } },
+    { dur: 4.2, init() { sayNow([]); },
+      run(t, dt) { posePlayer(dt, K.x, K.z, kneelH + Math.PI, { spd: 0 }); const a = lw(G5.x - 6 - t * 1.5, G5.z + 9 + t * 2.2), l = lw(G5.x, G5.z - 2); cutCam(a.x, 4 + t * 2.4, a.z, l.x, 0.5, l.z); if (t > 3.5) $('fade').classList.add('on'); } },
+  ], () => { hymn(false); m5Pass(); setTimeout(() => $('fade').classList.remove('on'), 400); });
+}
+function m5Pass() {
+  const id = 5, M = MISSIONS[id];
+  save.missions = save.missions || {}; const replay = !!save.missions[id], earned = replay ? 0 : M.pay;
+  save.cash += earned; save.passed = true; save.missions[id] = true; store.set('sl.save', save);
+  $('passed').querySelector('.sub').textContent = 'Rest in peace, Cruz.';
+  $('passed').querySelector('.money').textContent = replay ? 'REPLAY · NO REWARD' : '+$' + M.pay.toLocaleString('en-US');
+  $('passed').querySelector('.note').textContent = 'Mission 5 — THE LAST GOODBYE · Game saved';
+  M5.stage = 'done'; setObjective(''); AU.passed(); show('passed');
+}
+function updateM5(dt) {
+  if (MS.free || MS.id !== 5) return;
+  if (M5.people.length) poseMourners(dt);
+  if (M5.talkT > 0) M5.talkT -= dt;
+  if (M2.cut) { updateCut(dt); return; }
+  if (state !== 'play') return;
+  const px = P.inCar ? car.x : P.x, pz = P.inCar ? car.z : P.z;
+  if (M5.stage === 'drive' && CEMETERY && Math.hypot(px - CEMETERY.center[0], pz - CEMETERY.center[1]) < 34) { M5.stage = 'walk'; sayNow([['Travis', "...There they are."]]); }
+  if (M5.stage === 'walk') {
+    setObjective(P.inCar ? "Park and walk to <b>Cruz's grave</b>" : "Walk to <b>Cruz's grave</b>");
+    const s = CW(G5.x - 1.3, G5.z + 0.9); if (!P.inCar && Math.hypot(P.x - s.x, P.z - s.z) < 1.8) funeralScene();
+  }
+}
+animated.push({ u(dt) { updateM5(dt); } });
+{ const sm = startMission; startMission = function (id) { if (id === 5) { startMission5(); return; } return sm.apply(this, arguments); }; }
+{ const rl = refreshMissionList; refreshMissionList = function () { const r = rl.apply(this, arguments); const b = $('mBtn5'); if (b) { const ms = save.missions || {}, open = !!ms[4]; b.classList.toggle('locked', !open); b.querySelector('.st').textContent = ms[5] ? 'PASSED' : open ? '' : 'LOCKED'; } return r; }; }
+// the hearse on the walk and two mourners' cars in the lot
+function funeralCars() {
+  if (!M5.cars.length) {
+    const mk = (kind, color, lx, lz, lh, plate) => { const m = buildCar({ kind, color, physical: false, lite: true, plate }); if (m.driver) m.driver.visible = false; const p = CW(lx, lz); m.group.position.set(p.x, 0, p.z); m.group.rotation.y = lh + CEMETERY.rot; M5.cars.push(m.group); };
+    mk('hearse', 0x0c0c0e, 0, -2.5, 0, 'GREENLAWN'); mk('sedan', 0x1a1c20, -19.5, 14.6, Math.PI, 'TX 4471'); mk('suv', 0x2a2c30, -16.5, 14.6, Math.PI, 'TX 2093');
+  }
+  for (const g of M5.cars) if (!g.parent) scene.add(g);
+}
+EXT.m5 = () => { if (!(save.missions || {})[4]) { toast('PASS MISSION 4 FIRST', 1.6); return; } MS.next = 5; fillBrief(5); show('brief'); };
+window.__M5 = M5; window.__CEM = () => CEMETERY; window.__CW = (x, z) => CW(x, z);
 // ============================================================================
 //  CHECKPOINTS — die in a mission and you can go straight back to the last
 //  fight instead of replaying the whole mission. Free roam: you wake up at the
