@@ -424,7 +424,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.07-0258</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.08-0402</div>
   </div>
 </div>
 
@@ -5588,8 +5588,8 @@ function pathPosAt(a, sAt) { const s0 = a.s; a.s = ((sAt % a.total) + a.total) %
 const AIOBS = []; let aiObsT = -1;
 function aiObstacles() {
   if (aiObsT === gameT) return AIOBS; aiObsT = gameT; AIOBS.length = 0;
-  if (!P.inCar && !P.onBus) AIOBS.push({ x: P.x, z: P.z, h: null, spd: Math.hypot(P.vx || 0, P.vz || 0), len: 0.8, ped: true });
-  AIOBS.push({ x: car.x, z: car.z, h: car.h, spd: car.speed, len: car.m.L, car: true });
+  if (!P.inCar && !P.onBus) AIOBS.push({ x: P.x, z: P.z, h: null, spd: Math.hypot(P.vx || 0, P.vz || 0), len: 0.8, ped: true, player: true });
+  AIOBS.push({ x: car.x, z: car.z, h: car.h, spd: car.speed, len: car.m.L, car: true, player: P.inCar });
   if (owner) AIOBS.push({ x: owner.v.x, z: owner.v.z, h: owner.v.h, spd: owner.v.speed || 0, len: owner.v.m.L, car: true });
   if (BUS && BUS.stage !== 'gone' && BUS.stage !== 'riding') AIOBS.push({ x: BUS.v.x, z: BUS.v.z, h: BUS.v.h, spd: BUS.v.sp || 0, len: 12, car: true, bus: true });
   for (const n of npcs) if (n.m.root.visible && !n.parked && !n.fixed && onRoad(n.x, n.z)) AIOBS.push({ x: n.x, z: n.z, h: null, spd: n.spd || 0, len: 0.8, ped: true });
@@ -5636,12 +5636,19 @@ function updateAI(a, dt) {
       return;
     }
     if (ah > 0 && ah < 26 && sideNow < 2.4) want = Math.min(want, Math.max(0, (ah - reach - 3) * 1.2)); // in our way: follow / stop behind it
-    if (ospd < 1 && Math.abs(sl) < 2.4 && ah > -reach && ah < 24) laneBlocked = true;                  // something parked or crashed in our lane
+    if (ospd < 1 && Math.abs(sl) < 2.4 && ah > -reach && ah < 24 && !(o && o.held)) laneBlocked = true;                  // something parked or crashed in our lane
   };
-  for (const o of aiObstacles()) if (Math.abs(o.x - v.x) + Math.abs(o.z - v.z) > 0.01) look(o.x, o.z, o.h, o.spd, o.len, o.car, o.car ? { h: o.h, id: -1 } : null);
+  a.pBlock = false;
+  for (const o of aiObstacles()) if (Math.abs(o.x - v.x) + Math.abs(o.z - v.z) > 0.01) {
+    const lb = laneBlocked; look(o.x, o.z, o.h, o.spd, o.len, o.car, o.car ? { h: o.h, id: -1 } : null);
+    if (o.player) { // you, standing (or parked) in the lane: they stop and honk; only after a long wait do they go round
+      const dx = o.x - p0.x, dz = o.z - p0.z, ah = dx * fx + dz * fz, sl = dx * lx + dz * lz;
+      if (ah > -1 && ah < 22 + o.len / 2 && Math.abs(sl - a.ov) < 2.6 && (o.spd || 0) < 2.5) { a.pBlock = true; if ((a.pbT || 0) < (P.inCar ? 7 : 12)) laneBlocked = lb; }
+    }
+  }
   for (const o of traffic) {
     if (o === a || Math.abs(o.v.x - v.x) > 50 || Math.abs(o.v.z - v.z) > 50) continue;
-    look(o.v.x, o.v.z, o.v.h, o.mode === 'path' ? (o.cur || 0) : o.v.speed, o.v.m.L, true, { h: o.v.h, id: o.mode === 'path' ? o.id : -1, wait: o.wait || 0 });
+    look(o.v.x, o.v.z, o.v.h, o.mode === 'path' ? (o.cur || 0) : o.v.speed, o.v.m.L, true, { h: o.v.h, id: o.mode === 'path' ? o.id : -1, wait: o.wait || 0, held: o.held });
   }
   // stuck behind something that isn't moving: pull out and drive around it when the other lane is clear
   a.blockT = laneBlocked && a.cur < 1.5 ? a.blockT + dt : laneBlocked ? a.blockT : 0;
@@ -5653,6 +5660,7 @@ function updateAI(a, dt) {
   const ov0 = a.ov; a.ov += clamp(ovTgt - a.ov, -latMax, latMax);
   a.wait = blocked && want < 0.5 ? (a.wait || 0) + dt : 0;
   if (a.wait > 4) want = Math.max(want, a.speed * 0.35); // never stay gridlocked forever
+  want = trafficRules(a, v, p0, fx, fz, want, dt); // lights, stop signs, no driving into the car ahead, honking at you
   a.cur = lerp(a.cur, want, Math.min(1, dt * (want < a.cur ? 3 : 0.8)));
   a.s += a.cur * dt;
   if (a.s >= a.total) { if (a.loop) a.s -= a.total; else { a.s = a.total - 0.01; a.done = true; a.cur = 0; } }
@@ -11934,6 +11942,223 @@ function updateSignals(dt) {
 }
 animated.push({ u(dt) { updateSignals(dt); } });
 window.__SIG = SIG;
+// ============================================================================
+//  TRAFFIC RULES & ROAD SIGNS
+//  Cars stop on red (and on yellow when they can), wait at stop signs, queue
+//  behind each other instead of swerving round the line, never drive into
+//  the car in front, and honk + shout when you stand (or park) in their way.
+//  Quiet side-street crossings get 4-way stop signs instead of lights; every
+//  controlled crossing gets street-name signs, crosswalks and stop lines;
+//  roads get speed limits and "signal ahead" warnings.
+// ============================================================================
+const TRF = { signs: [], ctrl: [], grid: new Map(), cell: 64, stops: 0, sigs: 0, honks: 0 };
+function trfKey(cx, cz) { return cx + ',' + cz; }
+function roadsAtI(I) {
+  return ROADS.filter(r => { const dx = I.x - r.x1, dz = I.z - r.z1, t = clamp(dx * r.ux + dz * r.uz, -1, r.len + 1); return Math.hypot(I.x - (r.x1 + r.ux * t), I.z - (r.z1 + r.uz * t)) < r.w / 2 + 0.8; });
+}
+function trfOnCarriage(x, z) { return ROADS.some(r => { const dx = x - r.x1, dz = z - r.z1, t = dx * r.ux + dz * r.uz; if (t < -r.w || t > r.len + r.w) return false; return Math.abs(dx * r.uz - dz * r.ux) < r.w / 2 + 0.35; }); }
+function addCtrl(I, type, ph) {
+  const c = { x: I.x, z: I.z, wx: I.wx, wz: I.wz, type, ph: ph || 0, roads: roadsAtI(I) };
+  TRF.ctrl.push(c); const k = trfKey(Math.floor(I.x / TRF.cell), Math.floor(I.z / TRF.cell));
+  let L = TRF.grid.get(k); if (!L) TRF.grid.set(k, L = []); L.push(c); return c;
+}
+// quiet street-by-street crossings get stop signs (about two in three); busier ones keep their lights
+{ const sa = signalAt; signalAt = function (I) {
+    const rs = roadsAtI(I), quiet = rs.length && rs.every(r => r.type === 'street');
+    const h = ((Math.round(I.x / 7) * 31 + Math.round(I.z / 7) * 17) % 2 + 2) % 2;
+    if (quiet && h === 1) { addCtrl(I, 'stop'); TRF.stops++; return; }
+    sa.call(this, I); const s = SIG.list[SIG.list.length - 1]; addCtrl(I, 'sig', s.ph).sig = s; TRF.sigs++;
+    // downtown the corners are paved, so the original check skipped them: put a pole on every corner that isn't actually in a lane
+    for (const [sx, sz, axis] of [[1, 1, 'z'], [-1, -1, 'z'], [1, -1, 'x'], [-1, 1, 'x']]) {
+      const x = I.x + sx * (I.wx / 2 + 1.6), z = I.z + sz * (I.wz / 2 + 1.6);
+      if (s.heads.some(h => Math.abs(h.x - x) < 0.1 && Math.abs(h.z - z) < 0.1) || trfOnCarriage(x, z)) continue;
+      const ry = axis === 'z' ? (sz > 0 ? Math.PI : 0) : (sx > 0 ? -Math.PI / 2 : Math.PI / 2);
+      addCol(x - 0.13, z - 0.13, x + 0.13, z + 0.13, 6);
+      s.heads.push({ x, z, ry, axis, arm: Math.min(4.2, (axis === 'z' ? I.wx : I.wz) / 2 + 0.6) });
+    }
+  }; }
+
+// ---------------------------------------------------------------- the signs themselves (batched with the world)
+function trfAtlas() { // one texture for every sign face: stop, speed limits, signal ahead, no parking + all the street names
+  const names = [...new Set(ROADS.map(r => r.name).filter(Boolean))].slice(0, 40);
+  const W = 1024, CELL = 128, cols = 8, iconRows = 1, nameRows = Math.ceil(names.length / 2), H = 2048;
+  const t = signTex(W, H, (g) => {
+    g.fillStyle = '#777'; g.fillRect(0, 0, W, H);
+    const cell = (i, f) => { const x = (i % cols) * CELL, y = ((i / cols) | 0) * CELL; g.save(); g.translate(x, y); f(); g.restore(); };
+    // 0: stop octagon
+    cell(0, () => { g.fillStyle = '#fff'; g.beginPath(); for (let k = 0; k < 8; k++) { const a = Math.PI / 8 + k * Math.PI / 4; g.lineTo(64 + Math.cos(a) * 64, 64 + Math.sin(a) * 64); } g.fill();
+      g.fillStyle = '#c4141b'; g.beginPath(); for (let k = 0; k < 8; k++) { const a = Math.PI / 8 + k * Math.PI / 4; g.lineTo(64 + Math.cos(a) * 58, 64 + Math.sin(a) * 58); } g.fill();
+      g.fillStyle = '#fff'; g.font = '900 38px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('STOP', 64, 66); });
+    // 1-3: speed limits 30 / 45 / 70
+    [30, 45, 70].forEach((v, i) => cell(1 + i, () => { g.fillStyle = '#111'; g.fillRect(14, 0, 100, 128); g.fillStyle = '#f4f4f0'; g.fillRect(18, 4, 92, 120);
+      g.fillStyle = '#111'; g.textAlign = 'center'; g.font = '800 18px Arial, sans-serif'; g.fillText('SPEED', 64, 28); g.fillText('LIMIT', 64, 48); g.font = '900 54px Arial, sans-serif'; g.fillText(String(v), 64, 104); }));
+    // 4: signal ahead (yellow diamond with a little traffic light)
+    cell(4, () => { g.fillStyle = '#111'; g.beginPath(); g.moveTo(64, 0); g.lineTo(128, 64); g.lineTo(64, 128); g.lineTo(0, 64); g.fill(); g.fillStyle = '#f2c21b'; g.beginPath(); g.moveTo(64, 5); g.lineTo(123, 64); g.lineTo(64, 123); g.lineTo(5, 64); g.fill();
+      g.fillStyle = '#111'; g.fillRect(50, 28, 28, 72); [['#d92020', 42], ['#f2c21b', 64], ['#1fae4a', 86]].forEach(([c, y]) => { g.fillStyle = c; g.beginPath(); g.arc(64, y, 8, 0, 7); g.fill(); }); });
+    // 5: no parking
+    cell(5, () => { g.fillStyle = '#f4f4f0'; g.fillRect(14, 0, 100, 128); g.strokeStyle = '#111'; g.lineWidth = 3; g.strokeRect(16, 2, 96, 124); g.fillStyle = '#c4141b'; g.textAlign = 'center'; g.font = '900 20px Arial, sans-serif'; g.fillText('NO', 64, 30); g.fillText('PARKING', 64, 54);
+      g.font = '800 15px Arial, sans-serif'; g.fillText('ANY TIME', 64, 78); g.fillStyle = '#111'; g.beginPath(); g.moveTo(30, 104); g.lineTo(98, 104); g.lineTo(84, 94); g.moveTo(98, 104); g.lineTo(84, 114); g.lineWidth = 5; g.stroke(); });
+    // 6: sign backs (galvanised grey)
+    cell(6, () => { const gr = g.createLinearGradient(0, 0, 128, 128); gr.addColorStop(0, '#a9adb1'); gr.addColorStop(1, '#7d8186'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); });
+    // 7: yield
+    cell(7, () => { g.fillStyle = '#fff'; g.beginPath(); g.moveTo(4, 10); g.lineTo(124, 10); g.lineTo(64, 120); g.fill(); g.fillStyle = '#c4141b'; g.beginPath(); g.moveTo(4, 10); g.lineTo(124, 10); g.lineTo(64, 120); g.closePath(); g.moveTo(26, 22); g.lineTo(64, 92); g.lineTo(102, 22); g.closePath(); g.fill('evenodd');
+      g.fillStyle = '#c4141b'; g.font = '900 17px Arial, sans-serif'; g.textAlign = 'center'; g.fillText('YIELD', 64, 46); });
+    // street-name blades: two per row of the atlas, below the icons
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    names.forEach((n, i) => { const x = (i % 2) * 512, y = CELL * iconRows + ((i / 2) | 0) * 64; g.fillStyle = '#0d5a2e'; g.fillRect(x, y, 512, 64); g.strokeStyle = '#f4f4f0'; g.lineWidth = 3; g.strokeRect(x + 4, y + 4, 504, 56);
+      let fs = 34; g.font = `800 ${fs}px Arial, sans-serif`; while (g.measureText(n.toUpperCase()).width > 470 && fs > 16) { fs -= 2; g.font = `800 ${fs}px Arial, sans-serif`; } g.fillStyle = '#f4f4f0'; g.fillText(n.toUpperCase(), x + 256, y + 33); });
+  });
+  t.anisotropy = 4;
+  return { tex: t, names, uvIcon: i => [(i % cols) * CELL / W, 1 - (((i / cols) | 0) + 1) * CELL / H, CELL / W, CELL / H], uvName: i => { const k = names.indexOf(i); if (k < 0) return null; return [(k % 2) * 0.5, 1 - (CELL * iconRows + ((k / 2) | 0) * 64 + 64) / H, 0.5, 64 / H]; } };
+}
+function uvQuad(w, h, uv, shape) { // a vertical sign face, uv rect [u, v, du, dv]; optional octagon / diamond / triangle outline
+  let g;
+  if (shape === 'oct' || shape === 'dia' || shape === 'tri') {
+    const pts = shape === 'oct' ? [...Array(8)].map((_, k) => { const a = Math.PI / 8 + k * Math.PI / 4; return [Math.cos(a) / 2, -Math.sin(a) / 2]; }) : shape === 'dia' ? [[0, 0.5], [0.5, 0], [0, -0.5], [-0.5, 0]] : [[-0.5, 0.42], [0.5, 0.42], [0, -0.44]];
+    const s = new THREE.Shape(); pts.forEach(([x, y], i) => i ? s.lineTo(x * w, y * h) : s.moveTo(x * w, y * h)); g = new THREE.ShapeGeometry(s);
+    const p = g.attributes.position, uva = g.attributes.uv; for (let i = 0; i < p.count; i++) uva.setXY(i, uv[0] + (p.getX(i) / w + 0.5) * uv[2], uv[1] + (p.getY(i) / h + 0.5) * uv[3]);
+  } else { g = new THREE.PlaneGeometry(w, h); const uva = g.attributes.uv; for (let i = 0; i < uva.count; i++) uva.setXY(i, uv[0] + uva.getX(i) * uv[2], uv[1] + uva.getY(i) * uv[3]); }
+  return g;
+}
+function buildTrafficSigns() {
+  const A = trfAtlas();
+  M.tsign = std({ vertexColors: true, map: A.tex, roughness: 0.55, metalness: 0.05, side: THREE.DoubleSide });
+  M.tpole = M.tpole || std({ vertexColors: true, color: 0xffffff, roughness: 0.45, metalness: 0.6 });
+  const back = A.uvIcon(6), POLE = 0x8e9297;
+  const POST_G = new THREE.CylinderGeometry(0.045, 0.05, 1, 5, 1, true);
+  const post = (x, z, h) => { addB('tpole', POST_G, mat(x, h / 2, z, 0, 0, 0, 1, h, 1), POLE); addCol(x - 0.08, z - 0.08, x + 0.08, z + 0.08, 3); };
+  const face = (x, y, z, ry, w, h, uv, shape) => { // front face + plain metal back, 2 cm apart
+    TRF.signs.push({ x, y, z, ry, shape: shape || 'rect' });
+    addB('tsign', uvQuad(w, h, uv, shape), mat(x + Math.sin(ry) * 0.075, y, z + Math.cos(ry) * 0.075, ry));
+    addB('tsign', uvQuad(w, h, back, shape), mat(x + Math.sin(ry) * 0.06, y, z + Math.cos(ry) * 0.06, ry + Math.PI));
+  };
+  const blade = (x, y, z, ry, name) => { const uv = A.uvName(name); if (!uv) return; addB('tsign', uvQuad(1.5, 0.19, uv), mat(x, y, z, ry)); addB('tsign', uvQuad(1.5, 0.19, uv), mat(x, y, z, ry + Math.PI)); };
+  M.road_mark = std({ vertexColors: true, color: 0xffffff, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -9, polygonOffsetUnits: -9 }); // paint sits on top of the asphalt patches
+  const white = 0xeeeeea, flatW = (x, z, w, d, ry) => addB('road_mark', planeG(w, d, 1, 1), mat(x, 0.05, z, ry), white);
+  const okSpot = (x, z) => !trfOnCarriage(x, z) && !(typeof inInterior === 'function' && inInterior(x, z, 0));
+  for (const c of TRF.ctrl) {
+    const names = [...new Set(c.roads.map(r => r.name).filter(Boolean))];
+    // the four approaches: d = direction a car drives in, cross = width of the road it crosses, own = its own road width
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const cross = dx ? c.wx : c.wz, own = dx ? c.wz : c.wx; if (!cross || !own) continue;
+      const rx = -dz, rz = dx; // the driver's right-hand side
+      const ex = c.x - dx * (cross / 2 + 0.4), ez = c.z - dz * (cross / 2 + 0.4); // edge of the crossing on this approach
+      if (!onRoad(ex - dx * 4, ez - dz * 4)) continue; // no road coming in from this side (T-junction)
+      // crosswalk: zebra bars across the whole road, then the stop line on the right-hand half
+      const cwx = ex - dx * 1.9, cwz = ez - dz * 1.9, ry = Math.atan2(dx, dz);
+      const n = Math.max(3, Math.floor(own / 1.15));
+      for (let i = 0; i < n; i++) { const o = -own / 2 + (i + 0.5) * own / n; flatW(cwx + rx * o, cwz + rz * o, 0.5, 2.8, ry); }
+      flatW(ex - dx * 3.9 + rx * own / 4, ez - dz * 3.9 + rz * own / 4, own / 2 - 0.3, 0.45, ry);
+      // sign corner: just before the crossing, on the driver's right
+      const sx = ex - dx * 4.6 + rx * (own / 2 + 1.25), sz = ez - dz * 4.6 + rz * (own / 2 + 1.25);
+      if (!okSpot(sx, sz)) continue;
+      const fry = Math.atan2(-dx, -dz); // faces the oncoming driver
+      if (c.type === 'stop') { post(sx, sz, 3.25); face(sx, 2.25, sz, fry, 0.76, 0.76, A.uvIcon(0), 'oct');
+        const hr = c.roads.find(r => r.horiz), vr = c.roads.find(r => r.vert);
+        if (hr && hr.name) blade(sx, 2.95, sz, 0, hr.name); if (vr && vr.name) blade(sx, 3.17, sz, Math.PI / 2, vr.name);
+      } else if ((dx + 2 * dz + 3) % 2 === 0 && names.length) { // street names on two corners of each lit crossing
+        post(sx, sz, 3.4); const hr = c.roads.find(r => r.horiz), vr = c.roads.find(r => r.vert); if (hr && hr.name) blade(sx, 3.05, sz, 0, hr.name); if (vr && vr.name) blade(sx, 3.27, sz, Math.PI / 2, vr.name);
+      }
+    }
+  }
+  // along the roads: speed limits, "signal ahead" before lit crossings on main roads, no-parking downtown
+  const nearCtrl = (x, z, r) => { const cx = Math.floor(x / TRF.cell), cz = Math.floor(z / TRF.cell); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const c of TRF.grid.get(trfKey(cx + a, cz + b)) || []) if (Math.hypot(c.x - x, c.z - z) < r) return c; return null; };
+  let nSpeed = 0;
+  for (const r of ROADS) {
+    const lim = r.type === 'hwy' ? 3 : r.type === 'road' ? 2 : 1, step = r.type === 'hwy' ? 900 : r.type === 'road' ? 420 : 300;
+    for (const dir of [1, -1]) {
+      const ux = r.ux * dir, uz = r.uz * dir, rx = -uz, rz = ux, off = r.w / 2 + (r.type === 'street' ? 1.95 : 2.6);
+      for (let s = 40 + (dir < 0 ? step / 2 : 0); s < r.len - 30; s += step) {
+        const t = dir > 0 ? s : r.len - s, px = r.x1 + r.ux * t + rx * off, pz = r.z1 + r.uz * t + rz * off;
+        if (nearCtrl(px, pz, 26) || !okSpot(px, pz) || (typeof terrSDF === 'function' && terrSDF(px, pz) < 2)) continue;
+        const fry = Math.atan2(-ux, -uz); post(px, pz, 2.6); face(px, 2.05, pz, fry, 0.62, 0.8, A.uvIcon(lim)); nSpeed++;
+      }
+    }
+  }
+  for (const c of TRF.ctrl) if (c.type === 'sig') for (const r of c.roads) if (r.type === 'road') {
+    for (const dir of [1, -1]) { // 90 m before the crossing, on the right
+      const ux = r.ux * dir, uz = r.uz * dir, rx = -uz, rz = ux, px = c.x - ux * 90 + rx * (r.w / 2 + 2.6), pz = c.z - uz * 90 + rz * (r.w / 2 + 2.6);
+      if (nearCtrl(c.x - ux * 90, c.z - uz * 90, 30) || !okSpot(px, pz)) continue;
+      post(px, pz, 2.7); face(px, 2.05, pz, Math.atan2(-ux, -uz), 0.85, 0.85, A.uvIcon(4), 'dia');
+    }
+  }
+  TRF.built = { speed: nSpeed, ctrl: TRF.ctrl.length };
+}
+{ const bs = buildServices; buildServices = function () { try { buildTrafficSigns(); } catch (e) { console.error(e); } return bs.apply(this, arguments); }; }
+
+// ---------------------------------------------------------------- driving by the rules
+const HONK_LINES = ['Hey! Get out of the road!', 'Move it, man!', 'You trying to get killed?', 'Come on, buddy!', 'I got places to be!', 'Are you crazy?!', 'Outta the way!', 'Seriously?!', 'MOVE!', "It's a road, not a sidewalk!", 'Get out the way, man!', 'Unbelievable...'];
+const HONK_CAR = ['Move your car!', 'Light is green, let\'s go!', 'Come on, drive!', 'You parked in the road?!', 'Hello?! Move!', 'Go around? Really?'];
+function trfHonk(a, v, long) {
+  const d = Math.hypot(v.x - P.x, v.z - P.z), vol = 0.09 * clamp(1 - d / 70, 0.15, 1), f = [392, 415, 440, 349, 370][(a.id || 0) % 5], du = long ? 0.75 : 0.22;
+  if (AU.beep) { AU.beep(f, du, 'sawtooth', vol); AU.beep(f * 1.26, du, 'sawtooth', vol * 0.75); if (!long) { AU.beep(f, 0.2, 'sawtooth', vol, 0.3); AU.beep(f * 1.26, 0.2, 'sawtooth', vol * 0.75, 0.3); } }
+  TRF.honks++;
+}
+// called from the lane follower every frame, after the normal traffic checks
+function trafficRules(a, v, p0, fx, fz, want, dt) {
+  const lx = Math.cos(p0.h), lz = -Math.sin(p0.h), L = v.m.L || 4.5;
+  let held = false, hard = false, ctlHeld = false, minBlk = 1e9, blkMoving = false; a.wIn = want;
+  // 1) lights and stop signs on our way
+  if (Math.max(Math.abs(fx), Math.abs(fz)) > 0.82) {
+    const alongX = Math.abs(fx) > Math.abs(fz), cx = Math.floor(v.x / TRF.cell), cz = Math.floor(v.z / TRF.cell);
+    let best = null, bestAh = 1e9;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const list = TRF.grid.get(trfKey(cx + i, cz + j)); if (!list) continue;
+      for (const c of list) {
+        const dx = c.x - v.x, dz = c.z - v.z, ah = dx * fx + dz * fz; if (ah <= 0 || ah > 55 || ah >= bestAh) continue;
+        const sl = dx * lx + dz * lz, own = alongX ? c.wz : c.wx; if (Math.abs(sl) > own / 2 + 1.5) continue;
+        best = c; bestAh = ah;
+      }
+    }
+    if (best) {
+      const cross = alongX ? best.wx : best.wz, stopAt = bestAh - cross / 2 - 4.3 - L / 2; // front bumper at the stop line
+      if (best.type === 'sig') {
+        const light = sigLight(performance.now() / 1000 + best.ph, alongX ? 'z' : 'x'); // the heads on the 'z' arms hang over the road along x, on the far side, facing its drivers
+        const mustStop = light === 0 || (light === 1 && stopAt > Math.max(3, a.cur * 1.1));
+        if (mustStop && stopAt > -1.5) { want = Math.min(want, Math.max(0, stopAt * 0.75)); held = a.cur < 2 || stopAt < 12; ctlHeld = true; }
+      } else if (a.stopDone !== best) {
+        if (stopAt > -1.5) { want = Math.min(want, Math.max(0, stopAt * 0.75)); held = true; ctlHeld = true;
+          if (stopAt < 1.6 && a.cur < 0.6) { a.stopW = (a.stopW || 0) + dt; if (a.stopW > 1.1) { a.stopDone = best; a.stopW = 0; } } }
+        else a.stopDone = best;
+      }
+    }
+  }
+  // 2) never drive into the car (or the person) right in front of us
+  for (const o of traffic) {
+    if (o === a || Math.abs(o.v.x - v.x) > 14 || Math.abs(o.v.z - v.z) > 14) continue;
+    const dx = o.v.x - v.x, dz = o.v.z - v.z, ah = dx * fx + dz * fz, sl = dx * lx + dz * lz - (a.ov || 0);
+    if (ah > 0 && ah < (L + (o.v.m.L || 4.5)) / 2 + 1.1 && Math.abs(sl) < 2.0) {
+      const os = o.mode === 'path' ? (o.cur || 0) : (o.v.speed || 0), same = Math.cos((o.v.h || 0) - p0.h) > 0.5;
+      if (!(same && os > a.cur + 0.5)) { want = 0; hard = true; minBlk = Math.min(minBlk, o.id ?? -1); if (os > 0.4 || o.mode !== 'path') blkMoving = true; }
+      if (o.held && same) held = true;
+    } else if (o.held && ah > 0 && ah < 30 && Math.abs(sl) < 2.2 && Math.cos((o.v.h || 0) - p0.h) > 0.7 && a.cur < 3) held = true; // queued behind a car waiting at a light
+  }
+  a.hardT = hard ? (a.hardT || 0) + dt : 0;
+  // a standoff (two cars each waiting on the other): after a moment the lower-numbered car goes first, slowly
+  if (hard && !ctlHeld && a.hardT > 2.5 && !blkMoving && (a.id ?? 1e9) < minBlk) want = 2.2;
+  // anything stuck for a long time with no light or sign holding it eases on through (staggered so they don't all go at once)
+  a.stall = a.cur < 0.3 && !ctlHeld && !a.pBlock ? (a.stall || 0) + dt : 0;
+  if (a.stall > 14 + ((a.id || 0) % 6) * 1.5) want = Math.max(want, 2.0);
+  a.held = held; a.dHard = hard; a.wCtl = want;
+  // 3) the player in our way: stop, honk, shout (and only go round after a long wait)
+  if (a.pBlock && !(P.inCar && held)) {
+    a.pbT = (a.pbT || 0) + dt;
+    if (a.cur < 1.2) {
+      a.honkT = (a.honkT == null ? 0.45 : a.honkT) - dt;
+      if (a.honkT <= 0) {
+        const first = !a.honked; a.honked = true; a.honkT = 2.4 + Math.random() * 2;
+        trfHonk(a, v, !first && Math.random() < 0.4);
+        if (Math.hypot(v.x - P.x, v.z - P.z) < 45) {
+          a.talk = a.talk || { x: 0, z: 0, y: -0.35 }; a.talk.x = v.x + fx * 0.4; a.talk.z = v.z + fz * 0.4;
+          const lines = P.inCar ? HONK_CAR : HONK_LINES; sayOver(a.talk, lines[(Math.random() * lines.length) | 0], 2.4);
+        }
+      }
+    }
+  } else { a.pbT = 0; a.honkT = null; a.honked = false; }
+  if (a.talk) { a.talk.x = v.x + fx * 0.4; a.talk.z = v.z + fz * 0.4; }
+  return want;
+}
+window.__TRF = TRF;
 // ============================================================================
 //  SAVE SLOTS: every game you save is kept. Continue lists them all (where you
 //  were, your cash, when); pick one and you're back in that world.
