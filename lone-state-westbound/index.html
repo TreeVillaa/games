@@ -424,7 +424,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.08-0331</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.08-0402</div>
   </div>
 </div>
 
@@ -12097,7 +12097,7 @@ function trfHonk(a, v, long) {
 // called from the lane follower every frame, after the normal traffic checks
 function trafficRules(a, v, p0, fx, fz, want, dt) {
   const lx = Math.cos(p0.h), lz = -Math.sin(p0.h), L = v.m.L || 4.5;
-  let held = false, hard = false; a.wIn = want;
+  let held = false, hard = false, ctlHeld = false, minBlk = 1e9, blkMoving = false; a.wIn = want;
   // 1) lights and stop signs on our way
   if (Math.max(Math.abs(fx), Math.abs(fz)) > 0.82) {
     const alongX = Math.abs(fx) > Math.abs(fz), cx = Math.floor(v.x / TRF.cell), cz = Math.floor(v.z / TRF.cell);
@@ -12115,9 +12115,9 @@ function trafficRules(a, v, p0, fx, fz, want, dt) {
       if (best.type === 'sig') {
         const light = sigLight(performance.now() / 1000 + best.ph, alongX ? 'z' : 'x'); // the heads on the 'z' arms hang over the road along x, on the far side, facing its drivers
         const mustStop = light === 0 || (light === 1 && stopAt > Math.max(3, a.cur * 1.1));
-        if (mustStop && stopAt > -1.5) { want = Math.min(want, Math.max(0, stopAt * 0.75)); held = a.cur < 2 || stopAt < 12; }
+        if (mustStop && stopAt > -1.5) { want = Math.min(want, Math.max(0, stopAt * 0.75)); held = a.cur < 2 || stopAt < 12; ctlHeld = true; }
       } else if (a.stopDone !== best) {
-        if (stopAt > -1.5) { want = Math.min(want, Math.max(0, stopAt * 0.75)); held = true;
+        if (stopAt > -1.5) { want = Math.min(want, Math.max(0, stopAt * 0.75)); held = true; ctlHeld = true;
           if (stopAt < 1.6 && a.cur < 0.6) { a.stopW = (a.stopW || 0) + dt; if (a.stopW > 1.1) { a.stopDone = best; a.stopW = 0; } } }
         else a.stopDone = best;
       }
@@ -12129,11 +12129,17 @@ function trafficRules(a, v, p0, fx, fz, want, dt) {
     const dx = o.v.x - v.x, dz = o.v.z - v.z, ah = dx * fx + dz * fz, sl = dx * lx + dz * lz - (a.ov || 0);
     if (ah > 0 && ah < (L + (o.v.m.L || 4.5)) / 2 + 1.1 && Math.abs(sl) < 2.0) {
       const os = o.mode === 'path' ? (o.cur || 0) : (o.v.speed || 0), same = Math.cos((o.v.h || 0) - p0.h) > 0.5;
-      if (!(same && os > a.cur + 0.5)) { a.hardT = (a.hardT || 0) + dt; want = a.hardT > 7 ? Math.min(want, 1.2) : 0; hard = true; } // last resort after a long standoff: creep past
+      if (!(same && os > a.cur + 0.5)) { want = 0; hard = true; minBlk = Math.min(minBlk, o.id ?? -1); if (os > 0.4 || o.mode !== 'path') blkMoving = true; }
       if (o.held && same) held = true;
     } else if (o.held && ah > 0 && ah < 30 && Math.abs(sl) < 2.2 && Math.cos((o.v.h || 0) - p0.h) > 0.7 && a.cur < 3) held = true; // queued behind a car waiting at a light
   }
-  a.held = held; if (!hard) a.hardT = 0; a.dHard = hard; a.wCtl = want;
+  a.hardT = hard ? (a.hardT || 0) + dt : 0;
+  // a standoff (two cars each waiting on the other): after a moment the lower-numbered car goes first, slowly
+  if (hard && !ctlHeld && a.hardT > 2.5 && !blkMoving && (a.id ?? 1e9) < minBlk) want = 2.2;
+  // anything stuck for a long time with no light or sign holding it eases on through (staggered so they don't all go at once)
+  a.stall = a.cur < 0.3 && !ctlHeld && !a.pBlock ? (a.stall || 0) + dt : 0;
+  if (a.stall > 14 + ((a.id || 0) % 6) * 1.5) want = Math.max(want, 2.0);
+  a.held = held; a.dHard = hard; a.wCtl = want;
   // 3) the player in our way: stop, honk, shout (and only go round after a long wait)
   if (a.pBlock && !(P.inCar && held)) {
     a.pbT = (a.pbT || 0) + dt;
