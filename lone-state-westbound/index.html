@@ -424,7 +424,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.08-0402</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.08-0507</div>
   </div>
 </div>
 
@@ -437,6 +437,8 @@
     <button class="btn" data-act="m3" id="mBtn3">3 · Street War <span class="st"></span></button>
     <button class="btn" data-act="m4" id="mBtn4">4 · End of the Line <span class="st"></span></button>
     <button class="btn" data-act="x:m5" id="mBtn5">5 · The Last Goodbye <span class="st"></span></button>
+    <button class="btn" data-act="x:m6" id="mBtn6">6 · Invitation <span class="st"></span></button>
+    <button class="btn" data-act="x:m7" id="mBtn7">7 · Drive By <span class="st"></span></button>
     <button class="btn primary" data-act="back" data-back>Back</button>
   </div>
 </div>
@@ -3040,7 +3042,7 @@ function buildHouse(x, z, rotY, R, opt = {}) {
   PAVED.push(null);
   P('concrete', planeG(garW - 0.4, yard + 1.8, (garW - 0.4) / 3, (yard + 1.8) / 3), garX, 0.032, front + (yard + 1.8) / 2, 0xd8d4cb);
   P('concrete', planeG(1.2, Math.max(1, yard - 2.8), 0.4, (yard - 2.8) / 3), doorX, 0.033, front + 1.9 + (yard - 2.8) / 2, 0xd8d4cb);
-  P('lawn', planeG(w + 10, d + yard + 12, (w + 10) / 5, (d + yard + 12) / 5), 0, 0.015, (yard - 12) / 2 + 0, 0xffffff);
+  P('lawn', planeG(w + 10, d + yard + 12, (w + 10) / 5, (d + yard + 12) / 5), 0, 0.015, (yard - 12) / 2 + 0, HOUSE_STYLE === 'abandoned' ? 0xa08e5a : 0xffffff);
   // mailbox
   { const mc = [0x2a2a2a, 0xeeeeee, 0x7a2222][(R() * 3) | 0], lx = garX + garW / 2 + 0.6, lz = front + yard + 0.5, cs = Math.cos(rotY), sn = Math.sin(rotY); knockMailbox(x + lx * cs + lz * sn, z - lx * sn + lz * cs, rotY, mc); }
   // AC unit
@@ -11029,7 +11031,7 @@ window.__seq = () => seq;
 window.__ucj = dt => updateCarjack(dt);
 
 // ---- the witness-protection house: a brick two-car home on a quiet road outside Fort Worth (walk-in, furnished)
-let SAFEHOUSE = null, BUILDING_SAFE = false;
+let SAFEHOUSE = null, BUILDING_SAFE = false, BUILDING_ALT = null, HOUSE_STYLE = null;
 function buildSafehouse(cands, ok) {
   const fw = TOWNS.find(t => t.name === 'Fort Worth'), fx = (fw.X1 + fw.X2) / 2, fz = (fw.Z1 + fw.Z2) / 2;
   const list = cands.filter(c => Math.abs(Math.sin(2 * c.rot)) < 0.02 && Math.hypot(c.x - fx, c.z - fz) < 2200 && Math.hypot(c.x - fx, c.z - fz) > 500).sort((a, b) => Math.hypot(a.x - fx, a.z - fz) - Math.hypot(b.x - fx, b.z - fz));
@@ -11309,16 +11311,18 @@ function homeInterior(x, z, rotY, w, d, wallH, doorX, garX, garW, wallKey, wallT
   // floors, ceiling, interior walls
   furnitureMats();
   const iw = liv - (-w / 2), cx = (-w / 2 + liv) / 2;
-  P('wood', planeG(iw - 0.3, d - 0.3, (iw - 0.3) / 2, (d - 0.3) / 2), cx, 0.06, 0, 0xb08a60);
-  P('dark', boxG(iw - 0.3, 0.06, d - 0.3), cx, H - 0.05, 0, 0xf2f0ec);
+  P('wood', planeG(iw - 0.3, d - 0.3, (iw - 0.3) / 2, (d - 0.3) / 2), cx, 0.06, 0, HOUSE_STYLE === 'abandoned' ? 0x6a5640 : 0xb08a60);
+  P('dark', boxG(iw - 0.3, 0.06, d - 0.3), cx, H - 0.05, 0, HOUSE_STYLE === 'abandoned' ? 0x8a8070 : 0xf2f0ec);
   const midZ = -0.6, bedX = cx + iw * 0.12;
   // living | kitchen / bedroom: a doorway into each, with a real door (the bedroom one clear of the kitchen wall)
   const kd = [cx - 1.6, cx - 0.55], bd = [bedX + 0.55, bedX + 1.6];
   wall(-w / 2, midZ, kd[0], midZ + t); wall(kd[1], midZ, bd[0], midZ + t); wall(bd[1], midZ, liv, midZ + t);
   for (const g of [kd, bd]) wall(g[0], midZ, g[1], midZ + t, 2.22, H, false); // header over each doorway
   wall(bedX, -front, bedX + t, midZ);
-  // living room (front): sofa facing a wall TV, rug, coffee table, armchair, plant, lamp, art
   const lvz = (front + midZ) / 2;
+  if (HOUSE_STYLE === 'abandoned') abandonedFurnish(L, { w, d, front, midZ, bedX, liv, iw, cx, lvz, H, doorX });
+  else {
+  // living room (front): sofa facing a wall TV, rug, coffee table, armchair, plant, lamp, art
   bigTV(L, cx - iw / 2 + 0.2, 1.5, lvz, Math.PI / 2, 2.0); P('wood', boxG(0.45, 0.5, 1.8), cx - iw / 2 + 0.45, 0.25, lvz, 0x2a2420); { const a = W(cx - iw / 2 + 0.22, lvz - 0.9), b = W(cx - iw / 2 + 0.68, lvz + 0.9); col(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1]), 0.6); }
   couch(L, cx + 1.2, lvz, -Math.PI / 2, 0x5a4a3a); rug(L, cx - 0.6, lvz, 3.4, 2.6, 0x8a5a3a); table(L, cx - 0.6, lvz, 1.2, 0.6, 0x3a2a1c);
   plant(L, cx - iw / 2 + 0.6, front - 0.6, 1.2); wallArt(L, cx + 0.5, 1.7, front - 0.14, Math.PI, 1.2, 0x3a6a9a);
@@ -11329,10 +11333,11 @@ function homeInterior(x, z, rotY, w, d, wallH, doorX, garX, garW, wallKey, wallT
   // bedroom (back right): bed, nightstands with lamps, dresser
   bedSet(L, (bedX + liv) / 2, -front + 1.4, 0, 0x2a3a5a);
   P('wood', boxG(1.2, 0.8, 0.45), liv - 0.45, 0.4, midZ - 0.9, 0x4a3424, -Math.PI / 2);
+  }
   // inside counts as indoors (camera + ceiling light)
   const a = W(-w / 2, -front), b = W(liv, front);
   INTERIORS.push({ x1: Math.min(a[0], b[0]) + 0.3, z1: Math.min(a[1], b[1]) + 0.3, x2: Math.max(a[0], b[0]) - 0.3, z2: Math.max(a[1], b[1]) - 0.3, ceil: H - 0.2 });
-  const [lx, lz] = W(cx, lvz); LIGHT_ANCHORS.push({ x: lx, y: H - 0.4, z: lz, int: 14, dist: 12, color: 0xfff0dc });
+  const [lx, lz] = W(cx, lvz); LIGHT_ANCHORS.push(HOUSE_STYLE === 'abandoned' ? { x: lx, y: H - 0.4, z: lz, int: 5, dist: 9, color: 0xffd8a0 } : { x: lx, y: H - 0.4, z: lz, int: 14, dist: 12, color: 0xfff0dc });
   for (const g of [kd, bd]) hingedDoor(L, (g[0] + g[1]) / 2, midZ + t / 2, g[1] - g[0] - 0.02, 2.2, 0x8a6a48);
   hingedDoor(L, doorX, front - t / 2, 1.05, 2.2);
   // where things are, for Mission 2 (couch faces the TV on the left wall; the front door opens into the living room)
@@ -11340,7 +11345,7 @@ function homeInterior(x, z, rotY, w, d, wallH, doorX, garX, garW, wallKey, wallT
   const rec = { L, couch: hw(cx + 1.2, lvz), couchH: hd(-1, 0), tv: hw(cx - iw / 2 + 0.25, lvz), door: hw(doorX, front), outside: hw(doorX, front + 4), inDir: hd(0, -1), kneel: hw(doorX, front - 2.2), front, doorX, lvz, cx, door3d: HH_DOORS[HH_DOORS.length - 1], bed: hw((bedX + liv) / 2, -front + 2.9), dresser: { lx: liv - 0.45, lz: midZ - 0.9 }, tvFront: hw(cx - iw / 2 + 2.2, lvz) };
   // Travis's Westlake house is the one at HOME; any other walk-in house is the witness-protection house in Fort Worth
   // (the Fort Worth house is built first, so it is flagged while it is built; build order alone mixed them up)
-  if (BUILDING_SAFE) SAFE_INT = rec; else if (!HOME_INT) HOME_INT = rec;
+  if (BUILDING_ALT) BUILDING_ALT(rec, { w, d, front, midZ, bedX, liv, iw, cx, lvz, H }); else if (BUILDING_SAFE) SAFE_INT = rec; else if (!HOME_INT) HOME_INT = rec;
 }
 let HOME_INT = null, SAFE_INT = null;
 // ============================================================================
@@ -14016,6 +14021,440 @@ let FRAMEN = 0; animated.push({ u() { FRAMEN++; } });
     return pa(a, dt, Object.assign({}, extra || {}, { spd: a._sp }));
   }; }
 window.__mt = () => missionTarget(); window.__homes = () => ({ HOME: [HOME.x, HOME.z], door: HOME_INT && [HOME_INT.door.x, HOME_INT.door.z], safe: SAFE_INT && [SAFE_INT.door.x, SAFE_INT.door.z], SAFEHOUSE: SAFEHOUSE && [SAFEHOUSE.x, SAFEHOUSE.z] });
+// ============================================================================
+//  MISSION 6 — INVITATION
+//  Travis goes to an old boarded-up house on the edge of Fort Worth: the
+//  South Texas hideout. Inside he meets Lalo (blue bandana). "Join our family."
+//  MISSION 7 — DRIVE BY
+//  The South Texas pull up on the North Texas (red bandanas) out in Redneck
+//  County: a drive-by from the van, then Travis clears their house with his
+//  Glock, takes their money and rides back with the crew.
+// ============================================================================
+MISSIONS[6] = { title: 'INVITATION', pay: 30, brief: "Word on the street: a gang called the South Texas runs the east side of Fort Worth, out of an old boarded-up house. If anybody can keep the CSN off your back, it's them. Go meet them.", obj: ['Drive to the South Texas hideout.', 'Go inside.', 'Meet the South Texas.'] };
+MISSIONS[7] = { title: 'DRIVE BY', pay: 5000, brief: "The South Texas took you in. Now they want to see what you're about. Ride with them on their rivals, the North Texas, out in Redneck County.", obj: ['Ride with the South Texas.', 'Clear the North Texas house.', 'Take their money.', 'Get back to the van.'] };
+const M6 = { stage: null, crew: [] };
+const M7 = { stage: null, crew: [], nt: [], yard: [], van: null, pickup: null, duffel: null, cols: {}, col: null, obs: null, vx: 0, vz: 0, vh: 0 };
+let STH = null, NTH = null, ST_INT = null, NT_INT = null;
+
+// ---------------------------------------------------------------- spray paint and bandanas
+function sprayMat(key, text, sub, col) {
+  const m = signMat(key, 1024, 320, (g, w, h) => {
+    g.clearRect(0, 0, w, h); g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    const R = rng(text.length * 97 + 5);
+    g.font = '900 150px Impact, "Arial Black", sans-serif';
+    g.strokeStyle = 'rgba(12,12,12,.92)'; g.lineWidth = 18; g.strokeText(text, w / 2, h / 2 - 34);
+    g.fillStyle = col;
+    for (let i = 0; i < 26; i++) { const x = 110 + R() * (w - 220), y = h / 2 + 10 + R() * 26, l = 18 + R() * 64; g.fillRect(x, y, 4 + R() * 3, l); g.beginPath(); g.arc(x + 3, y + l, 4.5, 0, 7); g.fill(); }
+    g.shadowColor = col; g.shadowBlur = 16; g.fillText(text, w / 2, h / 2 - 34); g.shadowBlur = 0;
+    if (sub) { g.font = '900 70px Impact, "Arial Black", sans-serif'; g.lineWidth = 10; g.strokeText(sub, w / 2, h - 46); g.fillStyle = '#ececec'; g.fillText(sub, w / 2, h - 46); }
+  });
+  m.alphaTest = 0.35; m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2; m.needsUpdate = true;
+  return m;
+}
+const BANDANA = {};
+function bandanaMat(col) {
+  if (BANDANA[col]) return BANDANA[col];
+  const hex = '#' + col.toString(16).padStart(6, '0');
+  const t = signTex(128, 128, (g, w, h) => {
+    g.fillStyle = hex; g.fillRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(255,255,255,.85)'; g.fillStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2;
+    for (let y = 8; y < h; y += 32) for (let x = 8 + ((y / 32) % 2) * 16; x < w; x += 32) { g.beginPath(); g.ellipse(x, y, 7, 4, 0.7, 0, 7); g.stroke(); g.beginPath(); g.arc(x + 9, y - 6, 1.8, 0, 7); g.fill(); g.beginPath(); g.arc(x - 8, y + 9, 1.4, 0, 7); g.fill(); }
+    g.strokeRect(3, 3, w - 6, h - 6);
+  });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2);
+  return (BANDANA[col] = std({ map: t, roughness: 0.9, side: THREE.DoubleSide }));
+}
+function addBandana(m, col, mode) {
+  const mt = bandanaMat(col), h = m.head, add = (geo, x, y, z) => { const o = new THREE.Mesh(geo, mt); o.position.set(x, y, z); o.castShadow = true; h.add(o); return o; };
+  if (mode === 'face') { // folded over the nose and mouth, the point hanging down the chin
+    add(new THREE.CylinderGeometry(0.118, 0.106, 0.1, 18, 1, true, -Math.PI * 0.62, Math.PI * 1.24), 0, -0.05, 0.004).scale.set(0.86, 1, 1.04);
+    const tri = add(new THREE.ConeGeometry(0.09, 0.12, 4, 1, true), 0, -0.13, 0.06); tri.rotation.x = Math.PI; tri.rotation.y = Math.PI / 4; tri.scale.set(1, 1, 0.38);
+  } else { // tied over the head, the knot and tails at the back
+    add(new THREE.SphereGeometry(0.113, 22, 12, 0, TAU, 0, Math.PI * 0.47), 0, 0.012, -0.005).scale.set(0.94, 1.12, 1.06);
+    add(new THREE.SphereGeometry(0.024, 8, 6), 0, 0.0, -0.114);
+    for (const s of [-1, 1]) { const t = add(new THREE.BoxGeometry(0.034, 0.1, 0.008), s * 0.016, -0.05, -0.117); t.rotation.z = s * 0.22; }
+  }
+}
+// South Texas: Mexican, white tees, Dickies, white sneakers, blue bandanas
+function stMan(i, x, z, h, gun = null) {
+  const o = { skin: [0xc68642, 0x8d5524, 0xa87a5c, 0xb07850, 0x9a6440][i % 5], shirt: [0xf4f4f2, 0xf4f4f2, 0x1a1a1c, 0xf4f4f2, 0x24345a][i % 5], pants: [0xb8a888, 0x1c1c1e, 0x2a2c30, 0x6a6a5a, 0xb8a888][i % 5],
+    shoes: 0xf2f2f0, sole: 0xe6e6e6, hair: 0x0e0c0a, beard: [0.75, 0.5, 0.85, 0.6, 0.7][i % 5], bulk: 1.08 + (i % 3) * 0.05, chain: i % 2 === 0, shades: i === 2 };
+  const a = addActor(o, x, z, h, gun); addBandana(a.m, 0x1d4fb0, 'head');
+  const mu = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.009, 0.012), std({ color: 0x0e0c0a, roughness: 0.8 })); mu.position.set(0, -0.037, 0.103); a.m.head.add(mu);
+  a.manual = true; return a;
+}
+// North Texas: country boys, flannel and jeans, red bandanas
+function ntMan(i, x, z, h, gun = null) {
+  const o = { skin: [0xf1c27d, 0xe0ac69, 0xd8a878, 0xf0c8a0, 0xe8b890][i % 5], shirt: [0x8a1c1c, 0x3a4a2a, 0x6a1a1a, 0xd8d0c0, 0x2a3a5a][i % 5], longSleeve: i % 2 === 0,
+    pants: 0x2c3e5c, denim: true, shoes: 0x5a3e24, sole: 0x2a1c10, hair: [0x6a4a2a, 0xb8945a, 0x3a2a1a, 0x8a6a3a, 0x5a4030][i % 5], beard: [0.8, 0.5, 0.9, 0.35, 0.7][i % 5], bulk: 1.1 + (i % 3) * 0.07, capHat: i % 2 ? [0x7a1a1a, 0x2a3a2a][i % 4 === 1 ? 0 : 1] : 0 };
+  const a = addActor(o, x, z, h, gun); addBandana(a.m, 0xb3161a, i % 2 ? 'face' : 'head'); return a;
+}
+
+// ---------------------------------------------------------------- the two houses (part of the world, built while loading)
+// the inside of the South Texas house: nobody has lived here for years
+function abandonedFurnish(L, ex) {
+  const { P, col } = L, { w, d, front, midZ, bedX, liv, iw, cx, lvz, H } = ex, R = rng(6161);
+  const doorX = ex.doorX;
+  furnitureMats();
+  // a stained old couch on the right wall, a mattress on the floor, a folding table with cans and a candle, an old TV on a crate
+  couch(L, liv - 0.7, lvz, -Math.PI / 2, 0x5e5038);
+  P('paint', boxG(1.4, 0.22, 2.0), -w / 2 + 0.95, 0.17, front - 1.5, 0x9a9078); P('paint', boxG(1.1, 0.06, 1.2), -w / 2 + 1.0, 0.3, front - 1.9, 0x3a4a5a); col(-w / 2 + 0.25, front - 2.5, -w / 2 + 1.65, front - 0.5, 0.35);
+  const tx = -w / 2 + 2.4, tz = midZ + 1.3; table(L, tx, tz, 1.1, 0.75, 0x6a5a48); chair(L, tx - 0.35, tz + 0.6, Math.PI, 0x3a3a3c); chair(L, tx + 0.5, tz - 0.6, 0.3, 0x4a3a2a);
+  P('emitWarm', new THREE.CylinderGeometry(0.03, 0.03, 0.12, 8), tx + 0.2, 0.84, tz, 0xffe0a0);
+  for (let i = 0; i < 6; i++) P('paint', new THREE.CylinderGeometry(0.033, 0.033, 0.12, 8), tx - 0.35 + R() * 0.5, 0.84, tz - 0.25 + R() * 0.5, [0xc8c8cc, 0x1a4aa8, 0xb01a1a, 0xd8b020][i % 4]);
+  P('paint', boxG(0.7, 0.5, 0.5), -w / 2 + 0.6, 0.25, lvz - 0.6, 0x7a5a3a); col(-w / 2 + 0.25, lvz - 0.9, -w / 2 + 0.95, lvz - 0.3, 1.1);
+  P('paint', boxG(0.55, 0.45, 0.48), -w / 2 + 0.6, 0.73, lvz - 0.6, 0x2a2a2c); P('dark', boxG(0.02, 0.34, 0.4), -w / 2 + 0.88, 0.74, lvz - 0.6, 0x0a0a0a);
+  // spray paint on the walls, holes punched in the drywall, stains on the floor
+  sprayMat('st_graf', 'SOUTH TEXAS', 'ST  EAST SIDE', '#1f56c8');
+  P('st_graf', new THREE.PlaneGeometry(3.0, 0.94), -w / 2 + 0.235, 1.75, lvz + 0.6, 0xffffff, Math.PI / 2);
+  { const kd0 = cx - 1.6, gw = Math.min(2.6, kd0 + w / 2 - 0.5); if (gw > 1.2) P('st_graf', new THREE.PlaneGeometry(gw, gw * 0.31), (-w / 2 + kd0) / 2, 1.7, midZ + 0.235, 0xffffff); }
+  const hole = (lx, ly, lz, ry, r) => P('dark', new THREE.CircleGeometry(r, 9), lx, ly, lz, 0x0a0a0a, ry);
+  hole(-w / 2 + 0.233, 1.0, front - 3.2, Math.PI / 2, 0.16); hole(-w / 2 + 0.233, 0.5, lvz - 1.6, Math.PI / 2, 0.11);
+  hole(liv - 0.233, 1.3, front - 1.0, -Math.PI / 2, 0.18); hole(cx + 2.0, 1.1, midZ + 0.233, 0, 0.14); hole(-w / 2 + 1.6, 1.2, -front + 0.233, 0, 0.2);
+  for (let i = 0; i < 9; i++) P('paint', planeG(0.4 + R() * 1.1, 0.3 + R() * 0.8, 1, 1), -w / 2 + 0.8 + R() * (iw - 1.6), 0.064, -front + 0.8 + R() * (d - 1.6), [0x3a2e22, 0x4a3a28, 0x2e2a24][i % 3], R() * 3);
+  // kitchen: old counters, a dead fridge
+  { const kw = Math.min(3.4, bedX + w / 2 - 1.8); P('paint', boxG(kw, 0.9, 0.6), -w / 2 + 0.25 + kw / 2, 0.45, -front + 0.52, 0x6a5e50); P('paint', boxG(kw + 0.04, 0.05, 0.64), -w / 2 + 0.25 + kw / 2, 0.92, -front + 0.52, 0x8a8478); col(-w / 2 + 0.2, -front + 0.2, -w / 2 + 0.25 + kw, -front + 0.84, 0.95); }
+  P('paint', boxG(0.78, 1.7, 0.7), bedX - 0.6, 0.85, -front + 0.6, 0xb8b09c); col(bedX - 1.0, -front + 0.22, bedX - 0.2, -front + 0.97, 1.7);
+  // bedroom: a bare mattress and piles of clothes
+  P('paint', boxG(1.5, 0.2, 2.0), (bedX + liv) / 2, 0.16, -front + 1.4, 0xa89c80); col((bedX + liv) / 2 - 0.75, -front + 0.4, (bedX + liv) / 2 + 0.75, -front + 2.4, 0.3);
+  P('paint', boxG(1.2, 0.05, 0.9), (bedX + liv) / 2 + 0.1, 0.28, -front + 1.1, 0x5a2a2a, 0.3);
+  // trash everywhere (kept off the way from the front door into the room)
+  const canG = new THREE.CylinderGeometry(0.033, 0.033, 0.12, 7); canG.rotateZ(Math.PI / 2);
+  const clear = (lx, lz) => (Math.abs(lx - doorX) < 1.1 && lz > midZ) || (Math.abs(lx - liv + 0.7) < 0.7 && Math.abs(lz - lvz) < 1.2);
+  for (let i = 0; i < 70; i++) {
+    const lx = -w / 2 + 0.5 + R() * (iw - 1.0), lz = -front + 0.5 + R() * (d - 1.0); if (clear(lx, lz)) continue;
+    const k = R();
+    if (k < 0.45) P('paint', canG, lx, 0.095, lz, [0xc8c8cc, 0x1a4aa8, 0xb01a1a, 0xd8b020, 0x2a6a2a][i % 5], R() * 3);
+    else if (k < 0.6) P('paint', boxG(0.42, 0.045, 0.42), lx, 0.085, lz, 0xb89a6a, R() * 3);
+    else if (k < 0.8) P('paint', planeG(0.3, 0.22, 1, 1), lx, 0.068, lz, [0xe0dcd0, 0xc8c0b0, 0xd8d0b8][i % 3], R() * 3);
+    else if (k < 0.9) P('paint', new THREE.CylinderGeometry(0.035, 0.035, 0.25, 7), lx, 0.185, lz, [0x3a5a2a, 0x5a3a1a][i % 2]);
+    else P('wood', boxG(0.12, 0.03, 0.9 + R()), lx, 0.075, lz, 0x8a7458, R() * 3);
+  }
+  const bag = new THREE.SphereGeometry(0.33, 8, 6); bag.scale(1, 0.78, 1);
+  for (const [lx, lz] of [[liv - 0.5, front - 0.6], [-w / 2 + 0.5, midZ + 0.6], [-w / 2 + 0.6, -front + 1.4], [liv - 0.5, midZ - 0.6]]) P('paint', bag, lx, 0.26, lz, 0x121314);
+}
+function gangHouse(c, kind) {
+  const d = 12, w = 17, rs = roadSpot(c.x, c.z), yard = Math.max(8, rs ? Math.hypot(c.x - rs.x, c.z - rs.z) - d / 2 - 4 : 9);
+  let rec = null, ex = null, hs;
+  HOUSE_STYLE = kind === 'st' ? 'abandoned' : null; BUILDING_ALT = (r, e) => { rec = r; ex = e; };
+  try { hs = buildHouse(c.x, c.z, c.rot, rng(kind === 'st' ? 6606 : 7707), { w, d, brick: kind === 'st', wallTint: kind === 'st' ? 0x8a7a68 : 0xa8a294, roofTint: kind === 'st' ? 0x4a4440 : 0x5a4a3a, yard, interior: true }); }
+  finally { HOUSE_STYLE = null; BUILDING_ALT = null; }
+  reserve(c.x - 22, c.z - 22, c.x + 22, c.z + 22);
+  Object.assign(rec, ex);
+  const S = { x: c.x, z: c.z, rot: c.rot, yard, w, d, rec, drive: { x: hs.driveway[0], z: hs.driveway[1] } };
+  if (kind === 'st') { ST_INT = rec; stExterior(S); } else { NT_INT = rec; ntExterior(S); }
+  return S;
+}
+// boarded windows, a dead lawn, weeds, trash bags, a couch on the grass, gang tags
+function stExterior(S) {
+  const { P, col } = S.rec.L, { w, d, yard } = S, front = d / 2, doorX = S.rec.doorX, garX = w / 2 - 3.6, garW = 6.4, R = rng(616);
+  const board = (lx, lz, ry, wdt) => { P('paint', boxG(wdt + 0.22, 1.5, 0.04), lx, 1.9, lz, 0xc4a678, ry); for (const dy of [-0.42, 0.05, 0.5]) P('paint', boxG(wdt + 0.36, 0.17, 0.035), lx + Math.sin(ry) * 0.035, 1.9 + dy, lz + Math.cos(ry) * 0.035, 0x9a7e56, ry); };
+  for (let wx = -w / 2 + 1.6; wx < garX - garW / 2 - 1.2; wx += 3.0) if (Math.abs(wx - doorX) > 1.8) board(wx, front + 0.1, 0, 1.5);
+  for (let wx = -w / 2 + 2; wx < w / 2 - 1.5; wx += 4.2) board(wx, -front - 0.1, Math.PI, 1.5);
+  board(-w / 2 - 0.1, 0, -Math.PI / 2, 1.3); board(w / 2 + 0.1, -d / 4, Math.PI / 2, 1.2);
+  sprayMat('st_tag', 'SOUTH TEXAS', 'ST', '#2a62d8');
+  P('st_tag', new THREE.PlaneGeometry(4.6, 1.44), garX, 1.4, front + 0.09);
+  P('st_graf', new THREE.PlaneGeometry(2.2, 0.69), -w / 2 - 0.02, 1.0, -front + 2.6, 0xffffff, -Math.PI / 2);
+  for (let i = 0; i < 12; i++) { const sw = 1.5 + R() * 3, sd = 1.2 + R() * 2.4; P('gravel', planeG(sw, sd, sw / 3, sd / 3), -w / 2 - 2 + R() * (w + 4), 0.02 + i * 0.0006, front + 1 + R() * (yard - 1.5), [0x8a7050, 0x7a6448, 0x9a8460][i % 3], R() * 3); }
+  for (let i = 0; i < 70; i++) { const lx = -w / 2 - 3 + R() * (w + 6), lz = -front - 3 + R() * (d + yard + 3); if (lz > -front && lz < front + 0.4 && Math.abs(lx) < w / 2 + 0.4) continue;
+    const hgt = 0.25 + R() * 0.55; P('paint', new THREE.ConeGeometry(0.06 + R() * 0.08, hgt, 4), lx, hgt / 2, lz, [0x6a6a34, 0x8a7a40, 0x5a6a2a, 0x9a8a50][i % 4], R() * 3); }
+  const bag = new THREE.SphereGeometry(0.36, 8, 6); bag.scale(1, 0.76, 1);
+  for (let i = 0; i < 6; i++) P('paint', bag, garX + garW / 2 + 0.8 + (i % 3) * 0.6, 0.27, front + yard - 0.6 - (i >> 1) * 0.55 + (i % 2) * 0.2, 0x121314);
+  couch(S.rec.L, -w / 2 + 2.8, front + 4.6, 0.25, 0x6a5a3c);
+  const tyre = new THREE.TorusGeometry(0.32, 0.12, 6, 12); tyre.rotateX(Math.PI / 2);
+  for (let i = 0; i < 3; i++) P('dark', tyre, w / 2 + 1.3, 0.12 + i * 0.24, front + 1.4, 0x222222);
+  P('dark', tyre, -w / 2 + 1.0, 0.12, front + 7.5, 0x222222); col(w / 2 + 0.9, front + 1.0, w / 2 + 1.7, front + 1.8, 0.8);
+  signMat('st_notres', 256, 128, (g, cw, ch) => { g.fillStyle = '#f2efe6'; g.fillRect(0, 0, cw, ch); g.fillStyle = '#b01818'; g.font = '900 40px Arial'; g.textAlign = 'center'; g.fillText('NO', cw / 2, 46); g.fillText('TRESPASSING', cw / 2, 96); g.strokeStyle = '#b01818'; g.lineWidth = 6; g.strokeRect(6, 6, cw - 12, ch - 12); });
+  P('st_notres', new THREE.PlaneGeometry(0.72, 0.36), doorX + 1.3, 1.25, front + yard - 0.45); P('wood', boxG(0.07, 1.35, 0.05), doorX + 1.3, 0.67, front + yard - 0.49, 0x5a4a34);
+}
+// a lived-in country house: lawn chairs round a cooler, a burn barrel, tires, beer cans, red tags
+function ntExterior(S) {
+  const { P, col } = S.rec.L, { w, d, yard } = S, front = d / 2, garX = w / 2 - 3.6, R = rng(717);
+  sprayMat('nt_tag', 'NORTH TEXAS', 'NT', '#d01c1c');
+  P('nt_tag', new THREE.PlaneGeometry(4.6, 1.44), garX, 1.4, front + 0.09);
+  for (let i = 0; i < 3; i++) chair(S.rec.L, -w / 2 + 1.6 + i * 1.1, front + 3.2 + (i % 2) * 0.4, Math.PI * (0.85 + i * 0.15), [0x2a5a8a, 0x3a6a3a, 0x8a2a2a][i]);
+  P('paint', boxG(0.62, 0.42, 0.42), -w / 2 + 2.7, 0.21, front + 4.4, 0x1a5aa8); P('paint', boxG(0.64, 0.06, 0.44), -w / 2 + 2.7, 0.44, front + 4.4, 0xf2f2ee); col(-w / 2 + 2.35, front + 4.15, -w / 2 + 3.05, front + 4.65, 0.5);
+  P('paint', new THREE.CylinderGeometry(0.3, 0.28, 0.9, 12, 1, true), w / 2 + 1.6, 0.45, front + 3.2, 0x5a3424); P('dark', new THREE.CircleGeometry(0.28, 12), w / 2 + 1.6, 0.6, front + 3.2, 0x1a1210); col(w / 2 + 1.3, front + 2.9, w / 2 + 1.9, front + 3.5, 0.9);
+  const tyre = new THREE.TorusGeometry(0.32, 0.12, 6, 12); tyre.rotateX(Math.PI / 2);
+  for (let i = 0; i < 4; i++) P('dark', tyre, w / 2 + 1.4, 0.12 + i * 0.24, front + 1.2, 0x222222);
+  const canG = new THREE.CylinderGeometry(0.033, 0.033, 0.12, 7); canG.rotateZ(Math.PI / 2);
+  for (let i = 0; i < 26; i++) P('paint', canG, -w / 2 + 0.5 + R() * 6, 0.05, front + 2 + R() * 4, [0xc8c8cc, 0x1a4aa8, 0xb01a1a][i % 3], R() * 3);
+  couch(S.rec.L, -w / 2 + 2.3, front + 1.2, 0, 0x4a5a3a);
+}
+function buildGangHouses(cands, ok) {
+  const S = SAFEHOUSE; if (!S) return;
+  const far = (c, list, r) => list.every(m => Math.hypot(m.x - c.x, m.z - c.z) > r);
+  const clear = c => c.r && Math.abs(Math.sin(2 * c.rot)) < 0.02 && far(c, MANSIONS, 120) && far(c, MIL_BASES, 200) && Math.hypot(c.x - S.x, c.z - S.z) > 150 && (!CEMETERY || Math.hypot(c.x - CEMETERY.x, c.z - CEMETERY.z) > 120);
+  const dS = c => Math.hypot(c.x - S.x, c.z - S.z);
+  for (const c of cands.filter(c => clear(c) && dS(c) > 450 && dS(c) < 1800).sort((a, b) => Math.abs(dS(a) - 800) - Math.abs(dS(b) - 800))) { if (!ok(c, 22)) continue; STH = gangHouse(c, 'st'); break; }
+  // the North Texas live out in Redneck County (round the middle of the map)
+  const nt = cands.filter(c => clear(c) && Math.hypot(c.x - HOME.x, c.z - HOME.z) > 250 && Math.hypot(c.x - PLAYER_START.x, c.z - PLAYER_START.z) > 300 && (!STH || Math.hypot(c.x - STH.x, c.z - STH.z) > 1200)).sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
+  for (const c of nt) { if (!ok(c, 22)) continue; NTH = gangHouse(c, 'nt'); break; }
+}
+{ const f = buildSafehouse; buildSafehouse = function (cands, ok) { const r = f.apply(this, arguments); try { buildGangHouses(cands, ok); } catch (e) { console.warn('gang houses', e); } return r; }; }
+const SW = (lx, lz) => { const [x, z] = ST_INT.L.W(lx, lz); return { x, z }; };
+const NW = (lx, lz) => { const [x, z] = NT_INT.L.W(lx, lz); return { x, z }; };
+
+// ---------------------------------------------------------------- shared bits
+function gangStart(id) {
+  resetWorld(); clearMissionEnts(); clearM2(); clearM3(); clearM4(); clearM5(); clearM6(); clearM7();
+  MS.id = id; MS.free = false; MS.stage = id * 10; MS.t = 0;
+  syncOwned(); W.infinite = true; if (W.cur !== 'fists') equipGun('fists');
+  guard.ko = true; if (guardModel) guardModel.root.visible = false;
+  $('intro').classList.add('hidden'); $('btnRestart').classList.remove('hidden');
+}
+function gangPass(id, sub) {
+  const M = MISSIONS[id];
+  save.missions = save.missions || {}; const replay = !!save.missions[id], earned = replay ? 0 : M.pay;
+  save.cash += earned; save.passed = true; save.missions[id] = true; store.set('sl.save', save);
+  $('passed').querySelector('.sub').textContent = sub;
+  $('passed').querySelector('.money').textContent = replay ? 'REPLAY · NO REWARD' : '+$' + M.pay.toLocaleString('en-US');
+  $('passed').querySelector('.note').textContent = 'Mission ' + id + ' — ' + M.title + ' · Game saved';
+  setObjective(''); AU.passed(); show('passed');
+}
+function poseCrew(list, dt) { for (const a of list) if (a.m.root.visible && !a.ent) poseActor(a, dt, a.pose || {}); }
+// your car in the Fort Worth driveway, nose to the street
+function parkAtSafehouse() { const d = SAFEHOUSE.drive, rs = roadSpot(d.x, d.z), ch = rs ? Math.atan2(rs.x - d.x, rs.z - d.z) : 0; car.set(d.x, d.z, ch); car.vx = car.vz = 0; }
+
+// ---------------------------------------------------------------- MISSION 6
+function startMission6() {
+  if (!STH || !ST_INT || !SAFEHOUSE || !SAFE_INT) { toast('MISSION UNAVAILABLE', 2); return; }
+  AU.musicOff(); fadeOut(() => {
+    gangStart(6);
+    parkAtSafehouse(); const d = SAFEHOUSE.drive;
+    const o = SAFE_INT.outside; P.x = o.x; P.z = o.z; P.h = Math.atan2(d.x - o.x, d.z - o.z); camYaw = P.h + Math.PI; camPitch = 0.22;
+    spawnCrew6();
+    M6.stage = 'intro';
+    startCut([
+      { dur: 4.6, init() { sayNow([['Travis', "Word is the South Texas run the east side."], ['Travis', "If anybody can keep the CSN off me... it's them."]]); }, run(t, dt) { const k = Math.min(1, t / 3.8), x = lerp(o.x, o.x + Math.sin(P.h) * 2.6, k), z = lerp(o.z, o.z + Math.cos(P.h) * 2.6, k); posePlayer(dt, x, z, P.h, { spd: k < 1 ? 1.3 : 0 });
+          cutCam(x + Math.sin(P.h) * 3.2 + Math.cos(P.h) * 1.3, 1.65, z + Math.cos(P.h) * 3.2 - Math.sin(P.h) * 1.3, x, 1.45, z); } },
+    ], () => { show('play'); M6.stage = 'drive'; setObjective('Drive to the <b>South Texas</b> hideout'); P.x += Math.sin(P.h) * 2.6; P.z += Math.cos(P.h) * 2.6; restorePose(player); });
+    show('play'); fadeIn();
+  });
+}
+function spawnCrew6() {
+  const r = ST_INT, rot = STH.rot, dx = r.doorX, f = r.front;
+  const A = SW(dx, f - 4.2), lalo = stMan(0, A.x, A.z, rot); lalo.name = 'Lalo'; M6.crew.push(lalo); M6.lalo = lalo;
+  const B = SW(r.liv - 0.75, r.lvz), b = stMan(1, B.x, B.z, rot - Math.PI / 2); b.pose = { sit: true }; M6.crew.push(b);
+  const C = SW(dx - 2.4, r.midZ + 0.8), c = stMan(2, C.x, C.z, rot + 0.5); M6.crew.push(c);
+}
+function clearM6() { M6.stage = null; M6.crew = []; M6.lalo = null; }
+function m6Target() {
+  if (M6.stage === 'drive') return { x: STH.drive.x, z: STH.drive.z, y: 0 };
+  if (M6.stage === 'walk') { const m = SW(ST_INT.doorX, ST_INT.front - 2.4); return { x: m.x, z: m.z, y: 0 }; }
+  return null;
+}
+function meetScene() {
+  M6.stage = 'meet'; setObjective('');
+  const r = ST_INT, rot = STH.rot, dx = r.doorX, f = r.front, T = SW(dx, f - 2.4), L0 = M6.lalo, face = Math.atan2(L0.x - T.x, L0.z - T.z);
+  L0.h = Math.atan2(T.x - L0.x, T.z - L0.z);
+  startCut([
+    { dur: 3.0, init() { sayNow([['Lalo', "Look who finally showed up."]]); }, run(t, dt) { const k = Math.min(1, t / 1.2), s = SW(dx, f - 1.6 - k * 0.8); posePlayer(dt, s.x, s.z, face, { spd: k < 1 ? 1.1 : 0 }); const c = SW(-r.w / 2 + 0.7, f - 0.7); cutCam(c.x, 2.3, c.z, (s.x + L0.x) / 2, 1.3, (s.z + L0.z) / 2); } },
+    { dur: 5.4, init() { sayNow([['Lalo', "Join our family. We will keep you safe from these cartels, homie."]]); }, run(t, dt) { posePlayer(dt, T.x, T.z, face, {}); const c = SW(dx + 0.55, f - 1.3); cutCam(c.x, 1.68, c.z, L0.x, 1.58, L0.z); } },
+    { dur: 4.4, init() { sayNow([['Travis', "The CSN is after me. I need help."]]); }, run(t, dt) { posePlayer(dt, T.x, T.z, face, {}); const c = SW(dx - 1.05, f - 5.5); cutCam(c.x, 1.7, c.z, T.x, 1.55, T.z); } },
+    { dur: 3.0, init() { sayNow([]); }, run(t, dt) { posePlayer(dt, T.x, T.z, face, {}); const c = SW(r.liv - 0.4, f - 0.5); cutCam(c.x, 2.5 - t * 0.1, c.z, (T.x + L0.x) / 2, 1.2, (T.z + L0.z) / 2); if (t > 2.5) $('fade').classList.add('on'); } },
+  ], () => { M6.stage = 'done'; gangPass(6, "You're South Texas now."); setTimeout(() => $('fade').classList.remove('on'), 400); });
+}
+function updateM6(dt) {
+  if (MS.free || MS.id !== 6) return;
+  poseCrew(M6.crew, dt);
+  if (M2.cut) { updateCut(dt); return; }
+  if (state !== 'play') return;
+  const px = P.inCar ? car.x : P.x, pz = P.inCar ? car.z : P.z;
+  if (M6.stage === 'drive' && Math.hypot(px - STH.x, pz - STH.z) < 32) { M6.stage = 'walk'; sayNow([['Travis', "...This is the place? Looks dead."]]); }
+  if (M6.stage === 'walk') {
+    setObjective(P.inCar ? 'Get out and go <b>inside</b>' : 'Go <b>inside</b>');
+    const m = SW(ST_INT.doorX, ST_INT.front - 2.4); if (!P.inCar && Math.hypot(P.x - m.x, P.z - m.z) < 1.7) meetScene();
+  }
+}
+
+// ---------------------------------------------------------------- MISSION 7
+function vanModel() {
+  if (!M7.van) { const m = buildCar({ kind: 'van', color: 0x1a2a44, physical: false, lite: true, plate: 'TX 7S21' }); M7.van = m; }
+  if (!M7.van.group.parent) scene.add(M7.van.group);
+  return M7.van;
+}
+function placeVan(x, z, h) { const g = vanModel().group; g.position.set(x, 0, z); g.rotation.y = h; M7.vx = x; M7.vz = z; M7.vh = h; }
+// the van as a road obstacle and a wall while it's parked
+function parkVan(on) {
+  if (M7.col) { M7.col.on = false; M7.col = null; } M7.obs = null; if (!on) return;
+  const v = M7.van, L = v.L || 5.2, Wd = v.W || 2.0, ex = Math.abs(Math.sin(M7.vh)) * L / 2 + Math.abs(Math.cos(M7.vh)) * Wd / 2, ez = Math.abs(Math.cos(M7.vh)) * L / 2 + Math.abs(Math.sin(M7.vh)) * Wd / 2;
+  const key = Math.round(M7.vx) + ',' + Math.round(M7.vz);
+  M7.col = M7.cols[key] || (M7.cols[key] = addCol(M7.vx - ex, M7.vz - ez, M7.vx + ex, M7.vz + ez, 2.2, 'car')); M7.col.on = true;
+  M7.obs = { x: M7.vx, z: M7.vz, h: M7.vh, spd: 0, len: L, car: true };
+}
+{ const f = aiObstacles; aiObstacles = function () { const r = f.apply(this, arguments); if (M7.obs && r[r.length - 1] !== M7.obs) r.push(M7.obs); return r; }; }
+// van frame: forward, right, and which side the North Texas house is on
+function vanFrame() { const h = M7.vh, fx = Math.sin(h), fz = Math.cos(h), rx = Math.cos(h), rz = -Math.sin(h); return { fx, fz, rx, rz }; }
+function vanPt(along, side, s = 1) { const F = vanFrame(); return { x: M7.vx + F.fx * along + F.rx * side * s, z: M7.vz + F.fz * along + F.rz * side * s }; }
+// three of the crew lean out of the windows on the house side
+function shooterPose(dt, aim) {
+  const v = M7.van, Wd = (v.W || 2.0) / 2, s = M7.side, F = vanFrame(), face = Math.atan2(F.rx * s, F.rz * s);
+  [0.7, -0.5, -1.6].forEach((al, i) => { const a = M7.crew[i]; if (!a) return; const p = vanPt(al, Wd - 0.5, s); a.x = p.x; a.z = p.z; a.y = 0.12; a.h = face + (i - 1) * 0.12; a.aim = aim; a.m.root.visible = true; a.pose = {}; });
+}
+function ntSpot() { const rs = roadSpot(NT_INT.outside.x, NT_INT.outside.z) || { x: NT_INT.outside.x, z: NT_INT.outside.z, h: NTH.rot + Math.PI / 2 }; return rs; }
+function startMission7() {
+  if (!STH || !ST_INT || !NTH || !NT_INT || !SAFEHOUSE) { toast('MISSION UNAVAILABLE', 2); return; }
+  AU.musicOff(); fadeOut(() => {
+    gangStart(7);
+    parkAtSafehouse();
+    const r = ST_INT, rot = STH.rot, dx = r.doorX, f = r.front;
+    // the van in the hideout's driveway, nose to the street
+    const d = STH.drive, rs = roadSpot(d.x, d.z), vh = rs ? Math.atan2(rs.x - d.x, rs.z - d.z) : rot; placeVan(d.x, d.z, vh); parkVan(true);
+    // the crew in the living room
+    const spots = [[dx, f - 4.2, 0], [dx - 1.6, f - 3.4, Math.PI / 2], [dx + 1.4, f - 3.8, -Math.PI / 2 - 0.4], [r.liv - 0.75, r.lvz, -Math.PI / 2]];
+    spots.forEach(([lx, lz, lh], i) => { const p = SW(lx, lz), a = stMan(i, p.x, p.z, rot + lh, i < 3 ? 'ak' : null); if (i === 3) a.pose = { sit: true }; M7.crew.push(a); });
+    M7.crew[0].name = 'Lalo';
+    const T = SW(dx, f - 2.5); P.x = T.x; P.z = T.z; P.h = rot + Math.PI; camYaw = P.h + Math.PI; camPitch = 0.22;
+    M7.stage = 'intro'; rideOut();
+    show('play'); fadeIn();
+  });
+}
+function rideOut() {
+  const r = ST_INT, dx = r.doorX, f = r.front, T = SW(dx, f - 2.5), L0 = M7.crew[0], face = Math.atan2(L0.x - T.x, L0.z - T.z);
+  L0.h = Math.atan2(T.x - L0.x, T.z - L0.z);
+  const outs = [SW(dx, f + 1.2), SW(dx + 0.9, f + 0.4), SW(dx - 0.9, f + 0.4), SW(dx, f - 0.4)];
+  const n = NT_INT, nr = NTH.rot;
+  let spot = null, start = null, vanT = 0;
+  const vanGo = (dt) => { vanT += dt; const k = Math.min(1, vanT / 7), e = 1 - (1 - k) * (1 - k); placeVan(lerp(start.x, spot.x, e), lerp(start.z, spot.z, e), spot.h); hideTravis(dt); };
+  startCut([
+    { dur: 4.4, init() { sayNow([['Lalo', "Let's go pull up on the North Texas."]]); }, run(t, dt) { posePlayer(dt, T.x, T.z, face, {}); const c = SW(dx + 0.55, f - 1.3); cutCam(c.x, 1.68, c.z, L0.x, 1.58, L0.z); } },
+    { dur: 2.6, init() { sayNow([['South Texas', "Let's ride, homie!"]]); M7.crew[3].pose = {}; }, run(t, dt) { posePlayer(dt, T.x, T.z, face, {}); const c = SW(-r.w / 2 + 0.7, f - 0.7); cutCam(c.x, 2.3, c.z, (T.x + L0.x) / 2, 1.3, (T.z + L0.z) / 2); } },
+    { dur: 4.6, init() { M7.crew.forEach((a, i) => { a.x = outs[i].x; a.z = outs[i].z; }); }, run(t, dt) {
+        const back = vanPt(-(M7.van.L || 5.2) / 2 - 0.6, 0);
+        M7.crew.forEach((a, i) => { if (t > i * 0.35) walkTo(a, back.x + (i - 1.5) * 0.6, back.z, 2.0, dt); else a.spd = 0; });
+        const tp = SW(dx, f + 2.2 + t * 0.9); posePlayer(dt, tp.x, tp.z, Math.atan2(M7.vx - tp.x, M7.vz - tp.z), { spd: 1.6 });
+        const c = SW(dx - 5, f + Math.min(STH.yard, 14) - 1); cutCam(c.x, 2.0, c.z, (tp.x + M7.vx) / 2, 1.2, (tp.z + M7.vz) / 2); if (t > 4.0) $('fade').classList.add('on'); } },
+    { dur: 4.6, init() { parkVan(false); M7.crew.forEach(a => { a.m.root.visible = false; a.spd = 0; });
+        const rs = ntSpot(); spot = { x: rs.x, z: rs.z, h: rs.h }; start = { x: rs.x - Math.sin(rs.h) * 70, z: rs.z - Math.cos(rs.h) * 70 }; vanT = 0; placeVan(start.x, start.z, spot.h);
+        M7.side = Math.sign((NTH.x - rs.x) * Math.cos(rs.h) - (NTH.z - rs.z) * Math.sin(rs.h)) || 1;
+        spawnYard7(); setTimeout(() => $('fade').classList.remove('on'), 60);
+        sayNow([['Lalo', "That's their spot up there. Red rags, every one of 'em."]]); },
+      run(t, dt) { vanGo(dt); const F = vanFrame(), s = -M7.side; cutCam(M7.vx + F.rx * s * 5.5 + F.fx * 4.5, 1.4, M7.vz + F.rz * s * 5.5 + F.fz * 4.5, M7.vx, 1.1, M7.vz); } },
+    { dur: 3.0, init() { sayNow([['North Texas', "Who the hell is that?"]]); }, run(t, dt) { vanGo(dt); M7.yard.forEach((a, i) => { if (t > 0.6 + i * 0.15) a.h += wrapA(Math.atan2(M7.vx - a.x, M7.vz - a.z) - a.h) * Math.min(1, dt * 4); });
+        const c = NW(n.doorX + 0.3, n.front + 2.3), l = NW(n.doorX - 0.5, n.front + NTH.yard + 3); cutCam(c.x, 1.75, c.z, l.x, 1.1, l.z); } },
+    { dur: 4.6, init() { sayNow([['Lalo', "SOUTH TEXAS!"]]); shooterPose(0, 1); M7.fireT = 0; M7.shotI = 0; CUT.shake = 0.12; },
+      run(t, dt) { vanGo(dt); shooterPose(dt, 1); driveBy(t, dt);
+        if (t < 2.3) { const c = NW(n.w / 2 - 2, n.front + 2.5); cutCam(c.x, 1.3, c.z, M7.vx, 1.5, M7.vz); }
+        else { const F = vanFrame(), s = M7.side, c = vanPt(-4.2, -2.2, s); cutCam(c.x, 3.0, c.z, M7.vx + F.rx * s * 9, 1.0, M7.vz + F.rz * s * 9); } } },
+    { dur: 3.6, init() { sayNow([['Lalo', "Travis! Get in that house and take their money!"]]); }, run(t, dt) { hideTravis(dt); shooterPose(dt, 0.4); const L1 = M7.crew[0], s = M7.side, c = vanPt(1.6, 2.9, s); cutCam(c.x, 1.85, c.z, L1.x, 1.9, L1.z); } },
+  ], () => { setupFight7(); });
+}
+function hideTravis(dt) { posePlayer(dt, M7.vx, M7.vz, M7.vh, {}); player.root.visible = false; }
+// the North Texas hanging out in their yard
+function spawnYard7() {
+  const n = NT_INT, nr = NTH.rot, dx = n.doorX, f = n.front;
+  [[dx - 2.0, f + 3.6, 0.3], [dx + 0.6, f + 5.2, -0.2], [dx - 3.6, f + 6.4, 0.6], [n.w / 2 - 4.6, f + 4.2, -0.5], [dx + 2.6, f + 2.6, 0.1]].forEach(([lx, lz, lh], i) => {
+    const p = NW(lx, lz), a = ntMan(i, p.x, p.z, nr + lh, i === 1 || i === 3 ? 'ak' : null); M7.yard.push(a); });
+  if (!M7.pickup) { const m = buildCar({ kind: 'pickup', color: 0x7a4a2a, physical: false, lite: true, plate: 'NT 4X4' }); if (m.driver) m.driver.visible = false; M7.pickup = m.group; }
+  const pp = NW(n.w / 2 - 3.6, f + 3.2); M7.pickup.position.set(pp.x, 0, pp.z); M7.pickup.rotation.y = nr + Math.PI; if (!M7.pickup.parent) scene.add(M7.pickup);
+}
+// the drive-by: rounds from three windows, the whole yard goes down at once
+function driveBy(t, dt) {
+  M7.fireT -= dt;
+  if (t > 0.25 && t < 3.4 && M7.fireT <= 0) {
+    M7.fireT = 0.075; const a = M7.crew[M7.shotI++ % 3], live = M7.yard.filter(q => !q.ent);
+    const tg = live.length ? live[(Math.random() * live.length) | 0] : (() => { const p = NW(NT_INT.doorX + (Math.random() - 0.5) * 8, NT_INT.front + 0.3); return { x: p.x, z: p.z }; })();
+    shotFX({ x: a.x + Math.sin(a.h) * 0.8, y: 1.62, z: a.z + Math.cos(a.h) * 0.8 }, { x: tg.x + (Math.random() - 0.5) * 0.6, y: 0.6 + Math.random() * 1.3, z: tg.z + (Math.random() - 0.5) * 0.6 }, 'rifle');
+  }
+  [0.45, 0.7, 0.95, 1.25, 1.55].forEach((tt, i) => { const q = M7.yard[i]; if (q && !q.ent && t > tt) shootDown(q, i % 2 ? 'head' : 'chest', M7.crew[i % 3]); });
+  for (const q of M7.yard) if (!q.ent) q.aim = Math.min(1, (q.aim || 0) + dt * 2);
+}
+function setupFight7() {
+  const n = NT_INT, s = M7.side || 1, v = M7.van;
+  if (!M7.van || !M7.van.group.parent) { const rs = ntSpot(); placeVan(rs.x, rs.z, rs.h); M7.side = Math.sign((NTH.x - rs.x) * Math.cos(rs.h) - (NTH.z - rs.z) * Math.sin(rs.h)) || 1; }
+  parkVan(true); shooterPose(0, 0.3); if (M7.crew[3]) M7.crew[3].m.root.visible = false;
+  const p = vanPt(-0.9, (v.W || 2.0) / 2 + 1.1, M7.side), face = Math.atan2(NTH.x - p.x, NTH.z - p.z);
+  P.x = p.x; P.z = p.z; P.h = face; P.inCar = false; camYaw = face + Math.PI; camPitch = 0.2; restorePose(player); player.root.visible = true;
+  W.has.glock = true; equipGun('glock');
+  // four of them inside, pistols out
+  const { w, front, midZ, bedX, liv, iw, cx, lvz } = n, R = rng(77);
+  const spots = [[cx - iw / 2 + 1.3, front - 1.2], [liv - 0.8, midZ + 0.8], [(-w / 2 + bedX) / 2 - 1.2, -front + 1.8], [(bedX + liv) / 2 - 0.5, midZ - 1.0]];
+  const door = NW(n.doorX, front);
+  M7.nt = spots.map(([lx, lz], i) => {
+    const q = NW(lx, lz), h = Math.atan2(door.x - q.x, door.z - q.z), a = ntMan(i + 1, q.x, q.z, h, null);
+    const G = i === 2 ? buildAK() : buildGlock(); mountGun(a.m, G); M2.actors = M2.actors.filter(z => z !== a);
+    const e = { m: a.m, x: q.x, z: q.z, h, kind: 'thug', armed: true, gun: G, state: 'idle', t: 0, y: 0, vx: 0, vz: 0, fall: 0, spd: 0, hp: 3, dead: false, alerted: false, clutch: 0, stagger: 0, cool: 0.8 + R(), aim: 0, cone: 1.3, distract: 1, home: [q.x, q.z], homeH: h, lookPh: R() * 6, look: 0.6, aware: 0.4 };
+    MS2.ents.push(e); return e;
+  });
+  // their money: a duffel bag of cash on the coffee table
+  if (!M7.duffel) {
+    const g = new THREE.Group(), bagM = std({ color: 0x15161a, roughness: 0.8 }), cash = std({ color: 0x5a8a4a, roughness: 0.7 }), band = std({ color: 0xe8e0c8, roughness: 0.6 });
+    const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.42, 4, 10), bagM); b.rotation.z = Math.PI / 2; b.scale.set(1, 1, 0.85); b.position.y = 0.16; g.add(b);
+    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.015, 6, 14, Math.PI), bagM); strap.position.y = 0.3; g.add(strap);
+    for (let i = 0; i < 5; i++) { const c = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.07), cash); c.position.set(-0.18 + i * 0.09, 0.3, 0.06); c.rotation.y = (i - 2) * 0.2; g.add(c); const bb = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.052, 0.072), band); bb.position.copy(c.position); bb.rotation.y = c.rotation.y; g.add(bb); }
+    M7.duffel = g;
+  }
+  const dp = NW(cx - 0.6, lvz); M7.duffel.position.set(dp.x, 0.79, dp.z); M7.duffel.rotation.y = NTH.rot; M7.duffel.visible = true; if (!M7.duffel.parent) scene.add(M7.duffel);
+  M7.stage = 'fight'; setCheckpoint(7, 'house', 'The North Texas house'); show('play');
+  setObjective('Kill the <b>North Texas</b> inside (0/4)');
+}
+function returnRide() {
+  M7.stage = 'ride'; setObjective(''); parkVan(false);
+  const n = NT_INT, from = { x: M7.vx, z: M7.vz, h: M7.vh }; let vt = 0, home = null, hstart = null;
+  startCut([
+    { dur: 3.4, init() { sayNow([['Lalo', "You got it? Go, go, go!"]]); }, run(t, dt) { vt += dt; const k = Math.max(0, vt - 0.6), dd = k * k * 3; placeVan(from.x + Math.sin(from.h) * dd, from.z + Math.cos(from.h) * dd, from.h); hideTravis(dt); shooterPose(dt, 0);
+        const c = NW(n.doorX, n.front + NTH.yard - 2); cutCam(c.x, 1.6, c.z, M7.vx, 1.2, M7.vz); if (t > 2.9) $('fade').classList.add('on'); } },
+    { dur: 6.0, init() { M7.crew.forEach(a => { a.m.root.visible = false; }); for (const q of M7.yard) if (q.ent) q.ent.m.root.visible = false;
+        const d = STH.drive, rs = roadSpot(d.x, d.z) || { x: d.x, z: d.z, h: STH.rot + Math.PI / 2 }; home = { x: rs.x, z: rs.z, h: rs.h }; hstart = { x: rs.x - Math.sin(rs.h) * 50, z: rs.z - Math.cos(rs.h) * 50 }; vt = 0;
+        placeVan(hstart.x, hstart.z, home.h); setTimeout(() => $('fade').classList.remove('on'), 60); sayNow([]); },
+      run(t, dt) { vt += dt; const k = Math.min(1, vt / 4.2), e = 1 - (1 - k) * (1 - k); placeVan(lerp(hstart.x, home.x, e), lerp(hstart.z, home.z, e), home.h);
+        const c = SW(ST_INT.doorX - 3, ST_INT.front + Math.min(STH.yard, 14) - 2);
+        if (t < 4.4) { hideTravis(dt); cutCam(c.x, 1.7, c.z, M7.vx, 1.2, M7.vz); }
+        else { const sd = Math.sign((STH.x - home.x) * Math.cos(home.h) - (STH.z - home.z) * Math.sin(home.h)) || 1, tp = vanPt(-0.6, 2.4, sd), lp = vanPt(0.8, 2.6, sd), L1 = M7.crew[0];
+          if (!M7.out) { M7.out = true; L1.x = lp.x; L1.z = lp.z; L1.y = 0; L1.aim = 0; L1.m.root.visible = true; L1.h = Math.atan2(tp.x - lp.x, tp.z - lp.z); sayNow([['Lalo', "Five racks, homie. Welcome to the family."]]); }
+          posePlayer(dt, tp.x, tp.z, Math.atan2(lp.x - tp.x, lp.z - tp.z), {}); const cc = vanPt(-0.2, 5.4, sd); cutCam(cc.x, 1.7, cc.z, (tp.x + lp.x) / 2, 1.5, (tp.z + lp.z) / 2); if (t > 5.5) $('fade').classList.add('on'); } } },
+  ], () => { M7.stage = 'done'; gangPass(7, 'Welcome to the family.'); setTimeout(() => $('fade').classList.remove('on'), 400); });
+}
+function clearM7() {
+  M7.stage = null; M7.crew = []; M7.yard = []; M7.nt = []; M7.out = false; parkVan(false);
+  if (M7.van && M7.van.group.parent) M7.van.group.parent.remove(M7.van.group);
+  if (M7.pickup && M7.pickup.parent) M7.pickup.parent.remove(M7.pickup);
+  if (M7.duffel && M7.duffel.parent) M7.duffel.parent.remove(M7.duffel);
+}
+function m7Target() {
+  if (M7.stage === 'fight') { const live = M7.nt.filter(e => !e.dead); const inside = INTERIORS.some(I => P.x > I.x1 && P.x < I.x2 && P.z > I.z1 && P.z < I.z2);
+    if (!inside) return { x: NT_INT.door.x, z: NT_INT.door.z, y: 0 }; const e = live[0]; return e ? { x: e.x, z: e.z, y: 0 } : null; }
+  if (M7.stage === 'money' && M7.duffel) return { x: M7.duffel.position.x, z: M7.duffel.position.z, y: 0.8 };
+  if (M7.stage === 'back') return { x: M7.vx, z: M7.vz, y: 0 };
+  return null;
+}
+function updateM7(dt) {
+  if (MS.free || MS.id !== 7) return;
+  poseCrew(M7.crew, dt);
+  if (M2.cut) { updateCut(dt); return; }
+  if (state !== 'play') return;
+  if (M7.stage === 'fight') { const dead = M7.nt.filter(e => e.dead).length; setObjective('Kill the <b>North Texas</b> inside (' + dead + '/4)');
+    if (dead >= 4) { M7.stage = 'money'; setObjective('Take their <b>money</b>'); sayNow([['Travis', "Where's the money at..."]]); } }
+  if (M7.stage === 'money' && M7.duffel && !P.inCar && Math.hypot(P.x - M7.duffel.position.x, P.z - M7.duffel.position.z) < 1.6) {
+    M7.duffel.visible = false; M7.stage = 'back'; toast('MONEY TAKEN', 2); AU.beep && AU.beep(880, 0.12, 'square', 0.15);
+    setObjective('Get back to the <b>van</b>'); sayNow([['Travis', "Got it. Back to the van."]]);
+  }
+  if (M7.stage === 'back' && !P.inCar && Math.hypot(P.x - M7.vx, P.z - M7.vz) < 4.2) returnRide();
+}
+
+// ---------------------------------------------------------------- hooks
+animated.push({ u(dt) { updateM6(dt); updateM7(dt); } });
+{ const rw = resetWorld; resetWorld = function () { clearM6(); clearM7(); return rw.apply(this, arguments); }; }
+{ const sm = startMission; startMission = function (id) { if (id === 6 || id === 7) { clearCheckpoint(); if (id === 6) startMission6(); else startMission7(); return; } return sm.apply(this, arguments); }; }
+{ const mt = missionTarget; missionTarget = function () { if (!MS.free && MS.id === 6) return m6Target(); if (!MS.free && MS.id === 7) return m7Target(); return mt(); }; }
+{ const rl = refreshMissionList; refreshMissionList = function () { const r = rl.apply(this, arguments); const ms = save.missions || {};
+    for (const [id, need] of [[6, 5], [7, 6]]) { const b = $('mBtn' + id); if (!b) continue; const open = !!ms[need]; b.classList.toggle('locked', !open); b.querySelector('.st').textContent = ms[id] ? 'PASSED' : open ? '' : 'LOCKED'; }
+    return r; }; }
+{ const rc = retryCheckpoint; retryCheckpoint = function () {
+    if (CHK.id !== 7 || CHK.at !== 'house') return rc.apply(this, arguments);
+    AU.musicOff(); fadeOut(() => {
+      CHK.restoring = true;
+      try { gangStart(7); parkAtSafehouse(); show('play');
+        [0, 1, 2, 3].forEach(i => { const a = stMan(i, 0, 0, 0, i < 3 ? 'ak' : null); M7.crew.push(a); }); M7.crew[0].name = 'Lalo';
+        const rs = ntSpot(); placeVan(rs.x, rs.z, rs.h); M7.side = Math.sign((NTH.x - rs.x) * Math.cos(rs.h) - (NTH.z - rs.z) * Math.sin(rs.h)) || 1;
+        setupFight7(); sayNow([['Lalo', "Get in there, homie. Take their money."]]); fadeIn();
+      } finally { CHK.restoring = false; }
+    });
+  }; }
+EXT.m6 = () => { if (!(save.missions || {})[5]) { toast('PASS MISSION 5 FIRST', 1.6); return; } MS.next = 6; fillBrief(6); show('brief'); };
+EXT.m7 = () => { if (!(save.missions || {})[6]) { toast('PASS MISSION 6 FIRST', 1.6); return; } MS.next = 7; fillBrief(7); show('brief'); };
+window.__M6 = M6; window.__M7 = M7; window.__gang = () => ({ STH, NTH, st: ST_INT && [ST_INT.door.x, ST_INT.door.z], nt: NT_INT && [NT_INT.door.x, NT_INT.door.z] });
 // ============================================================================
 //  SOUND FIXES
 //  - a limiter on the master output: many guns at once used to add up past
