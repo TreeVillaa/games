@@ -5,6 +5,9 @@ This repo is a collection of small browser games, published by Vercel from the `
 Live site: https://games-smoky-mu.vercel.app
 
 ## Layout
+- **The site opens straight to Chess** (owner's request): the top-level `index.html` redirects to
+  `chess/` unless the address has `?all` (e.g. `/?all` shows the game shelf). Chess has no "← Games"
+  link on purpose, so players stay in Chess. Other games still get a shelf card and a "← Games" link.
 - `index.html` (top level) — the home page. It lists every game as a big tappable card.
 - `<folder>/index.html` — one game per folder, e.g. `block-dodge/index.html`.
 - `api/chess.js` — the online server for Chess (accounts, friends, leaderboard, live games). Runs as a
