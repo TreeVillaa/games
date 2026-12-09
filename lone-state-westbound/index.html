@@ -13,6 +13,7 @@
     -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
     overscroll-behavior: none; touch-action: none;
   }
+  * { -webkit-touch-callout: none; }
   canvas#c { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; touch-action: none; }
   .hidden { display: none !important; }
   /* the way back to the game list only shows on the owner's own devices (ones that have opened the home page) */
@@ -520,7 +521,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.09-0523</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.09-0533</div>
   </div>
 </div>
 
@@ -14924,6 +14925,43 @@ window.__TSONG = TSONG;
     themeUI();
   };
   if (window.__splashDone || !$('splash')) setTimeout(go, 50); else addEventListener('sl-splash-done', go, { once: true });
+}
+
+// ============================================================================
+//  TOUCH SAFETY NET (iPhone Safari): a finger lifted during a hitch, or slid
+//  off the screen edge into the back-swipe, can lose its pointerup and leave
+//  the joystick held. Touch events always list the fingers still down, so on
+//  every lift we let go of anything that no finger is holding any more.
+{
+  const KEYS = ['act', 'sprint', 'gas', 'brake', 'hand', 'punch', 'crouch', 'left', 'right', 'aim', 'reload', 'weapon', 'stomp', 'jump'];
+  const dropJoy = () => { if (touch.joy) { touch.joy = null; touch.jx = touch.jy = 0; $('joyBase').style.display = 'none'; } };
+  const dropAll = () => { dropJoy(); touch.cam = null; for (const k of KEYS) touch[k] = false; for (const b of document.querySelectorAll('#touch .on')) b.classList.remove('on'); };
+  const held = (list, x, y, r) => { for (let i = 0; i < list.length; i++) { const t = list[i]; if (Math.hypot(t.clientX - x, t.clientY - y) < r) return true; } return false; };
+  const sweep = e => {
+    const t = e.touches;
+    if (!t.length) { dropAll(); return; }
+    if (touch.joy && !held(t, touch.joy.lx ?? touch.joy.x, touch.joy.ly ?? touch.joy.y, 140)) dropJoy();
+    if (touch.cam && !held(t, touch.cam.x, touch.cam.y, 220)) touch.cam = null;
+  };
+  document.addEventListener('touchend', sweep, { passive: true });
+  document.addEventListener('touchcancel', sweep, { passive: true });
+  // remember where the joystick finger is, for the check above
+  addEventListener('pointermove', e => { if (touch.joy && e.pointerId === touch.joy.id) { touch.joy.lx = e.clientX; touch.joy.ly = e.clientY; } }, true);
+  // a new finger on the left half always takes the joystick, even if an old one got stuck
+  addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse' && state === 'play' && touch.joy && touch.joy.id !== e.pointerId && e.clientX < innerWidth * 0.42 && !(e.target.closest && e.target.closest('.tb, #pauseBtn, #phoneBtn, #mapWrap'))) dropJoy(); }, true);
+  // leaving the page (app switch, notification, lock) lets go of everything
+  addEventListener('blur', dropAll); addEventListener('pagehide', dropAll); document.addEventListener('visibilitychange', () => { if (document.hidden) dropAll(); });
+  // no rubber-band scrolling, pinch zoom or double-tap zoom while playing (menus that scroll still can)
+  document.addEventListener('touchmove', e => { if (e.cancelable && !(e.target.closest && e.target.closest('.card, .phone'))) e.preventDefault(); }, { passive: false });
+  for (const ev of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(ev, e => e.preventDefault(), { passive: false });
+  window.__touchSweep = sweep;
+}
+// Safari fires resize over and over while its toolbar slides; only resize the 3D view once per frame and only if the size really changed
+{
+  let pend = false, lw = innerWidth, lh = innerHeight;
+  removeEventListener('resize', resize);
+  addEventListener('resize', () => { if (pend) return; pend = true; requestAnimationFrame(() => { pend = false; if (innerWidth === lw && innerHeight === lh) return; lw = innerWidth; lh = innerHeight; resize(); }); });
+  addEventListener('orientationchange', () => setTimeout(() => { lw = innerWidth; lh = innerHeight; resize(); }, 300));
 }
 
 </script>
