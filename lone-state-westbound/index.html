@@ -424,7 +424,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.08-0507</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.09-0154</div>
   </div>
 </div>
 
@@ -14500,7 +14500,77 @@ for (const [k, vi] of [['burst', 5], ['blast', 3], ['tone', 4]]) {
   }; }
 // screams are big (about 20 nodes each): a few at a time is plenty
 { const s0 = AU.scream; let n = 0; AU.scream = function () { if (n >= (LITE ? 2 : 3)) return; n++; setTimeout(() => { n--; }, 1700); return s0.apply(this, arguments); }; }
-window.__AUV = () => ({ vo: AU.vo, peak: AU.voPeak, skip: AU.voSkip });
+window.__AUV = () => ({ vo: AU.vo, peak: AU.voPeak, skip: AU.voSkip }); window.__AUgun = (...a) => AU.gun(...a);
+
+// ============================================================================
+//  GUNSHOTS v3 — pre-rendered. A live gunshot used to be ~25 layered voices
+//  (snap, crack, body, thump, slide, casing, tails, echo slaps), each with
+//  reverb sends. In a firefight that was hundreds of nodes; phones could not
+//  mix them in time, so the sound crackled and stuttered, and the voice budget
+//  and the shot throttle dropped layers and whole shots. Now each kind of shot
+//  (pistol / rifle / shotgun / magnum, indoors or out, close or far) is
+//  rendered ONCE in the background with the same synth and reverb, and every
+//  shot after that is a single buffer + gain (+ pan): ~20x cheaper.
+// ============================================================================
+const SHOT = { buf: {}, busy: {}, rate: 24000 };
+function shotSynth(F, kind, near, indoor) {
+  const K = { pistol: [1, 1, 1, 1], magnum: [1.35, 0.75, 1.3, 0.8], shotgun: [1.5, 0.55, 1.7, 0.6], rifle: [1.6, 1.2, 1.5, 0.7] }[kind] || [1, 1, 1, 1];
+  const a = K[0], t = 0.01, far = 1 - near, wet = indoor ? 0.6 : 0.4;
+  F.blast(t, 0.012, 9000, 1.0 * a * (0.5 + near * 0.5), 0.05, 14);
+  F.burst(t, 0.03, 'highpass', 2600, 0.7, 0.9 * a * (0.4 + near * 0.6), 0.1);
+  F.blast(t + 0.002, (indoor ? 0.32 : 0.22) * K[2], (2400 - far * 1600) * K[1], 0.95 * a, wet, 6);
+  F.tone(t, 0.26 * K[2], 'sine', 120 * K[3], 0.9 * a, 34, wet * 0.6);
+  F.tone(t, 0.12, 'triangle', 240, 0.25 * a, 80, 0.1);
+  if (near > 0.2) {
+    F.burst(t + 0.016, 0.035, 'bandpass', 3800, 9, 0.24 * a, 0.05);
+    F.burst(t + 0.048, 0.03, 'bandpass', 2500, 11, 0.2 * a, 0.05);
+    F.ring(t + 0.05, 4600, 18, 0.08 * a, 0.08, 0.05);
+    F.casing(t, a * near);
+  }
+  if (kind === 'shotgun') { F.blast(t + 0.004, 0.5, 700, 0.9 * a, wet, 10); F.tone(t, 0.45, 'sine', 62, 0.9 * a, 28, wet); F.burst(t, 0.09, 'lowpass', 1400, 0.7, 0.6 * a, 0.2); }
+  else if (kind === 'rifle') { F.burst(t, 0.012, 'highpass', 5200, 0.6, 1.1 * a, 0.05); F.blast(t + 0.003, 0.6, 1100, 0.7 * a, wet + 0.15, 9); F.tone(t, 0.32, 'sine', 80, 0.7 * a, 30, wet);
+    for (let k = 0; k < 4; k++) F.blast(t + 0.35 + k * 0.32, 0.6, 600 - k * 90, 0.22 * a / (k + 1), 0.7, 3); }
+  else if (kind === 'magnum') { F.blast(t + 0.003, 0.4, 1300, 0.75 * a, wet, 9); F.tone(t, 0.36, 'sine', 70, 0.85 * a, 32, wet); F.ring(t + 0.02, 3100, 20, 0.12 * a, 0.25, 0.2); }
+  else F.burst(t, 0.018, 'bandpass', 3400, 1.2, 0.45 * a, 0.08);
+  if (!indoor) for (let k = 0; k < 3; k++) { const dt = 0.14 + k * (0.18 + Math.random() * 0.12); F.blast(t + dt, 0.35 + k * 0.1, 900 - k * 200, 0.32 * a / (k + 1.2), 0.5, 4); }
+}
+function renderShot(key) {
+  if (SHOT.buf[key] || SHOT.busy[key] || !AU.ctx || !AU.noise) return;
+  SHOT.busy[key] = true;
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext; if (!OAC) return;
+  const [kind, io, nf] = key.split('|'), indoor = io === 'i', near = nf === 'n' ? 1 : 0.1, R = SHOT.rate;
+  let off; try { off = new OAC(2, Math.ceil(R * (indoor ? 1.8 : kind === 'rifle' ? 3.6 : 3.0)), R); } catch (e) { return; }
+  const ir = (sec, decay, pre = 0) => { const n = Math.floor(R * sec), b = off.createBuffer(2, n, R); for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); for (let i = 0; i < n; i++) { const tt = i / n; d[i] = i < pre * R ? 0 : (Math.random() * 2 - 1) * Math.pow(1 - tt, decay) * (0.6 + 0.4 * Math.sin(i * 0.002 + ch)); } } return b; };
+  const bus = off.createGain(); bus.connect(off.destination);
+  const rv = off.createConvolver(); rv.buffer = indoor ? ir(0.7, 3.5) : ir(2.6, 2.6, 0.02); rv.connect(bus);
+  let echo = null; if (!indoor) { echo = off.createDelay(1); echo.delayTime.value = 0.38; const eg = off.createGain(); eg.gain.value = 0.22; const ef = off.createBiquadFilter(); ef.type = 'lowpass'; ef.frequency.value = 1400; echo.connect(ef); ef.connect(eg); eg.connect(bus); }
+  const F = Object.create(AU); F.ctx = off; F.vo = 0; F.voPeak = 0; F.voSkip = 0;
+  F.out = function (node, wet = 0.35) { node.connect(bus); if (wet < 0.06) return; const s = off.createGain(); s.gain.value = wet; node.connect(s); s.connect(rv); if (echo) { const e = off.createGain(); e.gain.value = wet * 0.6; node.connect(e); e.connect(echo); } };
+  try { shotSynth(F, kind, near, indoor); } catch (e) { console.warn('shot render', e); return; }
+  const done = b => { // trim the silent end so each buffer is as small as it can be
+    const L = b.getChannelData(0), Rr = b.getChannelData(1); let n = L.length; while (n > 1 && Math.abs(L[n - 1]) < 0.0007 && Math.abs(Rr[n - 1]) < 0.0007) n--;
+    const out = AU.ctx.createBuffer(2, n + 32, R); out.getChannelData(0).set(L.subarray(0, n)); out.getChannelData(1).set(Rr.subarray(0, n)); SHOT.buf[key] = out; };
+  try { const p = off.startRendering(); if (p && p.then) p.then(done, () => { }); else off.oncomplete = e => done(e.renderedBuffer); } catch (e) { }
+}
+// warm up the common ones a moment after the sound starts, one at a time
+{ const init1 = AU.init; AU.init = function () { const first = !this.ctx, r = init1.apply(this, arguments);
+    if (first && this.ctx) { const keys = ['pistol|o|n', 'rifle|o|f', 'rifle|o|n', 'pistol|o|f', 'pistol|i|n', 'rifle|i|n'], go = () => { const k = keys.shift(); if (!k) return; renderShot(k); setTimeout(go, 250); }; setTimeout(go, 1500); }
+    return r; }; }
+{ const synth = AU.gun, _v = new THREE.Vector3(); let lastNP = 0;
+  AU.gun = function (v = 1, x, z, kind = 'pistol') {
+    if (!this.ctx || !this.bus) return;
+    const npc = x != null, d = npc ? Math.hypot(x - camera.position.x, z - camera.position.z) : 0, a = v * attn(x, z, 220) * (npc ? 0.8 : 1);
+    if (a <= 0.01) return;
+    if (npc) { const now = performance.now(); if (now - lastNP < 30) return; lastNP = now; } // two shots in the same 30 ms sound like one
+    const indoor = isIndoor(), near = clamp(1 - d / 60, 0, 1), key = kind + '|' + (indoor ? 'i' : 'o') + '|' + (near > 0.4 ? 'n' : 'f'), b = SHOT.buf[key];
+    if (!b) { renderShot(key); return synth.call(this, v, x, z, kind); }
+    const c = this.ctx, s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.playbackRate.value = 0.95 + Math.random() * 0.1; g.gain.value = Math.min(1.4, a);
+    s.connect(g);
+    if (npc && c.createStereoPanner && d > 2) { _v.set(x, camera.position.y, z).applyMatrix4(camera.matrixWorldInverse); const pn = c.createStereoPanner(); pn.pan.value = clamp(_v.x / Math.max(6, Math.hypot(_v.x, _v.z)), -0.8, 0.8); g.connect(pn); pn.connect(this.bus); }
+    else g.connect(this.bus);
+    s.start();
+  }; }
+window.__SHOT = SHOT;
 // ============================================================================
 //  "LONE STATE" — the theme (original, written for this game, played live):
 //  Texas country: a train-beat shuffle, a twangy chicken-pickin' guitar doing
