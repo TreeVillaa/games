@@ -517,7 +517,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.09-0420</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.09-0448</div>
   </div>
 </div>
 
@@ -12314,7 +12314,7 @@ window.__slots = getSlots;
 //   2 stars : 3 cruisers. Same, but kill an officer and they all shoot to kill.
 //   3 stars : 10 cruisers, shooting to kill (Glocks).
 //   4 stars : + SWAT in armoured trucks (black rifles, body armour).
-//   5-6     : + police and SWAT helicopters with shooters.
+//   5-6     : + police and SWAT helicopters: searchlights, and SWAT teams fast-roping down to you.
 //  Sirens, light bars, cops get out of their cars, chase on foot and in cars.
 // ============================================================================
 const POL = { units: [], cops: [], helis: [], lethal: false, spawnT: 0, bust: null, sirenT: 0, pool: { car: [], swat: [] }, copPool: { cop: [], swat: [] }, heliPool: { police: [], swat: [] }, dispatchT: 0 };
@@ -12386,24 +12386,37 @@ function buildRifle() {
 }
 // ---------------------------------------------------------------- vehicles: cruiser (same livery as the station cars), SWAT truck, helicopters
 VT.swatT = deriveVT(VT.suv, 1.28, 1.12, 1.08, { HW: 1.17, roofHW: 0.86, wr: 0.47, archR: 0.55, tyreW: 1.35, spokes: 6, floor: 0.4 });
+// merge the small parts added on top of a car into one mesh per material: a cruiser went from ~150 draw calls to ~60
+function polMerge(b, before) {
+  const byMat = new Map();
+  for (const c of b.children) if (!before.has(c) && c.isMesh && !c.userData.keep && c.scale.x > 0 && c.scale.y > 0 && c.scale.z > 0) { if (!byMat.has(c.material)) byMat.set(c.material, []); byMat.get(c.material).push(c); }
+  for (const [mt, list] of byMat) {
+    if (list.length < 2) continue;
+    const me = new THREE.Mesh(mergeGeos(list.map(x => { x.updateMatrix(); return prep(x.geometry, x.matrix, 0xffffff); })), mt); me.castShadow = false;
+    for (const x of list) b.remove(x); b.add(me);
+  }
+}
+// a few big glows for the whole light bar (on the car root, so they stay lit when the far stand-in is showing)
+function polGlows(m, y, z, w) { const M = emergMats(); for (const [x, gm] of [[-w * 0.3, M.glowR], [0, M.glowW], [w * 0.3, M.glowB]]) { const sp = new THREE.Sprite(gm); sp.scale.set(gm === M.glowW ? 1.2 : 1.9, 0.9, 1); sp.position.set(x, y + 0.1, z); m.group.add(sp); } }
 function policeCarModel() {
   const M = emergMats(), m = buildCar({ kind: 'sedan', color: 0x0e1014, physical: false, lite: true, plate: 'TX ' + (100 + (Math.random() * 899 | 0)) + 'P' });
-  const b = m.body, L = m.L, W = m.W, H = m.H || 1.45;
+  const b = m.body, L = m.L, W = m.W, H = m.H || 1.45, before = new Set(b.children);
   for (const s of [-1, 1]) {
     emBox(b, 0.02, 0.5, L * 0.42, M.white, s * (W / 2 + 0.005), 0.74, 0.05);
     const d = new THREE.Mesh(new THREE.PlaneGeometry(1.16, 0.58), M.trooper); d.position.set(s * (W / 2 + 0.02), 0.78, 0.15); d.rotation.y = s * Math.PI / 2; if (s < 0) d.scale.x = -1; b.add(d);
   }
   const rr = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.22), M.policeRear); rr.position.set(0, 0.82, -L / 2 - 0.02); rr.rotation.y = Math.PI; b.add(rr);
-  policeLightBar(b, M, H + 0.03, -0.15, W * 0.82, true); policeDetails(b, L, W, H, M, true);
+  policeLightBar(b, M, H + 0.03, -0.15, W * 0.82, false); policeDetails(b, L, W, H, M, false);
   emBox(b, W * 0.7, 0.05, 0.06, M.black, 0, 0.5, L / 2 + 0.16); emBox(b, W * 0.7, 0.05, 0.06, M.black, 0, 0.78, L / 2 + 0.16);
   for (const s of [-1, 1]) emBox(b, 0.06, 0.4, 0.06, M.black, s * W * 0.3, 0.64, L / 2 + 0.16);
+  polMerge(b, before); m.proxy = carProxy({ m }, 0x0e1014); polGlows(m, H + 0.03, -0.15, W * 0.82);
   return m;
 }
 let SWATDECAL = null;
 function swatTruckModel() {
   const M = emergMats(), m = buildCar({ kind: 'swatT', color: 0x121315, physical: false, lite: true, plate: 'SWAT 1' });
   if (!SWATDECAL) SWATDECAL = std({ map: signTex(512, 128, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = '#f2f2f2'; g.font = '900 104px Arial Black, Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('SWAT', w / 2, h / 2 + 4); }), transparent: true, alphaTest: 0.3, roughness: 0.6 });
-  const b = m.body, L = m.L, W = m.W, H = m.H || 2.0, arm = std({ color: 0x1c1d20, roughness: 0.55, metalness: 0.5 });
+  const b = m.body, L = m.L, W = m.W, H = m.H || 2.0, arm = std({ color: 0x1c1d20, roughness: 0.55, metalness: 0.5 }), before = new Set(b.children);
   for (const s of [-1, 1]) {
     const d = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.55), SWATDECAL); d.position.set(s * (W / 2 + 0.03), 1.05, -0.3); d.rotation.y = s * Math.PI / 2; if (s < 0) d.scale.x = -1; b.add(d);
     for (let i = 0; i < 6; i++) emBox(b, 0.03, 0.03, 0.03, M.chrome, s * (W / 2 + 0.02), 0.62 + (i % 2) * 0.55, -L * 0.35 + Math.floor(i / 2) * L * 0.3); // rivets
@@ -12415,6 +12428,7 @@ function swatTruckModel() {
   emBox(b, W * 0.95, 0.12, 0.1, arm, 0, 0.55, L / 2 + 0.25); emBox(b, W * 0.95, 0.12, 0.1, arm, 0, 0.95, L / 2 + 0.25); for (const s of [-1, 0, 1]) emBox(b, 0.12, 0.55, 0.1, arm, s * W * 0.38, 0.75, L / 2 + 0.25); // battering ram bumper
   const tur = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.45, 0.32, 14), arm); tur.position.set(0, H + 0.12, -0.2); b.add(tur); // roof hatch turret ring
   emLightBar(b, M, H + 0.02, 0.9, W * 0.7, 0.26);
+  polMerge(b, before); m.proxy = carProxy({ m }, 0x121315); polGlows(m, H + 0.02, 0.9, W * 0.7);
   return m;
 }
 let HELI_DECAL = {};
@@ -12427,6 +12441,9 @@ function lawHeli(kind) {
   const EM = emergMats(); for (const [x, mt] of [[-0.4, EM.lr], [0.4, EM.lb]]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.1, 0.15), mt); l.position.set(x, 2.85, 0.6); m.g.add(l); }
   const beam = new THREE.Mesh(new THREE.ConeGeometry(4, 40, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff6d8, transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
   beam.geometry.translate(0, -20, 0); beam.position.set(0, 0.9, 1.6); m.g.add(beam); m.beam = beam;
+  // fast ropes out of both side doors
+  if (!HELI_DECAL.rope) { HELI_DECAL.ropeG = new THREE.CylinderGeometry(0.035, 0.035, 1, 5).translate(0, -0.5, 0); HELI_DECAL.rope = std({ color: 0x1a1612, roughness: 0.9 }); }
+  m.ropes = [-1, 1].map(s => { const r = new THREE.Mesh(HELI_DECAL.ropeG, HELI_DECAL.rope); r.position.set(s * 1.25, 1.25, -0.2); r.scale.y = 0.01; r.visible = false; m.g.add(r); return r; });
   return m;
 }
 // ---------------------------------------------------------------- spawning
@@ -12447,7 +12464,8 @@ function makeCop(kind, x, z, h) {
     : { skin: COP_SKIN[(R() * 5) | 0], shirt: 0x1a2436, pants: 0x1a2436, shoes: 0x0c0c0c, sole: 0x111111, hair: [0x15110e, 0x3a2a1a, 0x101010][(R() * 3) | 0], longSleeve: true, badge: true, bulk: 1.05 + R() * 0.1, lo: true, gear: 'police', female: R() < 0.2 };
   const pl = POL.copPool[swat ? 'swat' : 'cop'], reuse = pl.length ? pl.pop() : null;
   const m = reuse ? reuse.m : makePerson(o); scene.add(m.root); if (reuse) { restorePose(m); m.root.visible = true; if (m.shadow) m.shadow.visible = true; }
-  const gun = reuse ? reuse.gun : swat ? buildRifle() : buildGlock(); if (!reuse) mountGun(m, gun);
+  const gun = reuse ? reuse.gun : swat ? buildRifle() : buildGlock(); if (!reuse) { mountGun(m, gun); m.proxy = personProxy(m.root, swat ? { ...o, shirt: 0x161618, pants: 0x1e1f22, hair: 0x111113 } : o); }
+  setLOD(m.proxy, false);
   const e = { m, x, z, h, kind: swat ? 'swat' : 'cop', armed: true, gun, state: 'chase', t: 0, y: 0, vx: 0, vz: 0, fall: 0, spd: 0, hp: 3, dead: false, alerted: true, clutch: 0, stagger: 0, cool: 1 + R(), aim: 0, female: o.female, armor: swat ? 2.6 : 1.25, taseCool: 1 + R() * 2, cop: true, lineT: 1 + R() * 3 };
   POL.cops.push(e); return e;
 }
@@ -12456,21 +12474,22 @@ function spawnUnit(type) {
   const swat = type === 'swat', pool = POL.pool[swat ? 'swat' : 'car'], m = pool.length ? pool.pop() : swat ? swatTruckModel() : policeCarModel(); // reuse parked models: building new ones mid-chase stutters
   const px = P.inCar ? car.x : P.x, pz = P.inCar ? car.z : P.z, h = Math.atan2(px - s.x, pz - s.z);
   const v = new Vehicle(m, s.x, s.z, h); v.lightsOn = true; v.police = true; v.input = { steer: 0, thr: 0, brk: 0, hand: 0 };
-  m.driver && (m.driver.visible = true); scene.add(m.group);
+  m.driver && (m.driver.visible = true); setLOD(m.proxy, false); m.group.visible = true; scene.add(m.group);
   const u = { v, swat, crew: swat ? 4 : (LITE ? 1 : 2), out: false, stuckT: 0, revT: 0, t: 0, cops: [] };
   POL.units.push(u); return u;
 }
 function spawnHeli(kind) {
   const hp = POL.heliPool[kind], m = hp.length ? hp.pop() : lawHeli(kind); m.g.userData.dynamic = true; m.g.visible = true; scene.add(m.g);
   const px = P.inCar ? car.x : P.x, pz = P.inCar ? car.z : P.z, a = Math.random() * TAU;
-  POL.helis.push({ m, kind, x: px + Math.sin(a) * 260, z: pz + Math.cos(a) * 260, y: 70, h: 0, ang: a, cool: 3, hp: 18, dead: false });
+  if (m.ropes) for (const r of m.ropes) { r.visible = false; r.scale.y = 0.01; }
+  POL.helis.push({ m, kind, x: px + Math.sin(a) * 260, z: pz + Math.cos(a) * 260, y: 70, h: 0, ang: a, cool: 3, hp: 18, dead: false, mode: 'orbit', dropCool: 6 + Math.random() * 4, team: [], drops: 0 });
 }
-function retireUnit(u) { scene.remove(u.v.m.group); POL.pool[u.swat ? 'swat' : 'car'].push(u.v.m); }
-function retireCop(e) { scene.remove(e.m.root); if (e.m.hair) scene.remove(e.m.hair.mesh); e.rag = null; const pl = POL.copPool[e.kind]; if (pl) pl.push({ m: e.m, gun: e.gun }); }
+function retireUnit(u) { scene.remove(u.v.m.group); setLOD(u.v.m.proxy, false); u.v.m.group.visible = true; POL.pool[u.swat ? 'swat' : 'car'].push(u.v.m); }
+function retireCop(e) { scene.remove(e.m.root); setLOD(e.m.proxy, false); if (e.m.hair) scene.remove(e.m.hair.mesh); e.rag = null; const pl = POL.copPool[e.kind]; if (pl) pl.push({ m: e.m, gun: e.gun }); }
 function clearPolice() {
   for (const u of POL.units) retireUnit(u);
   for (const e of POL.cops) retireCop(e);
-  for (const hh of POL.helis) { scene.remove(hh.m.g); POL.heliPool[hh.kind].push(hh.m); }
+  for (const hh of POL.helis) { scene.remove(hh.m.g); if (hh.m.ropes) for (const r of hh.m.ropes) r.visible = false; POL.heliPool[hh.kind].push(hh.m); }
   POL.units.length = 0; POL.cops.length = 0; POL.helis.length = 0; POL.lethal = false; POL.bust = null;
 }
 // ---------------------------------------------------------------- the pursuit
@@ -12514,7 +12533,7 @@ function driveUnit(u, dt) {
 }
 function crewOut(u) {
   const v = u.v;
-  for (let i = 0; i < u.crew; i++) { const side = i % 2 ? 1 : -1, back = Math.floor(i / 2) * 1.6; const [x, z] = v.toWorld(side * (v.m.W / 2 + 0.8), 0.6 - back); const e = makeCop(u.swat ? 'swat' : 'cop', x, z, v.h); u.cops.push(e); copSay(e, u.swat ? ['SWAT! Drop the weapon!', 'Go go go!', 'Moving in!'] : ['POLICE! Freeze!', 'Hands where I can see them!', 'Get on the ground!']); }
+  for (let i = 0; i < u.crew && copsAlive() < COP_CAP; i++) { const side = i % 2 ? 1 : -1, back = Math.floor(i / 2) * 1.6; const [x, z] = v.toWorld(side * (v.m.W / 2 + 0.8), 0.6 - back); const e = makeCop(u.swat ? 'swat' : 'cop', x, z, v.h); u.cops.push(e); copSay(e, u.swat ? ['SWAT! Drop the weapon!', 'Go go go!', 'Moving in!'] : ['POLICE! Freeze!', 'Hands where I can see them!', 'Get on the ground!']); }
   AU.carDoor && AU.carDoor('open');
 }
 function copSay(e, lines) { if (typeof sayOver === 'function') sayOver(e, lines[(Math.random() * lines.length) | 0], 2.2); }
@@ -12561,9 +12580,11 @@ function copShootAt(e, d) { // in a car, aircraft or on foot
   }
 }
 function updateCop(e, dt, lethal) {
-  if (e.rag || e.dead) return;
+  const dc = Math.hypot(e.x - camera.position.x, e.z - camera.position.z), down = e.rag || e.dead;
+  e.m.root.visible = dc < (down ? 70 : LITE ? 115 : 150); setLOD(e.m.proxy, dc > (LITE ? 26 : 34) && !down && !e.rope);
+  if (down) return;
+  if (e.rope) { ropeSlide(e, dt); return; }
   if (updatePendingFall(e, dt)) return;
-  const dc = Math.hypot(e.x - camera.position.x, e.z - camera.position.z); e.m.root.visible = dc < 170;
   let spd = 0; e.clutch = Math.max(0, (e.clutch || 0) - dt * 0.15);
   if (e.stagger > 0) { e.stagger -= dt; e.x += e.vx * dt; e.z += e.vz * dt; }
   const tx = P.inCar ? car.x : P.air ? P.air.x : P.x, tz = P.inCar ? car.z : P.air ? P.air.z : P.z;
@@ -12595,22 +12616,61 @@ function updateCop(e, dt, lethal) {
   e.m.update(dt, { spd, t: gameT + e.x, clutch: e.clutch, gun: true, aim: e.aim, aimPitch: 0, recoil: e.recoil, reload: -1 });
   placeBody(e, e.m);
 }
-function updateHeli(hh, dt, lethal) {
-  const px = P.inCar ? car.x : P.air ? P.air.x : P.x, pz = P.inCar ? car.z : P.air ? P.air.z : P.z;
-  hh.ang += dt * 0.25; const r = 34, tx = px + Math.sin(hh.ang) * r, tz = pz + Math.cos(hh.ang) * r, ty = Math.max(38, (P.air ? P.air.y : 0) + 25);
-  const k = Math.min(1, dt * 0.6); hh.x += (tx - hh.x) * k; hh.z += (tz - hh.z) * k; hh.y += (ty - hh.y) * k;
-  const face = Math.atan2(px - hh.x, pz - hh.z); hh.h += wrapA(face - hh.h) * Math.min(1, dt * 1.5);
-  hh.m.g.position.set(hh.x, hh.y, hh.z); hh.m.g.rotation.set(0.12, hh.h, Math.sin(gameT * 0.7) * 0.05);
-  if (hh.m.rotor) hh.m.rotor.rotation.y += dt * 30; if (hh.m.tail) hh.m.tail.rotation.x += dt * 40;
-  if (hh.m.beam) { hh.m.beam.lookAt(px, 0, pz); hh.m.beam.rotateX(-Math.PI / 2); }
-  hh.cool -= dt; if (Math.hypot(px - hh.x, pz - hh.z) < 95 && !(P.inCar && false)) WANTED.seenT = 0; // the searchlight finds you
-  if (lethal && hh.cool <= 0 && Math.hypot(px - hh.x, pz - hh.z) < 90 && !P.dead) { hh.cool = hh.kind === 'swat' ? 0.5 : 0.8; const fake = { x: hh.x, z: hh.z, kind: hh.kind === 'swat' ? 'swat' : 'cop', gun: { muz: hh.m.g }, recoil: 0, shots: 3 };
-    if (!P.inCar && !P.air) { // a marksman leaning out of the door
-      const m = new THREE.Vector3(hh.x, hh.y + 1, hh.z); AU.gun(0.7, hh.x, hh.z, 'rifle'); const dir = new THREE.Vector3(P.x - m.x, 1.2 - m.y, P.z - m.z).normalize(); muzzleFX(m, dir, 1);
-      const tp = W.tracer.geometry.attributes.position; const miss = Math.random() > 0.3; tp.setXYZ(0, m.x, m.y, m.z); tp.setXYZ(1, P.x + (miss ? (Math.random() - .5) * 4 : 0), miss ? 0 : 1.2, P.z + (miss ? (Math.random() - .5) * 4 : 0)); tp.needsUpdate = true; W.tracer.material.opacity = 0.6; W.traceT = 0.06;
-      if (!miss) hurtPlayer(hh.kind === 'swat' ? 10 : 7, hh.x, hh.z); else FX.sparks(P.x + (Math.random() - .5) * 3, 0.05, P.z + (Math.random() - .5) * 3, 3);
-    } else copShootAt(fake, Math.hypot(px - hh.x, pz - hh.z));
+// helicopters no longer shoot: they light you up, then hover close by and drop a SWAT team down fast ropes
+const COP_CAP = LITE ? 10 : 16;
+function copsAlive() { let n = 0; for (const e of POL.cops) if (!e.dead) n++; return n; }
+function dropSpot(px, pz) { // open ground 18-30 m away, clear of buildings
+  for (let k = 0; k < 16; k++) {
+    const a = Math.random() * TAU, d = 18 + Math.random() * 12, x = px + Math.sin(a) * d, z = pz + Math.cos(a) * d;
+    if (pointBlocked(x, z, 4.5) || pointBlocked(x - 2.5, z, 2) || pointBlocked(x + 2.5, z, 2)) continue;
+    if (typeof terrSDF === 'function' && terrSDF(x, z) < 2) continue; // not in the water
+    return { x, z };
   }
+  return null;
+}
+function ropeSlide(e, dt) { // sliding down the rope, then boots on the ground
+  const r = e.rope; r.v = Math.min(r.v + dt * 14, e.y > 2.5 ? 8 : 3); e.y = Math.max(0, e.y - r.v * dt);
+  e.m.update(dt, { spd: 0, t: gameT + e.x, clutch: 0, gun: true, aim: 0, aimPitch: 0, recoil: 0, reload: -1 });
+  e.m.root.position.set(e.x, e.y, e.z); e.m.root.rotation.set(0, e.h, 0); if (e.m.shadow) e.m.shadow.visible = e.y < 3;
+  if (e.y <= 0) { e.y = 0; e.rope = null; e.cool = 0.8 + Math.random(); e.seeT = 0; if (Math.random() < 0.6) copSay(e, ['Boots on the ground!', 'SWAT! Drop it!', 'Moving in!', 'Team down, go go go!']); }
+}
+function updateHeli(hh, dt) {
+  const px = P.inCar ? car.x : P.air ? P.air.x : P.x, pz = P.inCar ? car.z : P.air ? P.air.z : P.z, m = hh.m;
+  const onFoot = !P.inCar && !P.air && !P.dead;
+  hh.dropCool -= dt;
+  if (hh.mode === 'orbit' && onFoot && hh.dropCool <= 0 && hh.drops < 3 && hh.team.every(e => e.dead) && copsAlive() + 3 <= COP_CAP) {
+    const s = dropSpot(px, pz); if (s) { hh.mode = 'drop'; hh.dx = s.x; hh.dz = s.z; hh.t = 0; hh.team = []; hh.drops++; if (hh.drops === 1 && Math.random() < 0.7) toast('SWAT TEAM INBOUND', 1.6); } else hh.dropCool = 2;
+  }
+  let pitch = 0.12, roll = Math.sin(gameT * 0.7) * 0.05;
+  if (hh.mode === 'drop') {
+    const HY = 17, dx = hh.dx - hh.x, dz = hh.dz - hh.z, dd = Math.hypot(dx, dz), sp = Math.min(dd, 26 * dt * Math.min(1, dd / 25 + 0.25));
+    if (dd > 0.05) { hh.x += dx / dd * sp; hh.z += dz / dd * sp; }
+    hh.y += (Math.max(HY, dd > 30 ? 30 : HY) - hh.y) * Math.min(1, dt * 0.9);
+    const face = Math.atan2(px - hh.x, pz - hh.z); hh.h += wrapA(face - hh.h) * Math.min(1, dt * 1.2);
+    pitch = clamp(dd / 60, 0, 0.18); roll *= 0.4;
+    if (dd < 1.5 && Math.abs(hh.y - HY) < 1.2) {
+      if (!hh.t) hh.lockH = hh.h; hh.h = hh.lockH; pitch = 0; roll = 0; hh.t += dt;
+      const ropeL = hh.y + 1.25, ext = clamp(hh.t / 0.7, 0, 1);
+      for (const r of m.ropes) { r.visible = true; r.scale.y = Math.max(0.01, ropeL * ext); }
+      const N = LITE ? 3 : 4;
+      while (hh.team.length < N && hh.t > 0.9 + hh.team.length * 0.75) {
+        const side = hh.team.length % 2 ? 1 : -1, c = Math.cos(hh.h), s = Math.sin(hh.h);
+        const x = hh.x + side * 1.25 * c - 0.2 * s, z = hh.z - side * 1.25 * s - 0.2 * c; // the door, in world space
+        const e = makeCop('swat', x, z, hh.h + side * 0.4); e.y = hh.y + 0.4; e.rope = { v: 0 }; e.lineT = 3 + Math.random() * 3; hh.team.push(e);
+        if (AU.ctx && AU.burst) { try { AU.burst(AU.ctx.currentTime, 0.9, 'bandpass', 2400, 1.2, 0.05, 0.6); } catch (er) {} }
+      }
+      if (hh.team.length >= N && hh.team.every(e => !e.rope)) { hh.mode = 'leave'; hh.t = 0; }
+    }
+  } else {
+    if (hh.mode === 'leave') { hh.t += dt; for (const r of m.ropes) r.scale.y = Math.max(0.01, r.scale.y - dt * 14); if (hh.t > 1.6) { hh.mode = 'orbit'; hh.dropCool = 22 + Math.random() * 10; for (const r of m.ropes) r.visible = false; } }
+    hh.ang += dt * 0.25; const r = 34, tx = px + Math.sin(hh.ang) * r, tz = pz + Math.cos(hh.ang) * r, ty = Math.max(38, (P.air ? P.air.y : 0) + 25);
+    const k = Math.min(1, dt * (hh.mode === 'leave' ? 0.3 : 0.6)); hh.x += (tx - hh.x) * k; hh.z += (tz - hh.z) * k; hh.y += (ty - hh.y) * k;
+    const face = Math.atan2(px - hh.x, pz - hh.z); hh.h += wrapA(face - hh.h) * Math.min(1, dt * 1.5);
+  }
+  m.g.position.set(hh.x, hh.y, hh.z); m.g.rotation.set(pitch, hh.h, roll);
+  if (m.rotor) m.rotor.rotation.y += dt * 30; if (m.tail) m.tail.rotation.x += dt * 40;
+  if (m.beam) { m.beam.lookAt(px, 0, pz); m.beam.rotateX(-Math.PI / 2); }
+  if (Math.hypot(px - hh.x, pz - hh.z) < 95) WANTED.seenT = 0; // the searchlight finds you
 }
 // sirens: the nearest unit wails (and yelps up close)
 let SIREN = null;
@@ -12639,7 +12699,7 @@ function updatePolice(dt) {
   if (state !== 'play' || !MS.free) { if (POL.units.length && !MS.free) clearPolice(); sirenUpdate(); return; }
   if (P.dead || DEATH.on) { if (POL.units.length && DEATH.on) { POL.deadT = (POL.deadT || 0) + dt; if (POL.deadT > 4) { clearPolice(); POL.deadT = 0; } } sirenUpdate(); return; }
   if (WANTED.n <= 0) { WANTED.want = 0; POL.dispatchT = LITE ? 14 : 10; $('wanted').classList.remove('search');
-    if (POL.units.length || POL.cops.length || POL.helis.length) { POL.calm = (POL.calm || 0) + dt; for (const u of POL.units) u.gone = true; if (POL.calm > 25) { clearPolice(); POL.calm = 0; } else { for (let i = POL.units.length - 1; i >= 0; i--) { const u = POL.units[i]; if (Math.hypot(u.v.x - camera.position.x, u.v.z - camera.position.z) > 90) { retireUnit(u); for (const e of u.cops) { retireCop(e); const k = POL.cops.indexOf(e); if (k >= 0) POL.cops.splice(k, 1); } POL.units.splice(i, 1); } } for (const hh of POL.helis) { hh.y += dt * 12; hh.x += dt * 20; hh.m.g.position.set(hh.x, hh.y, hh.z); } } }
+    if (POL.units.length || POL.cops.length || POL.helis.length) { POL.calm = (POL.calm || 0) + dt; for (const u of POL.units) u.gone = true; if (POL.calm > 25) { clearPolice(); POL.calm = 0; } else { for (let i = POL.units.length - 1; i >= 0; i--) { const u = POL.units[i]; if (Math.hypot(u.v.x - camera.position.x, u.v.z - camera.position.z) > 90) { retireUnit(u); for (const e of u.cops) { retireCop(e); const k = POL.cops.indexOf(e); if (k >= 0) POL.cops.splice(k, 1); } POL.units.splice(i, 1); } } for (const hh of POL.helis) { hh.y += dt * 12; hh.x += dt * 20; hh.m.g.position.set(hh.x, hh.y, hh.z); if (hh.m.ropes) for (const r of hh.m.ropes) r.visible = false; } } }
     sirenUpdate(); return; }
   POL.calm = 0;
   // stars climb one at a time (about every 22 s) towards how bad it's got
@@ -12658,14 +12718,14 @@ function updatePolice(dt) {
     if (swat < want.swat) spawnUnit('swat'); else if (cars < want.cars) spawnUnit('car');
     if (POL.helis.filter(h => !h.dead).length < want.helis) spawnHeli(POL.helis.length % 2 ? 'swat' : 'police');
   }
-  for (const u of POL.units) driveUnit(u, dt);
+  for (const u of POL.units) { driveUnit(u, dt); const dc = Math.hypot(u.v.x - camera.position.x, u.v.z - camera.position.z); u.v.m.group.visible = dc < 520; setLOD(u.v.m.proxy, dc > (LITE ? 40 : 55)); }
   for (let i = POL.units.length - 1; i >= 0; i--) { const u = POL.units[i]; if (u.gone && Math.hypot(u.v.x - camera.position.x, u.v.z - camera.position.z) > 90) { retireUnit(u); for (const e of u.cops) { retireCop(e); const k = POL.cops.indexOf(e); if (k >= 0) POL.cops.splice(k, 1); } POL.units.splice(i, 1); } }
   for (const e of POL.cops) {
     if (e.dead && !e.counted) { e.counted = true; if (!POL.lethal) { POL.lethal = true; toast('YOU KILLED AN OFFICER — THEY WILL SHOOT TO KILL', 2.6); } addWanted(1); }
     updateCop(e, dt, lethal || e.kind === 'swat');
     if (e.m.hair) e.m.hair.update(dt, false);
   }
-  for (const hh of POL.helis) updateHeli(hh, dt, true);
+  for (const hh of POL.helis) updateHeli(hh, dt);
   sirenUpdate();
 }
 animated.push({ u(dt) { updatePolice(dt); } });
@@ -12706,6 +12766,7 @@ function drawMiniFlash(mg, S) {
 // cop gunfire shares one voice budget: lots of shots at once crackled on phones
 { const g0 = AU.gun; let last = 0; AU.gun = function (v, x, z, kind) { if (x != null) { const now = performance.now(); if (now - last < 130) return; last = now; v *= 0.8; } return g0.call(this, v, x, z, kind); }; }
 window.__POL = POL; window.__surrender = surrender; window.__polAddW = n => addWanted(n, true); window.__makeCop = makeCop; window.__steerSign = v => { STEER_SIGN = v; }; window.__spawnUnit = spawnUnit; window.__bust = bustPlayer;
+window.__polSet = n => { addWantedRaw(n, true); WANTED.want = n; POL.dispatchT = 0; POL.spawnT = 0; };
 // ============================================================================
 //  PEOPLE TALK: speech bubbles instead of screams, a personality for everyone,
 //  they run from a drawn gun, fight back when you hit them, chat with each
