@@ -521,7 +521,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.09-0533</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.10-0414</div>
   </div>
 </div>
 
@@ -5236,12 +5236,14 @@ function dressDetails(o, b) {
 // ============================================================================
 //  AUDIO (all synthesized)
 // ============================================================================
+const IS_WEBKIT = /Apple/.test(navigator.vendor || '') || /iPhone|iPad|iPod/.test(navigator.userAgent);
 const AU = {
   ctx: null, master: null, engine: null, amb: null, music: null,
   init() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    if (this.ctx) { if (this.ctx.state !== 'running' && this.ctx.state !== 'closed') this.ctx.resume().catch(() => { }); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-    const c = this.ctx = new AC();
+    // Safari (every iPhone browser): a larger mixing buffer, so busy 3D frames don't make the audio drop out and crackle
+    let c; try { c = IS_WEBKIT ? new AC({ latencyHint: 'balanced' }) : new AC(); } catch (e) { c = new AC(); } this.ctx = c;
     this.master = c.createGain(); this.master.gain.value = settings.sound ? 0.8 : 0; this.master.connect(c.destination);
     this.bus = c.createGain(); this.bus.gain.value = 0; this.bus.connect(this.master); // game sounds: silent outside gameplay
     const nb = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -5267,7 +5269,7 @@ const AU = {
     if (!this.ctx) return;
     const want = settings.sound && !document.hidden && (gameOn || this.music || performance.now() - (this.lastUi || 0) < 1500);
     if (!want && this.ctx.state === 'running') this.ctx.suspend();
-    else if (want && this.ctx.state === 'suspended') this.ctx.resume();
+    else if (want && this.ctx.state !== 'running' && this.ctx.state !== 'closed') this.ctx.resume().catch(() => { });
   },
   gate(on) { if (!this.bus) return; const v = on ? 1 : 0; if (this.gateV !== v) { this.gateV = v; const t = this.ctx.currentTime; this.bus.gain.cancelScheduledValues(t); this.bus.gain.setValueAtTime(this.bus.gain.value, t); this.bus.gain.linearRampToValueAtTime(v, t + (on ? 0.25 : 0.12)); } },
   setOn(on) { if (this.master) this.master.gain.value = on ? 0.8 : 0; },
@@ -8346,8 +8348,10 @@ Object.assign(AU, {
   // ---------------------------------------------------------------- continuous car audio (called every frame)
   updateCar(dt, cars, playing) {
     if (!this.eng) return;
-    const k = Math.min(1, dt * 10);
-    const set = (p, v) => p.setTargetAtTime(v, this.ctx.currentTime, 0.03);
+    // Safari crackles when audio settings are changed every frame: update ~20 times a second, and only values that really changed
+    this.carT = (this.carT || 0) + dt; if (this.carT < 0.05) return; dt = this.carT; this.carT = 0;
+    const k = Math.min(1, dt * 10), now = this.ctx.currentTime;
+    const set = (p, v) => { const o = p._v; if (o !== undefined && Math.abs(v - o) <= Math.max(0.0005, Math.abs(o) * 0.012)) return; p._v = v; p.setTargetAtTime(v, now, 0.045); };
     const drive = (E, v, gain) => {
       const sn = v.snd || {}, ev = !!sn.ev, lope = sn.lope && (v.rpm || 800) < 2200 ? 1 + sn.lope * 0.09 * Math.sin(performance.now() * 0.0105) * Math.sin(performance.now() * 0.0031 + 1) : 1, rpm = Math.max(500, v.rpm || 800) * lope, load = v.pedal || 0, f = ev ? 140 + (v.speed || 0) * 16 : rpm / 60 * ((sn.cyl || 4) / 2) * (sn.pitch || 1);
       for (const o of E.osc) set(o.o.frequency, f * o.mul);
@@ -14670,7 +14674,7 @@ window.__AUV = () => ({ vo: AU.vo, peak: AU.voPeak, skip: AU.voSkip }); window._
 //  rendered ONCE in the background with the same synth and reverb, and every
 //  shot after that is a single buffer + gain (+ pan): ~20x cheaper.
 // ============================================================================
-const SHOT = { buf: {}, busy: {}, rate: 24000 };
+const SHOT = { buf: {}, busy: {}, fails: {}, rate: 24000 }; // Safari: the context's own rate (its resampling of 24 kHz sounded crunchy)
 function shotSynth(F, kind, near, indoor) {
   const K = { pistol: [1, 1, 1, 1], magnum: [1.35, 0.75, 1.3, 0.8], shotgun: [1.5, 0.55, 1.7, 0.6], rifle: [1.6, 1.2, 1.5, 0.7] }[kind] || [1, 1, 1, 1];
   const a = K[0], t = 0.01, far = 1 - near, wet = indoor ? 0.6 : 0.4;
@@ -14692,23 +14696,36 @@ function shotSynth(F, kind, near, indoor) {
   else F.burst(t, 0.018, 'bandpass', 3400, 1.2, 0.45 * a, 0.08);
   if (!indoor) for (let k = 0; k < 3; k++) { const dt = 0.14 + k * (0.18 + Math.random() * 0.12); F.blast(t + dt, 0.35 + k * 0.1, 900 - k * 200, 0.32 * a / (k + 1.2), 0.5, 4); }
 }
+// a smooth look-ahead limiter applied once to each rendered shot: the raw mix peaked ~4-5x over full scale and
+// relied on the live master limiter, which on Safari let the first milliseconds through as harsh clipping
+function shotLimit(L, Rr, R) {
+  const n = L.length, T = 0.9, g = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const p = Math.max(Math.abs(L[i]), Math.abs(Rr[i])); g[i] = p > T ? T / p : 1; }
+  const atk = 1 - Math.exp(-1 / (R * 0.0015)), rel = 1 - Math.exp(-1 / (R * 0.08));
+  for (let i = n - 2; i >= 0; i--) { const v = g[i + 1] + (1 - g[i + 1]) * atk; if (v < g[i]) g[i] = v; }   // ramp down just ahead of each peak
+  for (let i = 1; i < n; i++) { const v = g[i - 1] + (1 - g[i - 1]) * rel; if (v < g[i]) g[i] = v; }       // and recover smoothly after it
+  for (let i = 0; i < n; i++) { L[i] *= g[i]; Rr[i] *= g[i]; }
+}
 function renderShot(key) {
   if (SHOT.buf[key] || SHOT.busy[key] || !AU.ctx || !AU.noise) return;
+  if ((SHOT.fails[key] || 0) >= 3) return;
   SHOT.busy[key] = true;
-  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext; if (!OAC) return;
-  const [kind, io, nf] = key.split('|'), indoor = io === 'i', near = nf === 'n' ? 1 : 0.1, R = SHOT.rate;
-  let off; try { off = new OAC(2, Math.ceil(R * (indoor ? 1.8 : kind === 'rifle' ? 3.6 : 3.0)), R); } catch (e) { return; }
+  const fail = () => { SHOT.busy[key] = false; SHOT.fails[key] = (SHOT.fails[key] || 0) + 1; };
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext; if (!OAC) { SHOT.fails[key] = 9; return; }
+  const [kind, io, nf] = key.split('|'), indoor = io === 'i', near = nf === 'n' ? 1 : 0.1, R = IS_WEBKIT ? Math.min(48000, AU.ctx.sampleRate) : SHOT.rate;
+  let off; try { off = new OAC(2, Math.ceil(R * (indoor ? 1.8 : kind === 'rifle' ? 3.6 : 3.0)), R); } catch (e) { fail(); return; }
   const ir = (sec, decay, pre = 0) => { const n = Math.floor(R * sec), b = off.createBuffer(2, n, R); for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); for (let i = 0; i < n; i++) { const tt = i / n; d[i] = i < pre * R ? 0 : (Math.random() * 2 - 1) * Math.pow(1 - tt, decay) * (0.6 + 0.4 * Math.sin(i * 0.002 + ch)); } } return b; };
   const bus = off.createGain(); bus.connect(off.destination);
   const rv = off.createConvolver(); rv.buffer = indoor ? ir(0.7, 3.5) : ir(2.6, 2.6, 0.02); rv.connect(bus);
   let echo = null; if (!indoor) { echo = off.createDelay(1); echo.delayTime.value = 0.38; const eg = off.createGain(); eg.gain.value = 0.22; const ef = off.createBiquadFilter(); ef.type = 'lowpass'; ef.frequency.value = 1400; echo.connect(ef); ef.connect(eg); eg.connect(bus); }
   const F = Object.create(AU); F.ctx = off; F.vo = 0; F.voPeak = 0; F.voSkip = 0;
   F.out = function (node, wet = 0.35) { node.connect(bus); if (wet < 0.06) return; const s = off.createGain(); s.gain.value = wet; node.connect(s); s.connect(rv); if (echo) { const e = off.createGain(); e.gain.value = wet * 0.6; node.connect(e); e.connect(echo); } };
-  try { shotSynth(F, kind, near, indoor); } catch (e) { console.warn('shot render', e); return; }
+  try { shotSynth(F, kind, near, indoor); } catch (e) { console.warn('shot render', e); fail(); return; }
   const done = b => { // trim the silent end so each buffer is as small as it can be
-    const L = b.getChannelData(0), Rr = b.getChannelData(1); let n = L.length; while (n > 1 && Math.abs(L[n - 1]) < 0.0007 && Math.abs(Rr[n - 1]) < 0.0007) n--;
+    const L = b.getChannelData(0), Rr = b.getChannelData(1); let n = L.length;
+    shotLimit(L, Rr, R); while (n > 1 && Math.abs(L[n - 1]) < 0.0007 && Math.abs(Rr[n - 1]) < 0.0007) n--;
     const out = AU.ctx.createBuffer(2, n + 32, R); out.getChannelData(0).set(L.subarray(0, n)); out.getChannelData(1).set(Rr.subarray(0, n)); SHOT.buf[key] = out; };
-  try { const p = off.startRendering(); if (p && p.then) p.then(done, () => { }); else off.oncomplete = e => done(e.renderedBuffer); } catch (e) { }
+  try { off.oncomplete = e => { if (!SHOT.buf[key]) done(e.renderedBuffer); }; const p = off.startRendering(); if (p && p.then) p.then(b => { if (!SHOT.buf[key]) done(b); }, fail); } catch (e) { fail(); }
 }
 // warm up the common ones a moment after the sound starts, one at a time
 { const init1 = AU.init; AU.init = function () { const first = !this.ctx, r = init1.apply(this, arguments);
@@ -14722,7 +14739,7 @@ function renderShot(key) {
     if (npc) { const now = performance.now(); if (now - lastNP < 30) return; lastNP = now; } // two shots in the same 30 ms sound like one
     const indoor = isIndoor(), near = clamp(1 - d / 60, 0, 1), key = kind + '|' + (indoor ? 'i' : 'o') + '|' + (near > 0.4 ? 'n' : 'f'), b = SHOT.buf[key];
     if (!b) { renderShot(key); return synth.call(this, v, x, z, kind); }
-    const c = this.ctx, s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.playbackRate.value = 0.95 + Math.random() * 0.1; g.gain.value = Math.min(1.4, a);
+    const c = this.ctx, s = c.createBufferSource(), g = c.createGain(); s.buffer = b; if (!IS_WEBKIT) s.playbackRate.value = 0.95 + Math.random() * 0.1; g.gain.value = Math.min(1.1, a * 1.25);
     s.connect(g);
     if (npc && c.createStereoPanner && d > 2) { _v.set(x, camera.position.y, z).applyMatrix4(camera.matrixWorldInverse); const pn = c.createStereoPanner(); pn.pan.value = clamp(_v.x / Math.max(6, Math.hypot(_v.x, _v.z)), -0.8, 0.8); g.connect(pn); pn.connect(this.bus); }
     else g.connect(this.bus);
