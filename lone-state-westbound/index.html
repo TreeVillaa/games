@@ -599,7 +599,7 @@
     <button class="btn noSetup" data-act="x:redeem">Redeem a code</button>
     <button class="btn primary" data-act="back" data-back id="setBack">Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.10-0606</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.10-0638</div>
   </div>
 </div>
 
@@ -5887,7 +5887,7 @@ function recycleAI(a, dt) {
       if (d < 30 || d > 210) continue;
       if ((dx * fx + dz * fz) / d > 0.3 && d < 70 && !losBlocked(camera.position.x, camera.position.z, q.x, q.z, 1.5)) continue;
       if (traffic.some(o => o !== a && Math.hypot(o.v.x - q.x, o.v.z - q.z) < 16)) continue;
-      a.cur = a.speed; a.done = false; a.v.set(q.x, q.z, q.h); return;
+      a.cur = a.speed; a.done = false; a.kin = false; a.v.set(q.x, q.z, q.h); return;
     }
     return;
   }
@@ -5989,17 +5989,61 @@ function updateAI(a, dt) {
   const ov0 = a.ov; a.ov += clamp(ovTgt - a.ov, -latMax, latMax);
   a.wait = blocked && want < 0.5 ? (a.wait || 0) + dt : 0;
   if (a.wait > 4) want = Math.max(want, a.speed * 0.35); // never stay gridlocked forever
-  want = trafficRules(a, v, p0, fx, fz, want, dt); // lights, stop signs, no driving into the car ahead, honking at you
-  a.cur = lerp(a.cur, want, Math.min(1, dt * (want < a.cur ? 3 : 0.8)));
+  if (!window.__noRules) want = trafficRules(a, v, p0, fx, fz, want, dt); // lights, stop signs, no driving into the car ahead, honking at you
+  want = Math.min(want, aiCornerSpeed(a)); // brake for the bend ahead, like a real driver
+  const cur0 = a.cur;
+  a.cur = lerp(a.cur, want, Math.min(1, dt * (want < a.cur ? 2.6 : 0.7)));
   a.s += a.cur * dt;
   if (a.s >= a.total) { if (a.loop) a.s -= a.total; else { a.s = a.total - 0.01; a.done = true; a.cur = 0; } }
+  void ov0;
   const p = pathPos(a), plx = Math.cos(p.h), plz = -Math.sin(p.h);
   const tx = p.x + plx * a.ov, tz = p.z + plz * a.ov;
-  const jump = Math.hypot(tx - v.x, tz - v.z) > 8;
-  const th = p.h - Math.atan2((a.ov - ov0) / Math.max(dt, 1e-3), Math.max(0.5, a.cur));
-  v.h = jump ? p.h : v.h + wrapA(th - v.h) * Math.min(1, dt * 5);
-  v.w = 0; v.x = tx; v.z = tz; v.spin += a.cur * dt / v.m.wr; v.brakeLit = want < a.cur - 0.5; v.lightsOn = true; v.sync();
+  const jump = !a.kin || Math.hypot(tx - v.x, tz - v.z) > 8;
+  const h0v = v.h;
+  if (jump) { v.x = tx; v.z = tz; v.h = p.h; a.kin = true; v.pitch = v.roll = v.pv = v.rv = 0; }
+  else {
+    // drive it like a car: steer the front wheels at a point a little way up the lane (the car arcs through bends instead of pivoting on the line)
+    const wbL = Math.max(1.8, v.m.wb * 2), Ld = 3.4 + a.cur * 0.42;
+    const sA = a.loop ? a.s + Ld : Math.min(a.total - 0.01, a.s + Ld), c = pathPosAt(a, sA), cx = c.x + Math.cos(c.h) * a.ov, cz = c.z - Math.sin(c.h) * a.ov;
+    const al = wrapA(Math.atan2(cx - v.x, cz - v.z) - v.h), ld = Math.max(1, Math.hypot(cx - v.x, cz - v.z));
+    const delta = clamp(Math.atan2(2 * wbL * Math.sin(al), ld), -0.62, 0.62);
+    a.delta = lerp(a.delta || 0, delta, Math.min(1, dt * 8));
+    const yaw = a.cur / wbL * Math.tan(a.delta);
+    v.h += yaw * dt; v.x += Math.sin(v.h) * a.cur * dt; v.z += Math.cos(v.h) * a.cur * dt;
+    // stay in step with the route: progress follows the car, and a gentle pull keeps it in its lane
+    const ex = v.x - tx, ez = v.z - tz, along = ex * Math.sin(p.h) + ez * Math.cos(p.h);
+    a.s += clamp(along, -2, 2) * Math.min(1, dt * 2);
+    if (a.s < 0) a.s += a.loop ? a.total : 0;
+    const side = ex * plx + ez * plz; if (Math.abs(side) > 0.35) { const k = Math.min(1, dt * 0.6); v.x -= plx * (side - Math.sign(side) * 0.35) * k; v.z -= plz * (side - Math.sign(side) * 0.35) * k; }
+  }
+  const yawR = jump ? 0 : wrapA(v.h - h0v) / Math.max(dt, 1e-3);
+  v.w = yawR; v.steer = clamp(-(a.delta || 0) / 0.5, -1.25, 1.25);
+  v.spin += a.cur * dt / v.m.wr; v.brakeLit = want < a.cur - 0.5 || (a.cur < 0.3 && want < 0.3); v.lightsOn = true;
+  // suspension: nose dips under braking, squats pulling away, body leans out in turns, small bumps from the road
+  const near = Math.abs(v.x - camera.position.x) + Math.abs(v.z - camera.position.z) < 140;
+  if (near && dt > 0) {
+    v.axS = lerp(v.axS || 0, (a.cur - cur0) / dt, 0.2); v.ayS = lerp(v.ayS || 0, a.cur * yawR, 0.2);
+    v.pv = (v.pv || 0) + ((clamp(-v.axS * 0.0055, -0.06, 0.06) - v.pitch) * 70 - v.pv * 9) * dt; v.pitch += v.pv * dt;
+    v.rv = (v.rv || 0) + ((clamp(v.ayS * 0.0075, -0.058, 0.058) - v.roll) * 60 - v.rv * 8) * dt; v.roll += v.rv * dt;
+    if (a.cur > 2 && Math.random() < dt * 1.5) v.bv += (Math.random() - 0.5) * 0.06 * Math.min(1, a.cur / 14);
+    v.bv += (-v.bounce * 160 - v.bv * 9) * dt; v.bounce += v.bv * dt;
+    if (!Number.isFinite(v.pitch + v.roll + v.bounce)) v.pitch = v.roll = v.pv = v.rv = v.bounce = v.bv = 0;
+  }
+  v.sync();
   v.speed = a.cur; v.vx = Math.sin(v.h) * a.cur; v.vz = Math.cos(v.h) * a.cur;
+}
+window.__aiCorner = a => aiCornerSpeed(a);
+// how fast to take the next bend: sharp turns at walking-to-jogging pace, gentle ones barely slower; braking starts in good time
+function aiCornerSpeed(a) {
+  let i = 0; for (let k = 0; k < a.segs.length; k++) if (a.s >= a.segs[k].s) i = k;
+  let cap = 99, dist = a.segs[i].s + a.segs[i].l - a.s;
+  for (let n = 0; n < 3 && dist < 45; n++) {
+    const sg = a.segs[i], j = i + 1 < a.segs.length ? i + 1 : a.loop ? 0 : -1; if (j < 0) break;
+    const nx = a.segs[j], h1 = Math.atan2(sg.b[0] - sg.a[0], sg.b[1] - sg.a[1]), h2 = Math.atan2(nx.b[0] - nx.a[0], nx.b[1] - nx.a[1]), th = Math.abs(wrapA(h2 - h1));
+    if (th > 0.12) { const vc = lerp(13, 5.2, clamp(th / 1.57, 0, 1)); cap = Math.min(cap, Math.sqrt(vc * vc + 2 * 3.0 * Math.max(0, dist - 2))); }
+    dist += nx.l; i = j;
+  }
+  return cap;
 }
 // after a crash the driver steers back onto the route with real physics, then hands back to the lane follower
 function rejoinAI(a, dt) {
