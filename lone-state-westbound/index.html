@@ -521,7 +521,7 @@
     <div class="hint" id="qualNote" style="margin-top:10px"></div>
     <button class="btn primary" data-act="back" data-back>Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.10-0414</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.10-0438</div>
   </div>
 </div>
 
@@ -3991,8 +3991,14 @@ function makePerson(o) {
   }
   const shirtC = shirt.clone(); shirtC.side = THREE.DoubleSide;
   const cloth = [];
-  if (!o.shirtless) { const hem = mesh(new THREE.CylinderGeometry(0.168, 0.188, 0.2, o.lo ? 14 : 28, o.lo ? 3 : 5, true), shirtC, 0, 0.02, 0, torso); hem.scale.set(1.13 * bulk, 1, 0.8 * bulk); hem.userData.keep = true;
-    cloth.push({ m: hem, base: hem.geometry.attributes.position.array.slice(), top: 0.1, h: 0.2, rad: true }); }
+  if (!o.shirtless) { // the shirt's lower edge: fitted to the body (just outside the torso and the waistband), not a flared tube
+    const lerpR = (R, y) => { if (y >= R[0][0]) return R[0]; for (let i = 1; i < R.length; i++) if (y >= R[i][0]) { const a = R[i - 1], b = R[i], t = (y - b[0]) / (a[0] - b[0]); return [y, b[1] + (a[1] - b[1]) * t, b[2] + (a[2] - b[2]) * t, (b[3] || 0) + ((a[3] || 0) - (b[3] || 0)) * t]; } return R[R.length - 1]; };
+    const PR = [[0.14, 0.15, 0.1], [0.08, 0.158, 0.106], [0.02, 0.168, 0.112, -0.008], [-0.04, 0.172, 0.118, -0.016]]; // the hips' outline, in torso space
+    const hr = [0.075, 0.035, 0.0, -0.035, -0.06].map((y, j) => { const t = lerpR([...TR].reverse(), y), p = lerpR(PR, y), gap = 0.006 + (y < 0.01 ? 0.004 : 0) + (j === 4 ? 0.002 : 0);
+      return [y, Math.max(t[1] * tw, p[1] * hipW * bulk) + gap, Math.max(t[2] * td, p[2] * bulk) + gap, y < 0.03 ? (p[3] || 0) * bulk : (t[3] || 0) * td]; });
+    const hg = loftGeo(hr, o.lo ? 14 : 28, 2.5), seg = o.lo ? 14 : 28; hg.setIndex(Array.from(hg.index.array.slice(0, (hr.length - 1) * seg * 6))); // open at both ends
+    const hem = mesh(hg, shirtC, 0, 0, 0, torso); hem.userData.keep = true;
+    cloth.push({ m: hem, base: hg.attributes.position.array.slice(), top: 0.075, h: 0.135, rad: true, fit: true }); }
   if (o.shirtless) { // swim trunks waistband & a few abs/navel details on the bare torso
     const wb = mesh(new THREE.CylinderGeometry(0.158, 0.162, 0.05, 20, 1, true), pants, 0, -0.03, 0, torso); wb.scale.set(1.0 * bulk, 1, 0.72 * bulk);
     mesh(new THREE.SphereGeometry(0.006, 6, 4), dark, 0, 0.1, 0.1 * bulk, torso);
@@ -4101,9 +4107,18 @@ function makePerson(o) {
         for (let i = 0; i < p.length; i += 3) {
           const w = Math.pow(clamp((c.top - b[i + 1]) / c.h, 0, 1), 1.5);
           const wave = Math.sin(st.ct * 1.1 + b[i] * 9 + c.side) * amp * 2.2;
-          p[i] = b[i] + st.cox * w * 1.1;
-          p[i + 2] = b[i + 2] + (c.back ? 1 : 1) * (Math.max(0, -st.coz) * 2.2 + wave) * w + (c.back ? 0 : Math.abs(st.cox) * w * 0.6);
-          p[i + 1] = b[i + 1] + Math.max(0, -st.coz) * w * 0.35;
+          p[i] = b[i] + st.cox * w * 0.4;
+          p[i + 2] = b[i + 2] + Math.min(0.05, Math.max(0, -st.coz) * 0.45 + wave * 0.4) * w + (c.back ? 0 : Math.abs(st.cox) * w * 0.2);
+          p[i + 1] = b[i + 1] + Math.max(0, -st.coz) * w * 0.08;
+        }
+        a.needsUpdate = true; c.m.geometry.computeVertexNormals(); continue;
+      }
+      if (c.fit) { // fitted shirt: a little lift off the body on the side the motion pulls it, small knit ripples, capped at ~1.2 cm
+        for (let i = 0; i < p.length; i += 3) {
+          const w = Math.pow(clamp((c.top - b[i + 1]) / c.h, 0, 1), 2), r = Math.hypot(b[i], b[i + 2]) || 1, nx = b[i] / r, nz = b[i + 2] / r;
+          const ang = Math.atan2(b[i + 2], b[i]), rip = amp * 0.35 * (0.5 + 0.5 * Math.sin(ang * 4 + st.ct));
+          const push = Math.min(0.012, Math.max(0, (st.cox * 0.22) * nx + (st.coz * 0.16) * nz) + rip) * w;
+          p[i] = b[i] + nx * push; p[i + 2] = b[i + 2] + nz * push; p[i + 1] = b[i + 1] + Math.max(0, -st.coz) * w * 0.02;
         }
         a.needsUpdate = true; c.m.geometry.computeVertexNormals(); continue;
       }
@@ -8181,7 +8196,8 @@ Object.assign(AU, {
     const c = this.ctx;
     // reverbs: a short bright room and a long open-air tail
     const ir = (sec, decay, pre = 0) => { const n = Math.floor(c.sampleRate * sec), b = c.createBuffer(2, n, c.sampleRate); for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); for (let i = 0; i < n; i++) { const t = i / n; d[i] = i < pre * c.sampleRate ? 0 : (Math.random() * 2 - 1) * Math.pow(1 - t, decay) * (0.6 + 0.4 * Math.sin(i * 0.001 + ch)); } } return b; };
-    this.rvIn = c.createConvolver(); this.rvIn.buffer = ir(0.7, 3.5); this.rvOut = c.createConvolver(); this.rvOut.buffer = ir(2.6, 2.6, 0.02);
+    // Safari: shorter live reverb tails (the gunshots carry their own, pre-rendered); long live tails overload the iPhone's audio thread
+    this.rvIn = c.createConvolver(); this.rvIn.buffer = IS_WEBKIT ? ir(0.45, 3.5) : ir(0.7, 3.5); this.rvOut = c.createConvolver(); this.rvOut.buffer = IS_WEBKIT ? ir(1.2, 2.4, 0.02) : ir(2.6, 2.6, 0.02);
     this.rvIn.connect(this.bus); this.rvOut.connect(this.bus);
     const echo = c.createDelay(1); echo.delayTime.value = 0.38; const eg = c.createGain(); eg.gain.value = 0.22; const ef = c.createBiquadFilter(); ef.type = 'lowpass'; ef.frequency.value = 1400;
     echo.connect(ef); ef.connect(eg); eg.connect(this.bus); this.echo = echo;
@@ -14729,7 +14745,7 @@ function renderShot(key) {
 }
 // warm up the common ones a moment after the sound starts, one at a time
 { const init1 = AU.init; AU.init = function () { const first = !this.ctx, r = init1.apply(this, arguments);
-    if (first && this.ctx) { const keys = ['pistol|o|n', 'rifle|o|f', 'rifle|o|n', 'pistol|o|f', 'pistol|i|n', 'rifle|i|n'], go = () => { const k = keys.shift(); if (!k) return; renderShot(k); setTimeout(go, 250); }; setTimeout(go, 1500); }
+    if (first && this.ctx) { const keys = ['pistol|o|n', 'rifle|o|n', 'rifle|o|f', 'pistol|o|f', 'shotgun|o|n', 'magnum|o|n', 'pistol|i|n', 'rifle|i|n', 'shotgun|i|n', 'magnum|i|n'], go = () => { const k = keys.shift(); if (!k) return; renderShot(k); setTimeout(go, 250); }; setTimeout(go, 1500); }
     return r; }; }
 { const synth = AU.gun, _v = new THREE.Vector3(); let lastNP = 0;
   AU.gun = function (v = 1, x, z, kind = 'pistol') {
@@ -14737,8 +14753,13 @@ function renderShot(key) {
     const npc = x != null, d = npc ? Math.hypot(x - camera.position.x, z - camera.position.z) : 0, a = v * attn(x, z, 220) * (npc ? 0.8 : 1);
     if (a <= 0.01) return;
     if (npc) { const now = performance.now(); if (now - lastNP < 30) return; lastNP = now; } // two shots in the same 30 ms sound like one
-    const indoor = isIndoor(), near = clamp(1 - d / 60, 0, 1), key = kind + '|' + (indoor ? 'i' : 'o') + '|' + (near > 0.4 ? 'n' : 'f'), b = SHOT.buf[key];
-    if (!b) { renderShot(key); return synth.call(this, v, x, z, kind); }
+    const indoor = isIndoor(), near = clamp(1 - d / 60, 0, 1), key = kind + '|' + (indoor ? 'i' : 'o') + '|' + (near > 0.4 ? 'n' : 'f'); let b = SHOT.buf[key];
+    if (!b) { // not rendered yet: use the closest one that is (the live 25-layer synth is what glitched on Safari)
+      renderShot(key);
+      const alt = [kind + '|' + key[kind.length + 1] + '|' + (key.endsWith('n') ? 'f' : 'n'), kind + '|o|n', kind + '|i|n', kind + '|o|f', (kind === 'shotgun' || kind === 'magnum' ? 'rifle' : 'pistol') + '|o|n', 'pistol|o|n', 'rifle|o|n'];
+      for (const k of alt) if (SHOT.buf[k]) { b = SHOT.buf[k]; break; }
+      if (!b) return synth.call(this, v, x, z, kind);
+    }
     const c = this.ctx, s = c.createBufferSource(), g = c.createGain(); s.buffer = b; if (!IS_WEBKIT) s.playbackRate.value = 0.95 + Math.random() * 0.1; g.gain.value = Math.min(1.1, a * 1.25);
     s.connect(g);
     if (npc && c.createStereoPanner && d > 2) { _v.set(x, camera.position.y, z).applyMatrix4(camera.matrixWorldInverse); const pn = c.createStereoPanner(); pn.pan.value = clamp(_v.x / Math.max(6, Math.hypot(_v.x, _v.z)), -0.8, 0.8); g.connect(pn); pn.connect(this.bus); }
