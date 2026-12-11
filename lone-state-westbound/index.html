@@ -599,7 +599,7 @@
     <button class="btn noSetup" data-act="x:redeem">Redeem a code</button>
     <button class="btn primary" data-act="back" data-back id="setBack">Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.10-0638</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.11-0358</div>
   </div>
 </div>
 
@@ -4634,7 +4634,7 @@ function makeShape(type) {
   };
   return { V, st, half, sideX, gh, ghZ0, ghZ1 };
 }
-function bodyGeo(shape, zs, door) {
+function bodyGeo(shape, zs, door, regions = []) {
   const R = HN * 2 - 2, nz = zs.length;
   const pos = new Float32Array((nz * R + 2) * 3), col = new Float32Array((nz * R + 2) * 3), uv = new Float32Array((nz * R + 2) * 2);
   for (let i = 0; i < nz; i++) {
@@ -4653,14 +4653,19 @@ function bodyGeo(shape, zs, door) {
   col.set([1, 1, 1], cF * 3); col.set([1, 1, 1], cR * 3);
   const body = [], dr = [];
   const iD0 = door ? zs.indexOf(door[0]) : -1, iD1 = door ? zs.indexOf(door[1]) : -1;
+  for (const r of regions) { r.i0 = zs.indexOf(r.z0); r.i1 = zs.indexOf(r.z1); r.idx = []; if (r.i0 < 0 || r.i1 <= r.i0) r.i1 = -1; }
   for (let i = 0; i < nz - 1; i++) for (let j = 0; j < R; j++) {
     const a = i * R + j, b = (i + 1) * R + j, c = (i + 1) * R + (j + 1) % R, d = i * R + (j + 1) % R;
     const inDoor = door && i >= iD0 && i < iD1 && j >= 6 && j < 20;
-    (inDoor ? dr : body).push(a, d, b, b, d, c);
+    let rg = null; if (!inDoor) for (const r of regions) if (i >= r.i0 && i < r.i1 && j >= r.j0 && j < r.j1) { rg = r; break; }
+    (inDoor ? dr : rg ? rg.idx : body).push(a, d, b, b, d, c);
   }
   for (let j = 0; j < R; j++) { body.push(cF, (nz - 1) * R + j, (nz - 1) * R + (j + 1) % R); body.push(cR, (j + 1) % R, j); }
-  const mk = idx => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos.slice(), 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g; };
-  return { body: mk(body), door: dr.length ? mk(dr) : null, R };
+  // normals from the whole shell, so panels cut out of it (doors, hood, boot) shade seamlessly with the body around them
+  const fullG = new THREE.BufferGeometry(); fullG.setAttribute('position', new THREE.BufferAttribute(pos, 3)); fullG.setIndex([...body, ...dr, ...regions.flatMap(r => r.idx)]); fullG.computeVertexNormals(); const nrm = fullG.attributes.normal.array;
+  const mk = idx => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos.slice(), 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('normal', new THREE.BufferAttribute(nrm.slice(), 3)); g.setIndex(idx); return g; };
+  const parts = {}; for (const r of regions) if (r.idx.length) parts[r.name] = mk(r.idx);
+  return { body: mk(body), door: dr.length ? mk(dr) : null, R, parts };
 }
 // sub-grid of the body surface (lights, trims, gaps) offset slightly along the normals
 function bodyPatch(bodyG, R, zs, za, zb, j0, j1, side, off) {
@@ -4709,22 +4714,41 @@ function buildCar(o = {}) {
   const extra = [V.door[0], V.door[1], V.door[0] - 0.008, V.door[1] + 0.008, V.door[0] + 0.008, V.door[1] - 0.008];
   if (V.lowerDoor) extra.push(V.lowerDoor - 0.005, V.lowerDoor + 0.005);
   for (const z of [V.head.z[0], V.tail.z[1]]) extra.push(z);
+  // hood and boot lid edges (match the shut lines drawn later)
+  const q4 = z => +z.toFixed(4), flatTop = type === 'cyber';
+  const zH1 = q4(Math.min(V.head.z[0] + 0.06, V.L2 - 0.16)), zH0 = q4(V.wind[1] + 0.03), zT0 = q4(Math.max(V.tail.z[1] - 0.02, -V.L2 + 0.16)), zT1 = q4(V.rear[0] - 0.03);
+  const hasHood = !flatTop && zH1 - zH0 > 0.3, hasTrunk = !flatTop && type !== 'pickup' && zT1 - zT0 > 0.25;
+  extra.push(zH0, zH1, zT0, zT1);
   const zsSet = new Set([...range(-V.L2, -V.L2 + 0.4, 12), ...range(-V.L2 + 0.4, V.L2 - 0.4, lite ? 34 : 64), ...range(V.L2 - 0.4, V.L2, 12), ...extra].map(z => +z.toFixed(4)));
   const zs = [...zsSet].sort((a, b) => a - b);
-  const BG = bodyGeo(shp, zs, [+V.door[0].toFixed(4), +V.door[1].toFixed(4)]);
+  const RJ = HN * 2 - 2, regions = [{ name: 'pdoor', z0: q4(V.door[0]), z1: q4(V.door[1]), j0: RJ - 20, j1: RJ - 6 }];
+  if (hasHood) regions.push({ name: 'hood', z0: zH0, z1: zH1, j0: 22, j1: RJ - 22 });
+  if (hasTrunk) regions.push({ name: 'trunk', z0: zT0, z1: zT1, j0: 22, j1: RJ - 22 });
+  const BG = bodyGeo(shp, zs, [+V.door[0].toFixed(4), +V.door[1].toFixed(4)], regions);
   own(BG.body, paint, 'body');
+  const HINGE = new Map(); // panel group -> its hinge point (geometry inside is stored relative to it)
+  const panel = (geo, hp, name) => { const grp = new THREE.Group(); grp.position.copy(hp); body.add(grp); HINGE.set(grp, hp); if (geo) { geo.translate(-hp.x, -hp.y, -hp.z); const me = own(geo, paint, name, grp); me.userData.off = [hp.x, hp.y, hp.z]; } return grp; };
+  const pdoorHinge = new THREE.Vector3(shp.sideX(V.door[1], 0.7, -1) + 0.02, 0, V.door[1]);
+  const pdoor = panel(BG.parts.pdoor, pdoorHinge, 'pdoor');
+  const hood = hasHood ? panel(BG.parts.hood, new THREE.Vector3(0, shp.half(zH0).H[29][1], zH0), 'hood') : null;
+  const trunk = hasTrunk ? panel(BG.parts.trunk, new THREE.Vector3(0, shp.half(zT1).H[29][1], zT1), 'trunk') : null;
   // ---- driver door: its own panel on a hinge at the front edge
   const hinge = new THREE.Vector3(shp.sideX(V.door[1], 0.7, 1) - 0.02, 0, V.door[1]);
-  const door = new THREE.Group(); door.position.copy(hinge); body.add(door);
+  const door = new THREE.Group(); door.position.copy(hinge); body.add(door); HINGE.set(door, hinge);
   if (BG.door) { BG.door.translate(-hinge.x, 0, -hinge.z); const dm = own(BG.door, paint, 'door', door); dm.userData.off = [hinge.x, 0, hinge.z]; }
   // inner door card so the open door has a real inside
   const card = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.55, V.door[1] - V.door[0] - 0.08), plastic);
   card.position.set(-0.09, 0.66 + (V.floor - 0.17), -(V.door[1] - V.door[0]) / 2); door.add(card);
-  const pb = (za, zb, j0, j1, side, m, off, name, parent) => { const gg = bodyPatch(BG.body, BG.R, zs, za, zb, j0, j1, side, off); if (!gg) return null; if (parent) { gg.translate(-hinge.x, 0, -hinge.z); const me = own(gg, m, name, parent); me.userData.off = [hinge.x, 0, hinge.z]; return me; } return own(gg, m, name); };
+  const card2 = card.clone(); card2.position.x = 0.09; pdoor.add(card2);
+  // airbags: folded away in the wheel and the dash until a hard hit
+  const bagM = carMat('airbag', () => std({ color: 0xeeeeea, roughness: 0.92 })), bagG = carGeo('airbag', () => new THREE.SphereGeometry(0.22, 14, 10)), cabZ = V.tubs[0][1], cabY = V.tubs[0][2];
+  const airbags = [[0.37, cabY + 0.52, cabZ - 0.78], [-0.37, cabY + 0.6, cabZ - 0.5]].map(([x, y, z]) => { const b = new THREE.Mesh(bagG, bagM); b.position.set(x, y, z); b.visible = false; b.userData.home = [x, y, z]; body.add(b); return b; });
+  const pb = (za, zb, j0, j1, side, m, off, name, parent) => { const gg = bodyPatch(BG.body, BG.R, zs, za, zb, j0, j1, side, off); if (!gg) return null; if (parent) { const hp = HINGE.get(parent) || hinge; gg.translate(-hp.x, -hp.y, -hp.z); const me = own(gg, m, name, parent); me.userData.off = [hp.x, hp.y, hp.z]; return me; } return own(gg, m, name); };
+  const lamps = { head: [], tail: [] };
   for (const s of [1, -1]) {
-    pb(V.head.z[0], V.head.z[1], V.head.j[0], V.head.j[1], s, head, 0.004, 'head');
+    lamps.head.push(pb(V.head.z[0], V.head.z[1], V.head.j[0], V.head.j[1], s, head, 0.004, 'head'));
     pb(V.head.z[0] + 0.05, V.head.z[1] - 0.02, V.head.j[0], V.head.j[0] + 1, s, drl, 0.007, 'drl');
-    pb(V.tail.z[0], V.tail.z[1], V.tail.j[0], V.tail.j[1], s, tail, 0.004, 'tail');
+    lamps.tail.push(pb(V.tail.z[0], V.tail.z[1], V.tail.j[0], V.tail.j[1], s, tail, 0.004, 'tail'));
     // door shut lines & rocker cladding
     for (const z of [V.door[0], V.door[1]]) pb(z - 0.008, z + 0.008, 6, 20, s, blk, 0.002);
     if (V.lowerDoor) pb(V.lowerDoor - 0.005, V.lowerDoor + 0.005, 6, 20, s, blk, 0.002);
@@ -4734,6 +4758,7 @@ function buildCar(o = {}) {
       const S = shp.st(hz), hy = S.yS - 0.08, hx = shp.sideX(hz, hy, s);
       const hg = new THREE.CapsuleGeometry(0.017, 0.13, 4, 8);
       if (s > 0 && hz < V.door[1] && hz > V.door[0]) { const hm = new THREE.Mesh(hg, chrome); hm.rotation.x = Math.PI / 2; hm.position.set(hx + 0.012 - hinge.x, hy, hz - hinge.z); door.add(hm); }
+      else if (s < 0 && hz < V.door[1] && hz > V.door[0]) { const hm = new THREE.Mesh(hg, chrome); hm.rotation.x = Math.PI / 2; hm.position.set(hx - 0.012 - pdoorHinge.x, hy, hz - pdoorHinge.z); pdoor.add(hm); }
       else add(hg, chrome, hx + s * 0.012, hy, hz, Math.PI / 2, 0, 0);
     }
     // mirrors (detachable)
@@ -4750,7 +4775,7 @@ function buildCar(o = {}) {
     add(new THREE.CylinderGeometry(0.038, 0.038, 0.035, 16), drl, s * fx, fy, fz + 0.004, Math.PI / 2, 0, 0);
   }
   // ---- greenhouse: painted pillars/roof + real glass
-  const GP = (z0, z1, t0, t1, nz, nt, m, name, parent) => { const gg = surfaceGeo(shp.gh, range(z0, z1, nz), range(t0, t1, nt)); if (parent) { gg.translate(-hinge.x, 0, -hinge.z); const me = own(gg, m, name, parent); me.userData.off = [hinge.x, 0, hinge.z]; return me; } return own(gg, m, name); };
+  const GP = (z0, z1, t0, t1, nz, nt, m, name, parent) => { const gg = surfaceGeo(shp.gh, range(z0, z1, nz), range(t0, t1, nt)); if (parent) { const hp = HINGE.get(parent) || hinge; gg.translate(-hp.x, -hp.y, -hp.z); const me = own(gg, m, name, parent); me.userData.off = [hp.x, hp.y, hp.z]; return me; } return own(gg, m, name); };
   const zr0 = V.rear[1], zr1 = V.wind[0];
   GP(zr0 - 0.02, zr1 + 0.02, 0.155, 0.845, 16, 18, paint, 'roof');
   GP(V.wind[0], shp.ghZ1, 0.155, 0.19, 12, 3, paint); GP(V.wind[0], shp.ghZ1, 0.81, 0.845, 12, 3, paint);
@@ -4763,11 +4788,11 @@ function buildCar(o = {}) {
   sides.forEach((sw, k) => {
     for (const [t0, t1, s] of [[0.022, 0.155, 1], [0.845, 0.978, -1]]) {
       if (sw[0] - zc > 0.01) GP(zc, sw[0], t0 - 0.022, t1, 4, 5, k === 0 ? paint : blackGloss);
-      const inDoor = s > 0 && sw[0] >= V.door[0] - 0.05 && sw[1] <= V.door[1] + 0.2;
+      const inDoor = sw[0] >= V.door[0] - 0.05 && sw[1] <= V.door[1] + 0.2, dg = s > 0 ? door : pdoor;
       const key = (s > 0 ? 'l' : 'r') + (k === sides.length - 1 ? 'f' : k === 0 && sides.length > 1 ? 'r' : 'm' + k);
-      glass[key] = GP(sw[0], sw[1], t0, t1, 14, 5, glassMat(0.55), key, inDoor ? door : null);
+      glass[key] = GP(sw[0], sw[1], t0, t1, 14, 5, glassMat(0.55), key, inDoor ? dg : null);
       // window frame trim
-      GP(sw[0], sw[1], t0 - 0.022, t0, 10, 2, type === 'sedan' || type === 'coupe' ? chrome : blackGloss, '', inDoor ? door : null);
+      GP(sw[0], sw[1], t0 - 0.022, t0, 10, 2, type === 'sedan' || type === 'coupe' ? chrome : blackGloss, '', inDoor ? dg : null);
     }
     zc = sw[1];
   });
@@ -4950,7 +4975,7 @@ function buildCar(o = {}) {
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.9, L + 0.9), M.shadow); shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.03; g.add(shadow);
   { const keep = new Set(deform.map(me => me.geometry)); for (const k in glass) if (glass[k]) keep.add(glass[k].geometry); freeOnUpload(g, keep); }
   const H = Math.max(...V.gh.map(p => p[1]));
-  return { group: g, body, wheels, paint, head, tail, drl, amber, driver, L, W, H, wb: Math.abs(V.WZ[0] - V.WZ[1]) / 2, wr, deform, glass, detach, kind: type, door, doorZ: V.door, hinge, shape: shp };
+  return { group: g, body, wheels, paint, head, tail, drl, amber, driver, pdoor, hood, trunk, lamps, airbags, L, W, H, wb: Math.abs(V.WZ[0] - V.WZ[1]) / 2, wr, deform, glass, detach, kind: type, door, doorZ: V.door, hinge, shape: shp };
 }
 
 function profile(pts) { const s = new THREE.Shape(); pts.forEach((p, i) => i ? s.lineTo(p[0], p[1]) : s.moveTo(p[0], p[1])); return s; }
@@ -5194,7 +5219,7 @@ class Vehicle {
   bendPanel(end, amt) { // hood (end 1) or trunk lid (end -1) folds up into a peak
     const V = this.m.shape.V, z0 = end > 0 ? V.L2 - 1.6 : -V.L2 + 1.1, len = end > 0 ? 1.55 : 1.05;
     for (const me of this.m.deform) {
-      const pa = me.geometry.attributes.position, a = pa.array; if (!a || !me.parent) continue; const o = me.userData.orig || (me.userData.orig = a.slice()), off = me.userData.off || [0, 0, 0]; let moved = false;
+      const pa = me.geometry.attributes.position, a = pa.array; if (!a || !me.parent || (me.parent.userData && me.parent.userData.gone)) continue; const o = me.userData.orig || (me.userData.orig = a.slice()), off = me.userData.off || [0, 0, 0]; let moved = false;
       for (let i = 0; i < a.length; i += 3) {
         const z = a[i + 2] + off[2], t = end > 0 ? (z - z0) / len : (z0 - z) / len; if (t <= 0 || t >= 1 || o[i + 1] < 0.62) continue;
         const w = Math.max(0, 1 - Math.abs(a[i] + off[0]) / (V.HW * 0.95)), k = Math.sin(t * Math.PI) * w * amt;
@@ -5206,7 +5231,7 @@ class Vehicle {
   dent(lx, lz, nlx, nlz, depth, rad) {
     const py = 0.62;
     for (const me of this.m.deform) {
-      if (!me.parent || !me.geometry.attributes.position.array) continue;
+      if (!me.parent || !me.geometry.attributes.position.array || me.userData.gone || (me.parent.userData && me.parent.userData.gone)) continue;
       const pa = me.geometry.attributes.position, a = pa.array, o = me.userData.orig || (me.userData.orig = a.slice()), off = me.userData.off || [0, 0, 0];
       let moved = false;
       for (let i = 0; i < a.length; i += 3) {
@@ -5236,7 +5261,7 @@ class Vehicle {
     const W2 = this.m.W / 2, Hh = this.m.H || 1.43, c = Math.cos(this.rollA), s = Math.sin(this.rollA);
     let minY = 0; for (const [px, py] of [[W2, 0], [-W2, 0], [W2 * 0.72, Hh], [-W2 * 0.72, Hh]]) minY = Math.min(minY, px * s + py * c);
     g.rotation.order = 'YXZ'; g.position.set(this.x, this.y - minY, this.z); g.rotation.set(this.pitchA, this.h, this.rollA);
-    if (this.m.door) this.m.door.rotation.y = -Math.max(this.doorA, this.hangA || 0) * 1.15;
+    if (this.m.door && !this.m.door.userData.gone) this.m.door.rotation.y = -Math.max(this.doorA, this.hangA || 0) * 1.15;
     if (!Number.isFinite(this.pitch) || !Number.isFinite(this.roll)) { this.pitch = this.roll = this.pv = this.rv = 0; }
     if (!Number.isFinite(this.bounce)) this.bounce = this.bv = 0;
     this.m.body.rotation.set(this.pitch, 0, this.roll); this.m.body.position.y = 0.02 + this.bounce;
@@ -5927,6 +5952,7 @@ function aiObstacles() {
 function updateAI(a, dt) {
   const v = a.v;
   { const dc = Math.hypot(v.x - camera.position.x, v.z - camera.position.z); v.m.group.visible = dc < 520; if (a.proxy) setLOD(a.proxy, dc > 34 && a.mode === 'path'); }
+  if (v.tb && a.mode !== 'phys') { a.mode = 'phys'; a.physT = 0; }
   if (a.mode === 'phys') {
     v.input = { steer: 0, thr: 0, brk: 0.7, hand: 0 }; v.lightsOn = true; v.update(dt);
     a.physT += dt;
@@ -7445,7 +7471,7 @@ function update(dt) {
   cityAmbience(dt);
   const q = Q();
   const lightsOn = q.lights;
-  headL.intensity = lightsOn && headOn && P.inCar && !car.headBroken ? 14 : 0; if (!car.headBroken) car.m.head.emissiveIntensity = headOn ? 0.9 : 0.05; for (const f of car.m.flares) f.visible = !car.headBroken && headOn; car.lightsOn = true;
+  headL.intensity = lightsOn && headOn && P.inCar && !car.headBroken ? 14 : 0; if (!car.headBroken) car.m.head.emissiveIntensity = headOn ? 0.9 : 0.05; for (const f of car.m.flares) f.visible = !car.headBroken && !f.userData.broken && headOn; car.lightsOn = true;
   for (const a of traffic) if (!a.v.headBroken) a.v.m.head.emissiveIntensity = 0.9;
   // shadow camera follows the action (texel snapped)
   const fx = P.inCar ? car.x : P.x, fz = P.inCar ? car.z : P.z;
@@ -12626,6 +12652,372 @@ EXT.slotLoad = id => {
   continueGame();
 };
 window.__slots = getSlots;
+
+// ============================================================================
+//  CRASHES v3 (soft-body look): full 3D tumbling — barrel rolls, end-over-ends,
+//  bounces and roof slides — hoods and boot lids that pop and tear off, doors
+//  that swing open and rip away, airbags, lamps that shatter one at a time, and
+//  debris that flies everywhere and stays on the road.
+// ============================================================================
+const _cq = new THREE.Quaternion(), _cq2 = new THREE.Quaternion(), _cv = new THREE.Vector3(), _cv2 = new THREE.Vector3(), _cv3 = new THREE.Vector3(), _cv4 = new THREE.Vector3(), _ce = new THREE.Euler();
+const UPY = new THREE.Vector3(0, 1, 0);
+
+// contact points in the car's own frame (origin on the ground under the middle of the car)
+function crashPts(v) {
+  if (v._cp) return v._cp;
+  const m = v.m, S = m.shape, pts = [], P = (x, y, z, o = {}) => pts.push(Object.assign({ p: new THREE.Vector3(x, y, z), t: 0 }, o));
+  if (S) {
+    const V = S.V;
+    for (const z of V.WZ) for (const sx of [1, -1]) P(sx * (V.HW - 0.14), 0, z, { wheel: true });
+    for (const sz of [1, -1]) { const z = sz * (V.L2 - 0.06), st = S.st(z); for (const sx of [1, -1]) { P(sx * st.hw * 0.85, st.yB + 0.03, z, { end: sz }); P(sx * st.hw * 0.8, st.yt - 0.03, z, { end: sz }); } }
+    for (const z of [V.L2 - 0.5, (V.door[0] + V.door[1]) / 2, -V.L2 + 0.5]) { const st = S.st(z); for (const sx of [1, -1]) { P(sx * st.hw, st.yS, z, { side: sx }); P(sx * (st.hw - 0.04), st.yLow + 0.04, z, { side: sx }); } }
+    const zs = [S.ghZ0 + 0.12, (S.ghZ0 + S.ghZ1) / 2, S.ghZ1 - 0.12];
+    for (const z of zs) { const y = interp(V.gh, z); for (const sx of [1, -1]) P(sx * V.roofHW * 0.92, y, z, { roof: true }); }
+  } else {
+    const hw = m.W / 2, hl = m.L / 2, H = m.H || 1.4;
+    for (const sx of [1, -1]) for (const sz of [1, -1]) { P(sx * hw, 0.05, sz * hl * 0.6, { wheel: true }); P(sx * hw, 0.4, sz * hl); P(sx * hw * 0.8, H, sz * hl * 0.5, { roof: true }); }
+  }
+  return (v._cp = pts);
+}
+// world-space inverse inertia applied to a vector (box of the car's size, mass 1)
+function tbInvI(tb, vec, out) { out.copy(vec).applyQuaternion(_cq.copy(tb.q).invert()); out.x *= tb.ii[0]; out.y *= tb.ii[1]; out.z *= tb.ii[2]; return out.applyQuaternion(tb.q); }
+function enterTumble(v, kick) {
+  const m = v.m, H = m.H || 1.4, L = m.L, W = m.W, cy = H * 0.36;
+  const q = new THREE.Quaternion().setFromEuler(_ce.set(v.pitchA, v.h, v.rollA, 'YXZ'));
+  const W2 = W / 2, c = Math.cos(v.rollA), s = Math.sin(v.rollA); let minY = 0; for (const [px, py] of [[W2, 0], [-W2, 0], [W2 * 0.72, H], [-W2 * 0.72, H]]) minY = Math.min(minY, px * s + py * c);
+  const p = new THREE.Vector3(v.x, v.y - minY, v.z).add(_cv.set(0, cy, 0).applyQuaternion(q));
+  const wv = new THREE.Vector3(v.pitchV || 0, v.w || 0, v.rollV || 0); // local x = pitch, z = roll (yaw is world up)
+  const yaw = new THREE.Vector3(0, v.w || 0, 0); wv.y = 0; wv.applyQuaternion(q).add(yaw);
+  const k = 0.95, ii = [12 / ((H * H + L * L) * k), 12 / ((W * W + L * L) * k), 12 / ((W * W + H * H) * k)];
+  v.tb = { q, p, v: new THREE.Vector3(v.vx, v.vy || 0, v.vz), wv, cy, ii, still: 0, rest: false, age: 0, hitT: 0 };
+  if (kick) { // a hard hit throws the car: the end that hit dips, the other end lifts; side hits roll it
+    const tb = v.tb, k2 = kick.imp - 11;
+    _cv.set(-kick.nlz * k2 * 0.09, (Math.random() - 0.5) * k2 * 0.05, kick.nlx * k2 * 0.11).applyQuaternion(q); tb.wv.add(_cv);
+    tb.v.y += Math.min(6, k2 * 0.075);
+  }
+  tbMark(v); v.flipped = false; v.steer = 0;
+}
+function tbMark(v) { const tb = v.tb; tb.lx = v.x = tb.p.x; tb.lz = v.z = tb.p.z; tb.lvx = v.vx = tb.v.x; tb.lvz = v.vz = tb.v.z; tb.lvy = v.vy = tb.v.y; tb.lw = v.w = tb.wv.y; tb.lrv = v.rollV = 0; tb.lpv = v.pitchV = 0; }
+function exitTumble(v) {
+  const tb = v.tb, f = _cv.set(0, 0, 1).applyQuaternion(tb.q);
+  v.h = Math.atan2(f.x, f.z); v.x = tb.p.x; v.z = tb.p.z; v.vx = tb.v.x; v.vz = tb.v.z; v.w = tb.wv.y; v.y = 0; v.vy = 0;
+  v.rollA = v.pitchA = v.rollV = v.pitchV = 0; v.flipped = false; v.bv -= Math.min(0.4, Math.abs(tb.v.y) * 0.05); v.tb = null; v.sync();
+}
+function tumbleStep(v, dt) {
+  const tb = v.tb, pts = crashPts(v);
+  // pushes from the flat world since last frame (other cars, explosions, the old roll/pitch kicks)
+  const ext = Math.abs(v.x - tb.lx) + Math.abs(v.z - tb.lz) + Math.abs(v.vx - tb.lvx) + Math.abs(v.vz - tb.lvz) + Math.abs((v.vy || 0) - tb.lvy) + Math.abs(v.w - tb.lw) + Math.abs(v.rollV || 0) + Math.abs(v.pitchV || 0);
+  tb.p.x += v.x - tb.lx; tb.p.z += v.z - tb.lz; tb.v.x += v.vx - tb.lvx; tb.v.z += v.vz - tb.lvz; tb.v.y += (v.vy || 0) - tb.lvy; tb.wv.y += v.w - tb.lw;
+  if (v.rollV || v.pitchV) tb.wv.add(_cv.set(v.pitchV || 0, 0, v.rollV || 0).applyQuaternion(tb.q));
+  if (tb.rest) { if (ext < 0.05) { tbMark(v); v.speed = 0; return; } tb.rest = false; tb.still = 0; }
+  tb.age += dt; tb.hitT -= dt;
+  const spd = tb.v.length(), n = Math.min(12, Math.max(3, Math.ceil(spd * dt / 0.1 + tb.wv.length() * dt / 0.12)));
+  const h = dt / n; let hit = null, contact = false, wheelsDown = 0, scrape = 0;
+  const fwd = _cv4.set(0, 0, 1).applyQuaternion(tb.q); fwd.y = 0; const fl = fwd.length(); if (fl > 1e-3) fwd.multiplyScalar(1 / fl);
+  for (let k = 0; k < n; k++) {
+    tb.v.y -= 9.8 * h; tb.p.addScaledVector(tb.v, h);
+    _cq2.set(tb.wv.x * h * 0.5, tb.wv.y * h * 0.5, tb.wv.z * h * 0.5, 0).multiply(tb.q); tb.q.x += _cq2.x; tb.q.y += _cq2.y; tb.q.z += _cq2.z; tb.q.w += _cq2.w; tb.q.normalize();
+    let maxPen = 0; wheelsDown = 0;
+    for (const pt of pts) {
+      const r = _cv.copy(pt.p); r.y -= tb.cy; r.applyQuaternion(tb.q);
+      const wy = tb.p.y + r.y; if (wy > 0) continue;
+      const pen = -wy; maxPen = Math.max(maxPen, pen); contact = true; if (pt.wheel) wheelsDown++;
+      const vp = _cv2.copy(tb.wv).cross(r).add(tb.v);
+      if (vp.y >= 0) continue;
+      const e = pt.wheel ? 0.22 : vp.y < -6 ? 0.18 : 0.08;
+      const rxn = _cv3.set(-r.z, 0, r.x), t1 = tbInvI(tb, rxn, _cq2.__v || (_cq2.__v = new THREE.Vector3()));
+      const K = 1 + (t1.z * r.x - t1.x * r.z), j = -(1 + e) * vp.y / K;
+      tb.v.y += j; tb.wv.addScaledVector(t1, j);
+      if (!pt.wheel && -vp.y > (hit ? hit.vn : 2.4)) hit = { pt, vn: -vp.y, wx: tb.p.x + r.x, wz: tb.p.z + r.z, r: r.clone() };
+      // friction: tyres roll along the car and grip sideways; the body scrapes
+      vp.copy(tb.wv).cross(r).add(tb.v); vp.y = 0;
+      const dirs = pt.wheel && fl > 1e-3 ? [[fwd.x, fwd.z, 0.05], [fwd.z, -fwd.x, 0.95]] : [[vp.x, vp.z, 0.5]];
+      for (const [dx, dz, mu] of dirs) {
+        const dl = Math.hypot(dx, dz); if (dl < 1e-4) continue; const tx = dx / dl, tz = dz / dl;
+        const vt = vp.x * tx + vp.z * tz; if (Math.abs(vt) < 1e-3) continue;
+        const rxt = _cv3.set(r.y * tz, r.z * tx - r.x * tz, -r.y * tx), t2 = tbInvI(tb, rxt, _cq2.__w || (_cq2.__w = new THREE.Vector3()));
+        const Kt = 1 + (tx * (t2.y * r.z - t2.z * r.y) + tz * (t2.x * r.y - t2.y * r.x));
+        const jt = clamp(-vt / Kt, -mu * j, mu * j);
+        tb.v.x += tx * jt; tb.v.z += tz * jt; tb.wv.addScaledVector(t2, jt);
+        if (!pt.wheel && Math.abs(vt) > 2.5) scrape = Math.max(scrape, Math.abs(vt));
+      }
+    }
+    if (maxPen > 0) tb.p.y += maxPen * 0.85;
+    tb.wv.multiplyScalar(Math.exp(-0.15 * h));
+  }
+  // walls, posts and buildings (once a frame, low points only)
+  for (const pt of pts) {
+    if (pt.wheel) continue;
+    const r = _cv.copy(pt.p); r.y -= tb.cy; r.applyQuaternion(tb.q); if (tb.p.y + r.y > 1.7) continue;
+    const q2 = { x: tb.p.x + r.x, z: tb.p.z + r.z }, x0 = q2.x, z0 = q2.z, hw = pushCircle(q2, 0.16, 0.45); if (!hw) continue;
+    tb.p.x += q2.x - x0; tb.p.z += q2.z - z0;
+    const vp = _cv2.copy(tb.wv).cross(r).add(tb.v), vn = vp.x * hw.x + vp.z * hw.z; if (vn >= 0) continue;
+    const nrm = _cv4.set(hw.x, 0, hw.z), rxn = _cv3.copy(r).cross(nrm), t1 = tbInvI(tb, rxn, new THREE.Vector3());
+    const K = 1 + nrm.dot(t1.clone().cross(r)), j = -(1 + 0.12) * vn / K;
+    tb.v.addScaledVector(nrm, j); tb.wv.addScaledVector(t1, j);
+    if (-vn > 2.4 && (!hit || -vn > hit.vn)) hit = { pt, vn: -vn, wx: q2.x, wz: q2.z, r: r.clone(), wall: nrm.clone() };
+  }
+  // damage and effects from the hardest contact this frame
+  if (hit && tb.hitT <= 0) { tb.hitT = 0.12; tumbleHit(v, hit); }
+  if (scrape && Math.random() < dt * 6) { const r = _cv.set((Math.random() - .5) * v.m.W, 0, (Math.random() - .5) * v.m.L).applyQuaternion(tb.q); v.hits.push({ imp: 0, wx: tb.p.x + r.x, wz: tb.p.z + r.z, nx: 0, nz: 0, scrape: true }); }
+  // spin the wheels down, settle the body springs
+  v.pitch *= 0.9; v.roll *= 0.9; v.spin += (fwd.x * tb.v.x + fwd.z * tb.v.z) * dt / v.m.wr * (wheelsDown ? 1 : 0.3);
+  // back on its wheels, or come to rest on its side / roof
+  const up = _cv.set(0, 1, 0).applyQuaternion(tb.q), tilt = Math.hypot(tb.wv.x, tb.wv.z);
+  if (up.y > 0.9 && wheelsDown >= 3 && tilt < 1.1 && Math.abs(tb.v.y) < 1.2 && tb.age > 0.25) { exitTumble(v); return; }
+  tb.still = contact && tb.v.length() < 0.45 && tb.wv.length() < 0.5 ? tb.still + dt : 0;
+  if (tb.still > 0.5) {
+    if (up.y > 0.8) { exitTumble(v); return; }
+    tb.rest = true; tb.v.set(0, 0, 0); tb.wv.set(0, 0, 0); v.flipped = true;
+  }
+  // hand the result back to the flat-world code
+  const f2 = _cv2.set(0, 0, 1).applyQuaternion(tb.q); if (Math.abs(f2.y) < 0.92) v.h = Math.atan2(f2.x, f2.z);
+  tbMark(v); v.y = Math.max(0, tb.p.y - tb.cy); v.speed = Math.hypot(tb.v.x, tb.v.z); v.fwd = fwd.x * tb.v.x + fwd.z * tb.v.z;
+  v.rollA = Math.acos(clamp(up.y, -1, 1));
+}
+// a hard landing or wall strike while tumbling
+function tumbleHit(v, hit) {
+  const tb = v.tb, vn = hit.vn, pl = hit.pt.p;
+  const inW = (hit.wall ? _cv3.copy(hit.wall) : _cv3.set(0, 1, 0)).applyQuaternion(_cq.copy(tb.q).invert()); // push direction in the car's frame
+  dent3(v, pl, inW, Math.min(0.55, (vn - 2) * (hit.pt.roof ? 0.085 : 0.065)), 0.55 + Math.min(0.55, vn * 0.05));
+  v.health = Math.max(0, v.health - Math.pow(Math.max(0, vn - 2), 1.4) * 9);
+  v.hits.push({ imp: vn * 2.3, wx: hit.wx, wz: hit.wz, nx: 0, nz: 0, roll: true });
+  if (vn > 3.5) crashDebris(v, hit.wx, 0.3, hit.wz, 0, 0, vn * 2.4);
+  if (vn > 4.2) breakParts(v, pl.x, pl.z, vn * 2.2);
+  if (hit.pt.roof && vn > 3.2) for (const k in v.m.glass) { const gm = v.m.glass[k]; if (gm && gm.userData.state !== 2 && Math.random() < 0.45) { gm.visible = false; gm.userData.state = 2; FX.glass(v, 0, 0, 30); } }
+  if (vn > 4.5) { if (Math.random() < 0.45) popDoor(v, pl.x >= 0 ? 1 : -1, vn); if (Math.random() < 0.35) popPanel(v, pl.z > 0 ? 'hood' : 'trunk', vn * 2); }
+  if (vn > 6) { deployAirbags(v); if (Math.random() < 0.3) ripPanel(v, ['hood', 'trunk', 'door', 'pdoor'][(Math.random() * 4) | 0]); }
+  if (hit.pt.end && vn > 4) lampHit(v, hit.pt.end > 0 ? 'head' : 'tail', pl.x, vn * 2.2);
+}
+// dent anywhere on the car (full 3D: roofs crush, sills fold, corners push in)
+function dent3(v, pl, dir, depth, rad) {
+  for (const me of v.m.deform) {
+    if (!me.parent || me.userData.gone || (me.parent.userData && me.parent.userData.gone)) continue;
+    const pa = me.geometry.attributes.position, a = pa.array; if (!a) continue;
+    const o = me.userData.orig || (me.userData.orig = a.slice()), off = me.userData.off || [0, 0, 0]; let moved = false;
+    for (let i = 0; i < a.length; i += 3) {
+      const dx = a[i] + off[0] - pl.x, dy = a[i + 1] + off[1] - pl.y, dz = a[i + 2] + off[2] - pl.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (d >= rad) continue;
+      const f = 1 - d / rad, kk = depth * f * f * (0.7 + hash2(i, 11) * 0.6);
+      a[i] += dir.x * kk; a[i + 1] += dir.y * kk; a[i + 2] += dir.z * kk;
+      const ox = a[i] - o[i], oy = a[i + 1] - o[i + 1], oz = a[i + 2] - o[i + 2], ol = Math.sqrt(ox * ox + oy * oy + oz * oz);
+      if (ol > 0.8) { a[i] = o[i] + ox / ol * 0.8; a[i + 1] = o[i + 1] + oy / ol * 0.8; a[i + 2] = o[i + 2] + oz / ol * 0.8; }
+      moved = true;
+    }
+    if (moved) { pa.needsUpdate = true; me.geometry.computeVertexNormals(); }
+  }
+}
+// ---------------------------------------------------------------- hood, boot lid and doors
+function pnState(v) {
+  if (v.pn) return v.pn;
+  const m = v.m;
+  return (v.pn = { hood: { grp: m.hood, a: 0, av: 0, open: false, max: 1.25, sgn: -1, end: 1, t: 0 }, trunk: { grp: m.trunk, a: 0, av: 0, open: false, max: 1.15, sgn: 1, end: -1, t: 0 }, pdoor: { grp: m.pdoor, a: 0, av: 0, open: false, max: 1.2 } });
+}
+function popPanel(v, which, imp) { const p = pnState(v)[which]; if (!p || !p.grp || p.grp.userData.gone) return; if (!p.open) { p.open = true; p.av += 2 + Math.random() * 2.5 + imp * 0.05; } else if (imp > 16) ripPanel(v, which); }
+function popDoor(v, side, imp) {
+  if (side > 0) { if (!v.m.door || v.m.door.userData.gone) return; v.hang = Math.max(v.hang || 0, 0.45 + Math.random() * 0.6); v.hangV = (v.hangV || 0) + 2 + Math.random() * 3; if ((v.hangA || 0) > 0.8 && imp > 9) ripPanel(v, 'door'); return; }
+  const p = pnState(v).pdoor; if (!p.grp || p.grp.userData.gone) return; if (!p.open) { p.open = true; p.av += 2.5 + Math.random() * 3; } else if (p.a > 0.8 && imp > 9) ripPanel(v, 'pdoor');
+}
+// tear a panel off and throw it
+function ripPanel(v, which) {
+  const m = v.m, grp = which === 'door' ? m.door : m[which]; if (!grp || grp.userData.gone || !grp.parent) return;
+  m.detach[which] = grp;
+  grp.userData.home = grp.userData.home || { parent: grp.parent, pos: grp.position.clone(), q: new THREE.Quaternion() };
+  grp.updateWorldMatrix(true, true); const wp = new THREE.Vector3(), wq = new THREE.Quaternion(); grp.matrixWorld.decompose(wp, wq, new THREE.Vector3());
+  scene.add(grp); grp.position.copy(wp); grp.quaternion.copy(wq); grp.userData.gone = true;
+  const up = which === 'hood' || which === 'trunk' ? 3.5 + Math.random() * 3 : 1.5 + Math.random() * 2;
+  debris.push({ o: grp, vx: v.vx * 0.85 + (Math.random() - .5) * 3, vy: up, vz: v.vz * 0.85 + (Math.random() - .5) * 3, w: new THREE.Vector3((Math.random() - .5) * 9, (Math.random() - .5) * 6, (Math.random() - .5) * 9), t: 0, panel: true });
+  if (which === 'door') v.hang = v.hangA = v.hangV = 0;
+  AU.hit && AU.hit(0.4, 500, 0.1);
+}
+// gravity, wind and the car's own motion swing loose panels on their hinges
+function panelsStep(v, dt) {
+  const pn = v.pn, tb = v.tb;
+  // gravity in the car's frame
+  const gl = _cv.set(0, -9.8, 0); if (tb) gl.applyQuaternion(_cq.copy(tb.q).invert()); else { gl.z += -(v.axS || 0); gl.x += -(v.ayS || 0) * 0.3; }
+  const fwdSp = v.fwd || 0;
+  if (pn) for (const key of ['hood', 'trunk']) {
+    const p = pn[key]; if (!p.open || !p.grp || p.grp.userData.gone) continue;
+    const e = p.end, ca = Math.cos(p.a), sa = Math.sin(p.a);
+    let acc = (gl.y * ca - gl.z * e * sa) * 1.6 - p.av * 1.2;                 // generalized gravity force on the lid
+    if (e > 0) acc += Math.max(0, fwdSp) ** 2 * 0.0042 * ca;                   // air gets under a popped hood at speed
+    acc += (v.bv || 0) * 4;
+    p.av += acc * dt; p.a += p.av * dt;
+    if (p.a < 0) { p.a = 0; p.av = -p.av * 0.3; }
+    if (p.a > p.max) { p.a = p.max; p.av = -p.av * 0.3; }
+    p.t = p.a > p.max - 0.05 && fwdSp > 30 ? p.t + dt : 0; if (p.t > 0.7 && e > 0) ripPanel(v, key);
+    p.grp.rotation.x = p.sgn * p.a;
+  }
+  if (pn && pn.pdoor.open && pn.pdoor.grp && !pn.pdoor.grp.userData.gone) {
+    const p = pn.pdoor, ph = p.a * 1.15;
+    let acc = (-gl.x * Math.cos(ph) + gl.z * Math.sin(ph)) * 1.4 - p.av * 1.8 - Math.max(0, fwdSp) ** 2 * 0.0025 * Math.sin(ph) * 2;
+    p.av += acc * dt; p.a += p.av * dt;
+    if (p.a < 0.04) { p.a = 0.04; p.av = Math.abs(p.av) * 0.35; } if (p.a > p.max) { p.a = p.max; p.av = -p.av * 0.3; }
+    p.grp.rotation.y = p.a * 1.15;
+  }
+  if (tb && v.hang > 0 && v.m.door && !v.m.door.userData.gone) { // driver door while tumbling (on the road the driving code swings it)
+    const ph = (v.hangA || 0) * 1.15; let acc = (gl.x * Math.cos(ph) + gl.z * Math.sin(ph)) * 1.4 - (v.hangV || 0) * 1.8;
+    v.hangV = (v.hangV || 0) + acc * dt; v.hangA = clamp((v.hangA || 0) + v.hangV * dt, 0.05, 1.25);
+  }
+  // airbags: burst out in a few hundredths of a second, hold, then sag
+  if (v.bagT != null && v.m.airbags) {
+    v.bagT += dt; const t = v.bagT;
+    const s = t < 0.05 ? t / 0.05 * 1.18 : t < 0.2 ? lerp(1.18, 1, (t - 0.05) / 0.15) : t < 1.3 ? 1 : lerp(1, 0.62, clamp((t - 1.3) / 1.6, 0, 1));
+    const sag = clamp((t - 1.3) / 1.6, 0, 1);
+    for (const b of v.m.airbags) { b.visible = true; b.scale.set(1.05 * s, 0.95 * s * (1 - sag * 0.35), 0.75 * s); const hm = b.userData.home; b.position.set(hm[0], hm[1] - sag * 0.1, hm[2] - 0.04 * Math.min(1, t / 0.05)); }
+  }
+}
+function deployAirbags(v) {
+  if (v.bagT != null || !v.m.airbags || v.health > 960) return;
+  v.bagT = 0;
+  const cab = v.m.airbags[0].userData.home, [x, z] = v.toWorld(0, cab[2]);
+  FX.smoke(x, 1.0, z, 0xf2f0ea, 4, 0.7, 1.8, 0.35);
+  if (AU.hit) AU.hit(0.6, 260, 0.14);
+}
+// ---------------------------------------------------------------- lamps (each one breaks on its own)
+function lampHit(v, kind, lx, imp) {
+  const L = v.m.lamps && v.m.lamps[kind]; if (!L) return;
+  const sides = imp > 13 ? [0, 1] : lx > 0.25 ? [0] : lx < -0.25 ? [1] : [0, 1];
+  for (const i of sides) breakLamp(v, kind, i);
+}
+function breakLamp(v, kind, i) {
+  const me = v.m.lamps[kind][i]; if (!me || me.userData.broken) return;
+  me.userData.broken = true; me.userData.mat0 = me.material;
+  me.material = carMat('lampBroken' + kind, () => std({ color: kind === 'head' ? 0x23262b : 0x2a0a0a, roughness: 0.55, metalness: 0.3, map: carTextures().crack, side: THREE.DoubleSide }));
+  const V = v.m.shape && v.m.shape.V, sx = i === 0 ? 1 : -1, lz = kind === 'head' ? (V ? V.L2 - 0.1 : v.m.L / 2) : (V ? -V.L2 + 0.1 : -v.m.L / 2), lxp = sx * (V ? V.HW * 0.7 : v.m.W * 0.35);
+  const [wx, wz] = v.toWorld(lxp, lz), [nx, nz] = v.toWorld(0, kind === 'head' ? 1 : -1), dnx = nx - v.x, dnz = nz - v.z;
+  const col = kind === 'head' ? 0xdce8f4 : 0xb8101a;
+  for (let k = 0; k < (LITE ? 8 : 16); k++) spawnDeb(wx, 0.7, wz, v.vx * 0.6 + dnx * (1 + Math.random() * 3) + (Math.random() - .5) * 3, 1 + Math.random() * 3, v.vz * 0.6 + dnz * (1 + Math.random() * 3) + (Math.random() - .5) * 3, k % 4 === 0 ? 0xff8a10 : col, 0.03 + Math.random() * 0.05, 0.008, 0.03 + Math.random() * 0.04);
+  FX.glass(v, lxp, lz, 18); if (AU.glass) AU.glass();
+  if (kind === 'head') {
+    if (v.m.flares && v.m.flares[i === 0 ? 1 : 0]) v.m.flares[i === 0 ? 1 : 0].userData.broken = true;
+    if (v.m.lamps.head.every(x => !x || x.userData.broken) && !v.headBroken) { v.headBroken = true; if (v.m.head.userData.c0 == null) v.m.head.userData.c0 = v.m.head.color.getHex(); v.m.head.color.setHex(0x2a2c30); v.m.head.emissiveIntensity = 0; v.m.drl.emissiveIntensity = 0; }
+  }
+}
+// ---------------------------------------------------------------- flying debris (one draw call for every piece)
+const DEB = { mesh: null, items: [], dirty: false, colDirty: false };
+function debInit() {
+  if (DEB.mesh) return;
+  const g = new THREE.TetrahedronGeometry(1, 0); g.scale(1, 1, 1);
+  const m = std({ color: 0xffffff, roughness: 0.42, metalness: 0.4, side: THREE.DoubleSide });
+  DEB.max = LITE ? 140 : 280;
+  DEB.mesh = new THREE.InstancedMesh(g, m, DEB.max); DEB.mesh.count = 0; DEB.mesh.frustumCulled = false; DEB.mesh.castShadow = false; DEB.mesh.userData.dynamic = true;
+  DEB.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); DEB.mesh.setColorAt(0, new THREE.Color(1, 1, 1));
+  scene.add(DEB.mesh);
+}
+function spawnDeb(x, y, z, vx, vy, vz, col, sx, sy, sz) {
+  debInit();
+  if (DEB.items.length >= DEB.max) DEB.items.shift();
+  DEB.items.push({ p: new THREE.Vector3(x, y, z), v: new THREE.Vector3(vx, vy, vz), q: new THREE.Quaternion().setFromEuler(_ce.set(Math.random() * 6, Math.random() * 6, Math.random() * 6)), w: new THREE.Vector3((Math.random() - .5) * 20, (Math.random() - .5) * 20, (Math.random() - .5) * 20), s: new THREE.Vector3(sx, sy, sz), c: new THREE.Color(col), t: 0, rest: false });
+  DEB.colDirty = true; DEB.dirty = true;
+}
+// a burst of pieces where the car was hit: paint chips and panel bits, black trim, glass
+function crashDebris(v, wx, wy, wz, nx, nz, imp, big) {
+  const n = Math.min(LITE ? 18 : 36, Math.round((imp - 4) * 1.8)); if (n <= 0) return;
+  const pc = v.m.paint ? v.m.paint.color.getHex() : 0x777777, sp = Math.min(7, imp * 0.25);
+  for (let i = 0; i < n; i++) {
+    const r = Math.random(), col = r < 0.45 ? pc : r < 0.75 ? 0x141416 : r < 0.9 ? 0xcfe0ee : 0x8a8d90, glass = r >= 0.75 && r < 0.9;
+    const sz = glass ? 0.02 + Math.random() * 0.03 : 0.04 + Math.random() * 0.12;
+    spawnDeb(wx + (Math.random() - .5) * 0.5, wy + Math.random() * 0.4, wz + (Math.random() - .5) * 0.5,
+      v.vx * 0.7 + nx * sp * (0.3 + Math.random()) + (Math.random() - .5) * sp, 0.8 + Math.random() * (1 + sp * 0.5), v.vz * 0.7 + nz * sp * (0.3 + Math.random()) + (Math.random() - .5) * sp,
+      col, sz * (1 + Math.random()), glass ? 0.006 : 0.012 + Math.random() * 0.01, sz);
+  }
+  if (big) { // a chunk of bumper and a strip of trim
+    spawnDeb(wx, wy + 0.2, wz, v.vx * 0.8 + nx * 2 + (Math.random() - .5) * 2, 2 + Math.random() * 2, v.vz * 0.8 + nz * 2 + (Math.random() - .5) * 2, pc, 0.55 + Math.random() * 0.3, 0.05, 0.14);
+    spawnDeb(wx, wy + 0.1, wz, v.vx * 0.8 + nx * 2 + (Math.random() - .5) * 3, 1.5 + Math.random() * 2, v.vz * 0.8 + nz * 2 + (Math.random() - .5) * 3, 0x111113, 0.45, 0.04, 0.08);
+  }
+}
+const _dm = new THREE.Matrix4(), _flatQ = new THREE.Quaternion(), _idQ = new THREE.Quaternion();
+function updateDeb(dt) {
+  if (!DEB.mesh) return;
+  const it = DEB.items;
+  for (let i = it.length - 1; i >= 0; i--) {
+    const d = it[i]; d.t += dt;
+    if (d.t > 50) { it.splice(i, 1); DEB.colDirty = true; DEB.dirty = true; continue; }
+    if (d.rest) { if (d.t > 45) { d.p.y -= dt * 0.04; DEB.dirty = true; } continue; }
+    DEB.dirty = true;
+    d.v.y -= 9.8 * dt; d.p.addScaledVector(d.v, dt);
+    _cq2.set(d.w.x * dt * 0.5, d.w.y * dt * 0.5, d.w.z * dt * 0.5, 0).multiply(d.q); d.q.x += _cq2.x; d.q.y += _cq2.y; d.q.z += _cq2.z; d.q.w += _cq2.w; d.q.normalize();
+    const floor = d.s.y * 0.6;
+    if (d.p.y < floor) {
+      d.p.y = floor;
+      if (d.v.y < -1.2) { d.v.y *= -0.32; d.v.x *= 0.7; d.v.z *= 0.7; d.w.multiplyScalar(0.55); }
+      else { d.v.y = 0; const k = Math.exp(-5 * dt); d.v.x *= k; d.v.z *= k; d.w.multiplyScalar(Math.exp(-6 * dt));
+        _cv.set(0, 1, 0).applyQuaternion(d.q); _flatQ.setFromUnitVectors(_cv, _cv2.set(0, Math.sign(_cv.y) || 1, 0)); d.q.premultiply(_idQ.identity().slerp(_flatQ, Math.min(1, dt * 5)));
+        if (d.v.lengthSq() < 0.02 && d.w.lengthSq() < 0.05) d.rest = true; }
+    }
+  }
+  if (!DEB.dirty) return; DEB.dirty = false;
+  const m = DEB.mesh; m.count = it.length;
+  for (let i = 0; i < it.length; i++) { const d = it[i]; m.setMatrixAt(i, _dm.compose(d.p, d.q, d.s)); if (DEB.colDirty) m.setColorAt(i, d.c); }
+  m.instanceMatrix.needsUpdate = true; if (DEB.colDirty && m.instanceColor) m.instanceColor.needsUpdate = true; DEB.colDirty = false;
+}
+// big loose parts (mirrors, plates, hoods, doors): tumble through the air and come to rest flat
+updateDebris = function (dt) {
+  for (const d of debris) {
+    if (d.t > 40) continue;
+    d.t += dt; d.vy -= 9.8 * dt; d.o.position.x += d.vx * dt; d.o.position.y += d.vy * dt; d.o.position.z += d.vz * dt;
+    if (!d.w) d.w = new THREE.Vector3(d.ax || 0, 0, d.az || 0);
+    _cq2.set(d.w.x * dt * 0.5, d.w.y * dt * 0.5, d.w.z * dt * 0.5, 0).multiply(d.o.quaternion); const q = d.o.quaternion; q.x += _cq2.x; q.y += _cq2.y; q.z += _cq2.z; q.w += _cq2.w; q.normalize();
+    const floor = d.panel ? 0.06 : 0.05;
+    if (d.o.position.y < floor) {
+      d.o.position.y = floor;
+      if (d.vy < -1.5) { d.vy *= -0.28; d.vx *= 0.6; d.vz *= 0.6; d.w.multiplyScalar(0.5); if (d.panel && AU.hit) AU.hit(0.15, 700, 0.06); }
+      else { d.vy = 0; const k = Math.exp(-3.5 * dt); d.vx *= k; d.vz *= k; d.w.multiplyScalar(Math.exp(-5 * dt));
+        _cv.set(0, 1, 0).applyQuaternion(q); _flatQ.setFromUnitVectors(_cv, _cv2.set(0, Math.sign(_cv.y) || 1, 0)); q.premultiply(_idQ.identity().slerp(_flatQ, Math.min(1, dt * 3))); }
+    }
+  }
+  updateDeb(dt);
+};
+// ---------------------------------------------------------------- hooks into the vehicle
+{
+  const P = Vehicle.prototype, upd = P.update, crash0 = P.crash, sync0 = P.sync, rep0 = P.repair, flip0 = P.flipUpright, set0 = P.set;
+  P.update = function (dt) {
+    if (this.tb) { tumbleStep(this, dt); this.sync(); panelsStep(this, dt); return 0; }
+    const r = upd.call(this, dt);
+    if (this.tbKick || Math.abs(this.rollA) > 0.42 || Math.abs(this.pitchA) > 0.3 || this.y > 0.35) { const k = this.tbKick; this.tbKick = null; enterTumble(this, k); }
+    if (this.pn || this.bagT != null) panelsStep(this, dt);
+    return r;
+  };
+  P.crash = function (imp, wx, wz, nx, nz, other) {
+    const t0 = this.dentT;
+    crash0.call(this, imp, wx, wz, nx, nz, other);
+    if (this.dentT === t0 || imp < 4) return; // throttled or too soft
+    const [lx, lz] = this.toLocal(wx, wz), c = Math.cos(this.h), s = Math.sin(this.h), nlx = nx * c - nz * s, nlz = nx * s + nz * c, hl = this.m.L / 2;
+    if (imp > 6) crashDebris(this, wx, 0.5, wz, nx, nz, imp, imp > 13 && Math.abs(nlz) > 0.5);
+    if (imp > 8.5 && lz > hl - 1.1) popPanel(this, 'hood', imp);
+    if (imp > 8.5 && lz < -hl + 0.9) popPanel(this, 'trunk', imp);
+    if (imp > 19 && lz > hl - 1.0) ripPanel(this, 'hood');
+    if (imp > 19 && lz < -hl + 0.8) ripPanel(this, 'trunk');
+    const V = this.m.shape && this.m.shape.V;
+    if (V && imp > 9 && lx < -V.HW * 0.5 && lz > V.door[0] - 0.6 && lz < V.door[1] + 0.4) popDoor(this, -1, imp);
+    if (V && imp > 16 && Math.abs(lx) > V.HW * 0.5 && lz > V.door[0] - 0.6 && lz < V.door[1] + 0.4) popDoor(this, lx > 0 ? 1 : -1, imp);
+    if (imp > 9.5 && (lz > hl - 1.3 || imp > 15)) deployAirbags(this);
+    if (imp > 12 && !this.tb) this.tbKick = { imp, nlx, nlz };
+  };
+  P.sync = function () {
+    sync0.call(this);
+    const tb = this.tb; if (!tb) return;
+    const g = this.m.group; g.quaternion.copy(tb.q); g.position.copy(tb.p).sub(_cv.set(0, tb.cy, 0).applyQuaternion(tb.q));
+  };
+  P.repair = function () {
+    rep0.call(this);
+    this.tb = null; this.tbKick = null; this.bagT = null;
+    const m = this.m;
+    if (m.airbags) for (const b of m.airbags) b.visible = false;
+    if (m.lamps) for (const k in m.lamps) for (const me of m.lamps[k]) if (me && me.userData.broken) { me.material = me.userData.mat0; me.userData.broken = false; }
+    if (m.flares) for (const f of m.flares) f.userData.broken = false;
+    if (this.pn) for (const k in this.pn) { const p = this.pn[k]; p.a = p.av = 0; p.open = false; if (p.grp) p.grp.rotation.set(0, 0, 0); }
+    for (let i = debris.length - 1; i >= 0; i--) if (!debris[i].o.userData.gone) debris.splice(i, 1);
+  };
+  P.flipUpright = function () {
+    if (this.tb) { const f = _cv.set(0, 0, 1).applyQuaternion(this.tb.q); f.y = 0; if (f.lengthSq() > 1e-4) this.h = Math.atan2(f.x, f.z); this.x = this.tb.p.x; this.z = this.tb.p.z; this.tb = null; }
+    this.vx = this.vz = this.w = 0; flip0.call(this);
+  };
+  P.set = function (x, z, h) { this.tb = null; this.tbKick = null; return set0.call(this, x, z, h); };
+}
+// exploding cars go up in the air
+{ const ex0 = explodeCar; explodeCar = function (v) { ex0(v); if (!v.tb) enterTumble(v); const tb = v.tb; tb.v.y += 5 + Math.random() * 3; tb.v.x += (Math.random() - .5) * 3; tb.v.z += (Math.random() - .5) * 3; tb.wv.add(_cv.set((Math.random() - .5) * 5, (Math.random() - .5) * 2, (Math.random() - .5) * 6)); tb.rest = false; tbMark(v); for (const k of ['hood', 'trunk', 'pdoor', 'door']) if (Math.random() < 0.6) ripPanel(v, k); crashDebris(v, v.x, 0.8, v.z, 0, 0, 30, true); }; }
 // ============================================================================
 //  POLICE: wanted stars bring the law.
 //   1 star  : 1 cruiser. Cops try to TASE you, then cuff you while you're down (BUSTED).
