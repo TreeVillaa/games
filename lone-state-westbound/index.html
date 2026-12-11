@@ -599,7 +599,7 @@
     <button class="btn noSetup" data-act="x:redeem">Redeem a code</button>
     <button class="btn primary" data-act="back" data-back id="setBack">Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.11-0358</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.11-0417</div>
   </div>
 </div>
 
@@ -4389,8 +4389,17 @@ function makePerson(o) {
         pose.R.x = k * -w(sp + Math.PI) + (1 - k) * (-0.7 - Math.sin(sp * 1.4) * 0.45); pose.R.y = 0; pose.R.z = -0.12 - (1 - k) * 0.5; pose.R.el = -0.25 - (1 - k) * 0.4;
         torsoX = 0; torsoY = Math.sin(sp) * 0.3 * k; hipsYaw = 0; hipY = 0.97; swimP = 0.12 + k * 1.33;
       }
+      // ---- vaulting / climbing over a fence: the whole pose comes from keyframes
+      let vRoll = 0;
+      if (c.vault) {
+        const V = c.vault;
+        lL[0] = V.L[0]; lL[1] = V.L[1]; lL[2] = V.L[2]; lR[0] = V.R[0]; lR[1] = V.R[1]; lR[2] = V.R[2];
+        pose.L.x = V.aL[0]; pose.L.y = 0; pose.L.z = V.aL[1]; pose.L.el = V.aL[2]; pose.R.x = V.aR[0]; pose.R.y = 0; pose.R.z = V.aR[1]; pose.R.el = V.aR[2];
+        if (V.yw < 0) { [lL[0], lR[0]] = [lR[0], lL[0]]; [lL[1], lR[1]] = [lR[1], lL[1]]; const t2 = pose.L; pose.L = { x: pose.R.x, y: 0, z: -pose.R.z, el: pose.R.el }; pose.R = { x: t2.x, y: 0, z: -t2.z, el: t2.el }; }
+        torsoX = V.tx; torsoY = V.yw * 0.3; hipsYaw = V.yw; hipY = V.hy; vRoll = V.rl;
+      }
       // ---- apply
-      hips.position.y = hipY; hips.rotation.set(swimP, hipsYaw, st.lean * 0.4);
+      hips.position.y = hipY; hips.rotation.set(swimP, hipsYaw, st.lean * 0.4 + vRoll);
       torso.rotation.set(torsoX, torsoY - hipsYaw, st.lean * 0.6);
       head.rotation.set(-torsoX * 0.55 - st.flinch * 0.5 * (st.fx || 1), -torsoY * 0.75 + st.flinch * st.fy * 0.6, -st.lean * 0.5);
       if (swimP) head.rotation.x -= swimP * 0.85;
@@ -7140,11 +7149,16 @@ function updatePlayer(dt) {
     if (r.t >= r.dur) { P.roll = null; player.root.rotation.set(0, P.h, 0); P.land = 1; }
     return;
   }
-  if (P.vault) { // climbing over a fence or low wall
-    const v = P.vault; v.t += dt; const k = Math.min(1, v.t / v.dur), e = k * k * (3 - 2 * k);
-    P.x = lerp(v.x0, v.x1, e); P.z = lerp(v.z0, v.z1, e); P.y = Math.sin(k * Math.PI) * (v.h + 0.35);
-    player.update(dt, { spd: 0, air: k > 0.15 && k < 0.85, vy: k < 0.5 ? 3 : -3, crouch: k < 0.15 || k > 0.85, t: gameT }); player.root.position.set(P.x, P.y, P.z); player.root.rotation.set(0, P.h, 0);
-    if (k >= 1) { P.vault = null; P.y = 0; P.land = 0.6; }
+  if (P.vault) { // vaulting a low fence or climbing over a tall one (keyframed)
+    const v = P.vault; if (window.__vaultHold != null) v.t = window.__vaultHold * v.dur; else v.t += dt; const k = Math.min(1, v.t / v.dur), S = vaultSample(v, k);
+    P.x = v.x0 + v.fx * S.u; P.z = v.z0 + v.fz * S.u; P.y = S.y;
+    // sounds and dust when hands and feet hit things
+    const ks = VK[v.kind]; while (v.ev < ks.length && k >= ks[v.ev].t) { const e = ks[v.ev].ev; v.ev++;
+      if (e === 'plant' || e === 'grab') { AU.hit(0.14, e === 'grab' ? 340 : 420, 0.06); FX.dust(P.x + v.fx * 0.3, P.z + v.fz * 0.3, 1); }
+      else if (e === 'drop') AU.hit(0.08, 520, 0.04);
+      else if (e === 'land') { AU.hit(0.16 + v.h * 0.04, 280, 0.09); FX.dust(P.x, P.z, v.kind === 'climb' ? 4 : 2); if (v.kind === 'climb' && v.h > 1.9) shakeAmt = Math.max(shakeAmt, 0.04); } }
+    player.update(dt, { spd: 0, t: gameT, vault: S }); player.root.position.set(P.x, P.y, P.z); player.root.rotation.set(0, P.h, 0);
+    if (k >= 1) { P.vault = null; P.y = 0; P.land = v.kind === 'climb' ? 0.9 : 0.55; }
     return;
   }
   if (JACK.a) { updateCarjack(dt); return; }
@@ -11179,10 +11193,49 @@ EXT.redeem = async () => {
 // ============================================================================
 function tryVault() {
   const fx = Math.sin(P.h), fz = Math.cos(P.h);
-  let c = null; for (const d of [0.5, 0.8]) { for (const q of queryCols(P.x + fx * d, P.z + fz * d, 0.15)) if (q.on && !q.y0 && q.h > 0.5 && q.h < 2.6 && P.x + fx * d >= q.x1 - 0.15 && P.x + fx * d <= q.x2 + 0.15 && P.z + fz * d >= q.z1 - 0.15 && P.z + fz * d <= q.z2 + 0.15) { c = q; break; } if (c) break; }
+  let c = null; for (const d of [0.5, 0.8, 1.1]) { for (const q of queryCols(P.x + fx * d, P.z + fz * d, 0.15)) if (q.on && !q.y0 && q.h > 0.5 && q.h < 2.7 && P.x + fx * d >= q.x1 - 0.15 && P.x + fx * d <= q.x2 + 0.15 && P.z + fz * d >= q.z1 - 0.15 && P.z + fz * d <= q.z2 + 0.15) { c = q; break; } if (c) break; }
   if (!c) return false;
-  for (let d = 0.6; d < 3; d += 0.15) { const x = P.x + fx * d, z = P.z + fz * d; if (!pointBlocked(x, z, 0.5) && !pointBlocked(x + fx * 0.4, z + fz * 0.4, 0.5)) { P.vault = { t: 0, dur: 0.55 + c.h * 0.18, x0: P.x, z0: P.z, x1: x + fx * 0.45, z1: z + fz * 0.45, h: c.h }; AU.hit(0.12, 500, 0.05); return true; } }
+  // where the obstacle starts and ends along the line we're running
+  let f0 = -1, f1 = -1; for (let d = 0; d < 3; d += 0.04) { const b = pointBlocked(P.x + fx * d, P.z + fz * d, 0.5); if (b) { if (f0 < 0) f0 = d; f1 = d; } else if (f0 >= 0) break; }
+  if (f0 < 0) { f0 = 0.5; f1 = 0.6; }
+  for (let d = f1 + 0.4; d < f1 + 2.2; d += 0.1) {
+    const x = P.x + fx * d, z = P.z + fz * d;
+    if (pointBlocked(x, z, 0.3) || pointBlocked(x + fx * 0.4, z + fz * 0.4, 0.3)) continue;
+    const h = c.h, high = h > 1.35, kind = high ? 'climb' : 'vault';
+    P.vault = { t: 0, dur: high ? 1.15 + h * 0.22 : 0.7 + h * 0.1, kind, h, fx, fz, x0: P.x, z0: P.z, c: (f0 + f1) / 2, th: Math.max(0.08, f1 - f0), end: d + 0.15, ev: 0, mir: Math.random() < 0.5 ? -1 : 1 };
+    AU.hit(0.1, 420, 0.05); return true;
+  }
   return false;
+}
+// keyframed vault / climb animation. u: metres from the obstacle (s: -1 near face, 1 far face), y: feet height (relative to the top
+// when ty is set), hy: hip height in the rig, legs [hip, knee, ankle], arms [x, z, elbow], tx: torso pitch, yw / rl: hip yaw / roll
+const VK = {
+  vault: [
+    { t: 0, u: 'start', y: 0, hy: 0.95, tx: 0.3, L: [-0.38, 0.2, 0], R: [0.3, 0.6, 0.1], aL: [0.4, 0.1, -0.9], aR: [-0.5, -0.1, -0.9], yw: 0, rl: 0 },
+    { t: 0.24, u: -0.42, s: -1, y: 0, hy: 0.86, tx: 0.62, L: [0.35, 0.35, 0.2], R: [-1.25, 1.45, -0.2], aL: [-1.05, 0.15, -0.25], aR: [-0.75, -0.2, -0.6], yw: 0.2, rl: 0, ev: 'plant' },
+    { t: 0.5, u: 0, s: 0, ty: 1, y: -0.62, hy: 0.86, tx: 0.2, L: [-1.45, 1.25, 0.1], R: [-1.25, 1.0, 0.1], aL: [-0.15, 0.25, -0.05], aR: [-0.5, -1.15, -0.4], yw: 0.75, rl: 0.55 },
+    { t: 0.76, u: 0.45, s: 1, ty: 1, y: -1.0, hy: 0.95, tx: 0.15, L: [-0.55, 0.45, -0.1], R: [-0.25, 0.25, 0], aL: [0.25, 0.65, -0.3], aR: [-0.35, -0.85, -0.5], yw: 0.25, rl: 0.15, ease: 'in' },
+    { t: 1, u: 'end', y: 0, hy: 0.78, tx: 0.45, L: [-0.95, 1.35, -0.45], R: [-0.6, 1.0, -0.35], aL: [-0.55, 0.25, -0.7], aR: [-0.45, -0.25, -0.7], yw: 0, rl: 0, ease: 'in', ev: 'land' },
+  ],
+  climb: [
+    { t: 0, u: 'start', y: 0, hy: 0.95, tx: 0.25, L: [-0.3, 0.2, 0], R: [0.25, 0.5, 0.1], aL: [0.3, 0.1, -0.8], aR: [-0.4, -0.1, -0.8], yw: 0, rl: 0 },
+    { t: 0.12, u: -0.6, s: -1, y: 0, hy: 0.74, tx: 0.45, L: [-0.95, 1.5, -0.5], R: [-0.85, 1.4, -0.5], aL: [0.75, 0.15, -0.2], aR: [0.75, -0.15, -0.2], yw: 0, rl: 0 },
+    { t: 0.25, u: -0.36, s: -1, ty: 1, y: -2.1, hy: 0.97, tx: 0.02, L: [-0.15, 0.35, 0.2], R: [-0.85, 1.25, 0.1], aL: [-2.95, 0.12, -0.12], aR: [-2.95, -0.12, -0.12], yw: 0, rl: 0, ease: 'out', ev: 'grab' },
+    { t: 0.46, u: -0.3, s: -1, ty: 1, y: -1.35, hy: 0.97, tx: 0.35, L: [-1.25, 1.65, 0.3], R: [-0.4, 0.75, 0.3], aL: [-1.55, 0.35, -1.95], aR: [-1.55, -0.35, -1.95], yw: 0, rl: 0 },
+    { t: 0.6, u: -0.14, s: -1, ty: 1, y: -0.9, hy: 0.97, tx: 0.75, L: [-0.15, 0.5, 0.2], R: [-1.7, 1.9, 0.1], aL: [-0.25, 0.3, -0.1], aR: [-0.25, -0.3, -0.1], yw: 0.35, rl: 0.2 },
+    { t: 0.72, u: 0, s: 0, ty: 1, y: -0.62, hy: 0.62, tx: 0.05, L: [-1.45, 1.4, 0.1], R: [-1.45, 1.35, 0.1], aL: [0.35, 0.45, -0.1], aR: [0.35, -0.45, -0.1], yw: 1.05, rl: 0.1 },
+    { t: 0.84, u: 0.18, s: 1, ty: 1, y: -1.75, hy: 0.97, tx: -0.1, L: [-0.35, 0.45, 0.2], R: [-0.15, 0.3, 0.2], aL: [-2.6, 0.2, -0.2], aR: [-2.6, -0.2, -0.2], yw: 0.25, rl: 0, ev: 'drop' },
+    { t: 1, u: 'end', y: 0, hy: 0.76, tx: 0.45, L: [-0.95, 1.45, -0.45], R: [-0.75, 1.2, -0.4], aL: [-0.6, 0.3, -0.7], aR: [-0.5, -0.3, -0.7], yw: 0, rl: 0, ease: 'in', ev: 'land' },
+  ],
+};
+// sample the vault at time k (0..1): where the feet are and the whole-body pose
+function vaultSample(v, k) {
+  const ks = VK[v.kind]; let i = 0; while (i < ks.length - 2 && k > ks[i + 1].t) i++;
+  const a = ks[i], b = ks[i + 1], t = clamp((k - a.t) / (b.t - a.t), 0, 1), e = b.ease === 'in' ? t * t : b.ease === 'out' ? 1 - (1 - t) * (1 - t) : t * t * (3 - 2 * t);
+  const U = q => q.u === 'start' ? 0 : q.u === 'end' ? v.end : Math.max(0.05, v.c + (q.s || 0) * v.th / 2 + q.u);
+  const Y = q => q.ty ? Math.max(0, v.h + q.y) : q.y;
+  const L = (p, q) => p + (q - p) * e, arr = (p, q) => p.map((x, j) => L(x, q[j]));
+  return { u: L(U(a), U(b)), y: L(Y(a), Y(b)), hy: L(a.hy, b.hy), tx: L(a.tx, b.tx), yw: L(a.yw, b.yw) * v.mir, rl: L(a.rl, b.rl) * v.mir, L: arr(a.L, b.L), R: arr(a.R, b.R), aL: arr(a.aL, b.aL), aR: arr(a.aR, b.aR), ev: k >= b.t ? b.ev : null, evT: b.t };
 }
 // ============================================================================
 //  CARJACKING: open the door, drag the driver out, they run; the car is yours
@@ -11463,7 +11516,7 @@ function emergVehicle(x, z, rot, type) {
   }
   return src.userData;
 }
-window.__EMERG = EMERG; window.__JACK = JACK; window.__startCarjack = a => startCarjack(a); window.__traffic = () => traffic; window.__tryVault = () => tryVault();
+window.__EMERG = EMERG; window.__JACK = JACK; window.__startCarjack = a => startCarjack(a); window.__traffic = () => traffic; window.__tryVault = () => tryVault(); window.__cols = colliders;
 window.__seq = () => seq;
 window.__ucj = dt => updateCarjack(dt);
 
