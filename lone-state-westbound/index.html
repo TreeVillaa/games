@@ -599,7 +599,7 @@
     <button class="btn noSetup" data-act="x:redeem">Redeem a code</button>
     <button class="btn primary" data-act="back" data-back id="setBack">Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.11-0417</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.11-0438</div>
   </div>
 </div>
 
@@ -4285,26 +4285,56 @@ function makePerson(o) {
       st.phase += dt * TAU * (c.swim ? 0.5 + s * 0.22 : (0.92 + s * 0.17) * (s > 0.06 ? 1 : 0));
       const p = st.phase;
       const A = (0.4 + run * 0.52) * mv * (1 - cr * 0.3);
-      // ---- legs (walk/run + crouch + stance)
-      const leg = (ph, stanceHip) => {
-        let hip = -A * Math.sin(ph) - cr * 0.95 + stanceHip * fs;
-        let knee = mv * (0.12 + (0.5 + run * 1.05) * Math.max(0, Math.cos(ph))) * (1 - cr * 0.35) + cr * 1.25 + 0.22 * fs;
-        hip -= run * 0.12;
-        const ank = -(hip + knee) * 0.62 + (s > 0.1 ? Math.max(0, -Math.cos(ph)) * 0.25 * mv : 0);
-        return [hip, knee, ank];
+      // ---- legs: a real gait cycle. Each leg plants (the foot stays put on the ground while the body passes over it),
+      // pushes off the toes, then swings through with the knee folding. Running has a shorter stance and a flight phase.
+      // stance: the planted thigh sweeps from aF in front to aB behind; how long the foot stays down is set by speed so it never skates
+      const aF = lerp(0.4, 0.3, run) * mv, aB = lerp(0.4, 0.62, run) * mv, aMax = lerp(0.46, 1.12, run) * mv;
+      const freq = (0.92 + s * 0.17), sf = s > 0.3 ? clamp(0.9 * (Math.sin(aB) + Math.sin(aF)) * freq / s, 0.27, 0.62) : 0.6;
+      const gait = (u) => {
+        let hip, knee, ank;
+        if (u < sf) { const w = u / sf;
+          hip = Math.asin(clamp(lerp(-Math.sin(aF), Math.sin(aB), w), -0.99, 0.99));
+          knee = (0.14 + run * 0.4) * Math.sin(Math.PI * Math.min(1, w * 1.2)) * mv;
+          ank = (-0.2 * Math.max(0, 1 - w / 0.14) + (0.3 + run * 0.35) * sm01((w - 0.6) / 0.4)) * mv;
+        } else { const w = (u - sf) / (1 - sf);
+          hip = w < 0.68 ? lerp(aB, -aMax, sm01(w / 0.68)) : lerp(-aMax, -aF, sm01((w - 0.68) / 0.32));
+          const kp = lerp(1.0, 2.05, run) * mv, k0 = lerp(0.05, 0.22, run) * mv;
+          knee = w < 0.38 ? lerp((0.14 + run * 0.4) * 0.3 * mv, kp, sm01(w / 0.38)) : lerp(kp, k0, sm01((w - 0.38) / 0.62));
+          ank = ((0.3 + run * 0.35) * (1 - sm01(w / 0.3)) - 0.14 * sm01((w - 0.65) / 0.35)) * mv;
+        }
+        return [hip, knee, ank, u < sf];
       };
-      const lL = leg(p, -0.2), lR = leg(p + Math.PI, 0.14);
-      // ---- body
-      let hipY = 0.97 - cr * 0.24 - run * 0.05 - fs * 0.06;
-      if (s > 0.1) hipY += run > 0.25 ? Math.abs(Math.sin(p)) * 0.07 * run : -Math.abs(Math.cos(p)) * 0.022 * mv;
-      else hipY += Math.sin((c.t || 0) * 1.7) * 0.004;
-      let torsoX = run * 0.26 + cr * 0.42 + clamp((c.accel || 0) * 0.025, -0.12, 0.18) + fs * 0.08;
-      let torsoY = -Math.sin(p) * 0.15 * A - fs * 0.38;
-      let hipsYaw = Math.sin(p) * 0.12 * A - fs * 0.15;
+      const uL = (((p - Math.PI / 2) / TAU) % 1 + 1) % 1, uR = (uL + 0.5) % 1;
+      const crS = 1 - cr * 0.35;
+      const leg = (u, stanceHip) => {
+        const g = gait(u);
+        const hip = g[0] * crS - cr * 0.95 + stanceHip * fs, knee = g[1] * crS + cr * 1.25 + 0.22 * fs;
+        return [hip, knee, g[2] - (hip + knee), g[3]];
+      };
+      const lL = leg(uL, -0.2), lR = leg(uR, 0.14);
+      // ---- body: the hips ride on whichever foot is planted (no floating, no sinking into the ground)
+      const ext = l => 0.065 + 0.45 * Math.cos(l[0]) + 0.455 * Math.cos(l[0] + l[1]) + 0.13 * Math.max(0, Math.sin(l[0] + l[1] + l[2]));
+      let hipY;
+      if (mv < 0.02) hipY = 0.97 - cr * 0.24 - fs * 0.06 + Math.sin((c.t || 0) * 1.7) * 0.004;
+      else {
+        let hc = 0; if (lL[3]) hc = Math.max(hc, ext(lL)); if (lR[3]) hc = Math.max(hc, ext(lR));
+        if (!hc) { // flight (running): arc between toe-off and the next foot strike
+          const f = clamp(((uL < 0.5 ? uL : uL - 0.5) - sf) / (0.5 - sf), 0, 1);
+          const e0 = ext(leg(sf - 0.001, 0)), e1 = ext(leg(0, 0));
+          hc = lerp(e0, e1, f) + 4 * f * (1 - f) * 0.07 * run;
+        }
+        const still = 0.97 - cr * 0.24 - fs * 0.06;
+        hipY = lerp(still, Math.min(0.99, hc - fs * 0.02), Math.min(1, mv * 2));
+      }
+      let torsoX = run * 0.3 + cr * 0.42 + clamp((c.accel || 0) * 0.025, -0.12, 0.18) + fs * 0.08 + (mv > 0.02 ? Math.cos(2 * p) * 0.025 * run : Math.sin((c.t || 0) * 1.6) * 0.012);
+      let torsoY = -Math.sin(p) * (0.15 + run * 0.08) * A - fs * 0.38;
+      let hipsYaw = Math.sin(p) * (0.12 + run * 0.06) * A - fs * 0.15;
+      let hipRoll = mv > 0.02 ? -Math.cos(p * 2) * 0.035 * mv * (1 - run * 0.4) * Math.sign(Math.sin(p)) : Math.sin((c.t || 0) * 0.37) * 0.025 * (1 - fs);
+      if (mv < 0.02 && !cr && !fs) { const sh = 0.5 + 0.5 * Math.sin((c.t || 0) * 0.37); lL[1] += 0.08 * sh; lL[2] -= 0.05 * sh; lR[1] += 0.08 * (1 - sh); lR[2] -= 0.05 * (1 - sh); hipY -= 0.012; }
       const armSw = (0.36 + run * 0.62) * mv;
       const pose = {
-        L: { x: armSw * Math.sin(p) + cr * 0.25, y: 0, z: 0.07 + run * 0.05, el: -(0.22 + run * 1.15 + cr * 0.3) },
-        R: { x: armSw * Math.sin(p + Math.PI) + cr * 0.25, y: 0, z: -0.07 - run * 0.05, el: -(0.22 + run * 1.15 + cr * 0.3) },
+        L: { x: armSw * Math.sin(p) + cr * 0.25 - run * 0.15, y: 0, z: 0.09 + run * 0.06, el: -(0.2 + run * 1.2 + cr * 0.3 + mv * 0.1 + Math.max(0, -Math.sin(p)) * (0.12 + run * 0.3) * mv) },
+        R: { x: armSw * Math.sin(p + Math.PI) + cr * 0.25 - run * 0.15, y: 0, z: -0.09 - run * 0.06, el: -(0.2 + run * 1.2 + cr * 0.3 + mv * 0.1 + Math.max(0, Math.sin(p)) * (0.12 + run * 0.3) * mv) },
       };
       // fight guard: fists up at the chin
       const guardL = { x: -0.72, y: 0.15, z: 0.22, el: -2.2 }, guardR = { x: -0.58, y: -0.1, z: -0.2, el: -2.3 };
@@ -4389,19 +4419,22 @@ function makePerson(o) {
         pose.R.x = k * -w(sp + Math.PI) + (1 - k) * (-0.7 - Math.sin(sp * 1.4) * 0.45); pose.R.y = 0; pose.R.z = -0.12 - (1 - k) * 0.5; pose.R.el = -0.25 - (1 - k) * 0.4;
         torsoX = 0; torsoY = Math.sin(sp) * 0.3 * k; hipsYaw = 0; hipY = 0.97; swimP = 0.12 + k * 1.33;
       }
+      // ---- reaching out with one hand (pushing a door, grabbing a handle) on top of whatever else the body is doing
+      if (c.reach && c.reach.k > 0) { const r = c.reach, q = pose[r.side || 'R'], sg = (r.side || 'R') === 'L' ? 1 : -1; q.x = lerp(q.x, r.x ?? -1.4, r.k); q.z = lerp(q.z, (r.z ?? 0.12) * sg, r.k); q.el = lerp(q.el, r.el ?? -0.3, r.k); torsoY += sg * 0.18 * r.k; torsoX += 0.08 * r.k; }
       // ---- vaulting / climbing over a fence: the whole pose comes from keyframes
       let vRoll = 0;
       if (c.vault) {
         const V = c.vault;
         lL[0] = V.L[0]; lL[1] = V.L[1]; lL[2] = V.L[2]; lR[0] = V.R[0]; lR[1] = V.R[1]; lR[2] = V.R[2];
         pose.L.x = V.aL[0]; pose.L.y = 0; pose.L.z = V.aL[1]; pose.L.el = V.aL[2]; pose.R.x = V.aR[0]; pose.R.y = 0; pose.R.z = V.aR[1]; pose.R.el = V.aR[2];
-        if (V.yw < 0) { [lL[0], lR[0]] = [lR[0], lL[0]]; [lL[1], lR[1]] = [lR[1], lL[1]]; const t2 = pose.L; pose.L = { x: pose.R.x, y: 0, z: -pose.R.z, el: pose.R.el }; pose.R = { x: t2.x, y: 0, z: -t2.z, el: t2.el }; }
-        torsoX = V.tx; torsoY = V.yw * 0.3; hipsYaw = V.yw; hipY = V.hy; vRoll = V.rl;
+        if (V.mirror) { [lL[0], lR[0]] = [lR[0], lL[0]]; [lL[1], lR[1]] = [lR[1], lL[1]]; const t2 = pose.L; pose.L = { x: pose.R.x, y: 0, z: -pose.R.z, el: pose.R.el }; pose.R = { x: t2.x, y: 0, z: -t2.z, el: t2.el }; }
+        torsoX = V.tx; torsoY = V.yw * 0.3; hipsYaw = V.yw; hipY = V.hy; vRoll = V.rl; hipRoll = 0;
       }
       // ---- apply
-      hips.position.y = hipY; hips.rotation.set(swimP, hipsYaw, st.lean * 0.4 + vRoll);
+      hips.position.y = hipY; hips.rotation.set(swimP, hipsYaw, st.lean * 0.4 + vRoll + (c.air || c.sit || c.swim || c.sitGround || dn > 0.3 ? 0 : hipRoll));
       torso.rotation.set(torsoX, torsoY - hipsYaw, st.lean * 0.6);
       head.rotation.set(-torsoX * 0.55 - st.flinch * 0.5 * (st.fx || 1), -torsoY * 0.75 + st.flinch * st.fy * 0.6, -st.lean * 0.5);
+      if (c.vault && c.vault.nd) head.rotation.x += c.vault.nd;
       if (swimP) head.rotation.x -= swimP * 0.85;
       for (const side of ['L', 'R']) { const a = arms[side], q = pose[side]; a.sh.rotation.set(q.x, q.y, q.z); a.el.rotation.set(q.el, 0, 0); a.fist.rotation.set(c.gun ? 0 : st.fight > 0.3 ? -0.3 : 0, 0, 0); }
       if (c.gun && c.aim > 0.5) head.rotation.x = -(c.aimPitch || 0) * 0.8 + head.rotation.x * 0.3;
@@ -6769,7 +6802,7 @@ function currentInteraction() {
   { const tk = talkInteraction(); if (tk) return tk; }
   if (!P.inCar && nearBusDoor()) return { label: 'Get on the bus', tap: true, go: boardBus };
   if (!P.inCar && nearGunCounter()) return { label: 'Buy guns', tap: true, go: openShop };
-  if (!P.inCar) { const d = nearestDoor(P.x, P.z); if (d) return { label: d.open ? 'Close door' : 'Open door', tap: true, go: () => toggleDoor(d) }; }
+  if (!P.inCar) { const d = nearestDoor(P.x, P.z); if (d) return { label: d.open ? 'Close door' : 'Open door', tap: true, go: () => { P.reachT = 0.55; P.h += wrapA(Math.atan2(d.x - P.x, d.z - P.z) - P.h) * 0.7; setTimeout(() => toggleDoor(d), 160); } }; }
   if (car.flipped && car.speed < 1.5 && (P.inCar || Math.hypot(P.x - car.x, P.z - car.z) < 4)) return { label: 'Flip the car back over', hold: 1.5, go: () => { car.flipUpright(); AU.hit(0.5, 200, 0.3); } };
   if (P.inCar) {
     if (car.speed < 2 && (MS.free || MS.stage >= 3)) return { label: 'Get out', tap: true, go: beginExit };
@@ -6813,30 +6846,37 @@ function aimSolve(tx, ty, tz) { // camera yaw/pitch so the crosshair ray (throug
 }
 function doorStand() { const V = car.m.shape.V; return car.toWorld(car.m.hinge.x + 0.75, (V.door[0] + V.door[1]) / 2 - 0.1); }
 function seatPos() { const V = car.m.shape.V, cab = V.tubs[0]; return car.toWorld(0.37, (cab[0] + cab[1]) / 2 + 0.1); }
-function beginEnter() { if (seq) return; seq = { kind: 'in', t: 0, from: [P.x, P.z] }; P.vx = P.vz = 0; setTimeout(() => AU.carDoor('open'), 250); }
-function beginExit() { if (seq) return; seq = { kind: 'out', t: 0 }; car.input = { steer: 0, thr: 0, brk: 1, hand: 1 }; AU.carDoor('open'); }
+function beginEnter() {
+  if (seq) return; P.vx = P.vz = 0;
+  if (!car.m.shape) { seq = { kind: 'in', t: 0, from: [P.x, P.z], keys: null }; return; }
+  const keys = clipIn(car), tgt = car.toWorld(keys[0].lx, keys[0].lz);
+  seq = { kind: 'in', t: 0, from: [P.x, P.z], keys, to: tgt, walk: clamp(Math.hypot(tgt[0] - P.x, tgt[1] - P.z) / 2.4, 0.1, 0.9), ev: 0, skip: 0 };
+}
+function beginExit() { if (seq) return; seq = { kind: 'out', t: 0, keys: car.m.shape ? clipOut(car) : null, ev: 0 }; car.input = { steer: 0, thr: 0, brk: 1, hand: 1 }; }
 function updateSeq(dt) {
-  const q = seq; q.t += dt;
-  const st = doorStand(), sp = seatPos(), face = car.h - Math.PI / 2;
+  const q = seq; q.t += dt; if (window.__seqHold != null) q.t = window.__seqHold;
+  if (!q.keys) { // vehicles without a side door: hop straight in / out
+    if (q.kind === 'in') { if (!P.inCar) enterCar(); seq = null; AU.ignition(); } else { exitCar(false); seq = null; }
+    car.sync(); return;
+  }
   if (q.kind === 'in') {
-    const k1 = sm01(q.t / 0.45); // walk to the door
-    P.x = lerp(q.from[0], st[0], k1); P.z = lerp(q.from[1], st[1], k1); P.h += wrapA(Math.atan2(st[0] - q.from[0], st[1] - q.from[1]) * (q.t < 0.3 ? 1 : 0) + face * (q.t >= 0.3 ? 1 : 0) - P.h) * Math.min(1, dt * 10);
-    car.doorA = q.t < 1.15 ? sm01((q.t - 0.3) / 0.35) : 1 - sm01((q.t - 1.2) / 0.35);
-    if (q.t > 0.7) { const k = sm01((q.t - 0.7) / 0.45); P.x = lerp(st[0], sp[0], k); P.z = lerp(st[1], sp[1], k); P.h = face + wrapA(car.h - face) * k; }
-    const sit = clamp((q.t - 0.7) / 0.4, 0, 1);
-    player.update(dt, { spd: q.t < 0.45 ? 2 : 0, crouch: sit > 0.2, t: gameT });
-    player.root.position.set(P.x, sit * 0.05, P.z); player.root.rotation.set(0, P.h, 0);
-    if (q.t > 1.12 && !P.inCar) enterCar();
-    if (q.t > 1.6) { car.doorA = 0; seq = null; AU.carDoor('close'); AU.ignition(); }
-  } else {
-    car.doorA = q.t < 0.9 ? sm01(q.t / 0.3) : 1 - sm01((q.t - 0.95) / 0.35);
-    if (q.t > 0.3 && P.inCar) exitCar(true);
-    if (!P.inCar) {
-      const k = sm01((q.t - 0.3) / 0.5); P.x = lerp(sp[0], st[0], k); P.z = lerp(sp[1], st[1], k); P.h = face;
-      player.update(dt, { spd: q.t < 0.8 ? 1.2 : 0, crouch: k < 0.4, t: gameT });
-      player.root.position.set(P.x, 0, P.z); player.root.rotation.set(0, P.h, 0);
+    if (q.t < q.walk) { // walk up to the door handle, turning to face the car as you arrive
+      const k = q.t / q.walk; P.x = lerp(q.from[0], q.to[0], k); P.z = lerp(q.from[1], q.to[1], k);
+      const want = k < 0.65 ? Math.atan2(q.to[0] - q.from[0], q.to[1] - q.from[1]) : car.h - Math.PI / 2; P.h += wrapA(want - P.h) * Math.min(1, dt * 10);
+      player.update(dt, { spd: 2.4, t: gameT }); player.root.position.set(P.x, 0, P.z); player.root.rotation.set(0, P.h, 0);
+      car.sync(); return;
     }
-    if (q.t > 1.3) { car.doorA = 0; seq = null; AU.carDoor('close'); P.vx = P.vz = 0; }
+    const ct = q.t - q.walk + q.skip, S = clipSample(q.keys, ct);
+    car.doorA = S.dA; [P.x, P.z] = placeOnClip(player, car, S, dt); P.h = car.h + S.hd;
+    while (q.ev < q.keys.length && ct >= q.keys[q.ev].t) { const e = q.keys[q.ev].ev; q.ev++; if (ct - q.keys[q.ev - 1].t > 0.1) continue;
+      if (e === 'handle') { AU.hit(0.1, 620, 0.04); setTimeout(() => AU.carDoor('open'), 120); } else if (e === 'shut') AU.carDoor('close'); }
+    if (ct >= q.keys[q.keys.length - 1].t) { car.doorA = 0; seq = null; restorePose(player); player.root.rotation.set(0, P.h, 0); if (!P.inCar) enterCar(); AU.ignition(); }
+  } else {
+    if (P.inCar) { exitCar(true); player.root.visible = true; car.m.driver.visible = false; }
+    const S = clipSample(q.keys, q.t);
+    car.doorA = S.dA; [P.x, P.z] = placeOnClip(player, car, S, dt); P.h = car.h + S.hd;
+    while (q.ev < q.keys.length && q.t >= q.keys[q.ev].t) { const e = q.keys[q.ev].ev; q.ev++; if (e === 'open') AU.carDoor('open'); else if (e === 'shut') AU.carDoor('close'); }
+    if (q.t >= q.keys[q.keys.length - 1].t) { car.doorA = 0; seq = null; P.vx = P.vz = 0; restorePose(player); player.root.position.set(P.x, 0, P.z); player.root.rotation.set(0, P.h, 0); const p = { x: P.x, z: P.z }; pushCircle(p, 0.35); P.x = p.x; P.z = p.z; }
   }
   car.sync();
 }
@@ -7265,7 +7305,7 @@ function updatePlayer(dt) {
   }
   P.turn = damp(P.turn, wrapA(P.h - oldH) / Math.max(dt, 1e-3), 10, dt);
   P.acc = damp(P.acc, (spd - P.lastSpd) / Math.max(dt, 1e-3), 8, dt); P.lastSpd = spd;
-  if (P.sprint && P.spd > 4) { const d = nearestDoor(P.x + Math.sin(P.h) * 0.6, P.z + Math.cos(P.h) * 0.6, 0.7); if (d && !d.open) toggleDoor(d, true); }
+  if (P.sprint && P.spd > 4) { const d = nearestDoor(P.x + Math.sin(P.h) * 0.6, P.z + Math.cos(P.h) * 0.6, 0.7); if (d && !d.open) { toggleDoor(d, true); if (!player.busy()) player.punch('kick'); } }
   // hard wall stop
   const before = { x: P.x, z: P.z };
   SWIM_OK = true; const hitW = pushCircle(P, 0.33, P.y + 0.3); SWIM_OK = false; P.x = clamp(P.x, WB.x1 + 20, WB.x2 - 20); P.z = clamp(P.z, WB.z1 + 20, WB.z2 - 20);
@@ -7279,7 +7319,8 @@ function updatePlayer(dt) {
   P.noise = damp(P.noise, P.sprint ? 1 : P.crouch ? 0.01 : spd > 0.3 ? 0.16 : 0.03, 4, dt);
   P.swimY = damp(P.swimY || 0, swim ? surf - 1.1 + clamp(spd / 1.3, 0, 1) * 0.34 + Math.sin(gameT * 2.2) * 0.04 : 0, 5, dt);
   if (swim && spd > 0.3 && Math.random() < dt * (P.sprint ? 9 : 5)) splash(P.x + Math.sin(P.h) * 0.6, P.z + Math.cos(P.h) * 0.6, 0.25, surf);
-  const ev = player.update(dt, { swim, air: P.y > 0.02, vy: P.vy, land: P.land, spd: P.y > 0.02 ? 0 : spd, crouch: P.crouch, fight: fighting && !armed, turn: P.turn, accel: P.acc, t: gameT, gun: armed, aim: W.aim, aimPitch: -camPitch * 0.9, recoil: W.recoil, reload: W.reloadT });
+  P.reachT = Math.max(0, (P.reachT || 0) - dt); const rk = P.reachT > 0 ? Math.min(1, P.reachT / 0.12, (0.55 - P.reachT) / 0.14 + 0.15) : 0;
+  const ev = player.update(dt, { reach: rk > 0 ? { k: Math.min(1, rk), side: 'R', x: -1.45, el: -0.15, z: 0.05 } : null, swim, air: P.y > 0.02, vy: P.vy, land: P.land, spd: P.y > 0.02 ? 0 : spd, crouch: P.crouch, fight: fighting && !armed, turn: P.turn, accel: P.acc, t: gameT, gun: armed, aim: W.aim, aimPitch: -camPitch * 0.9, recoil: W.recoil, reload: W.reloadT });
   if (ev === 'impact') { if (player.st.act && player.st.act.def.leg) resolveStomp(); else if (!armed) resolvePunch(); }
   player.root.position.set(P.x, P.y + (P.swimY || 0), P.z); player.root.rotation.set(0, P.h, 0); player.shadow.visible = !swim;
   sneakAmt = P.crouch ? 1 : 0;
@@ -11235,7 +11276,84 @@ function vaultSample(v, k) {
   const U = q => q.u === 'start' ? 0 : q.u === 'end' ? v.end : Math.max(0.05, v.c + (q.s || 0) * v.th / 2 + q.u);
   const Y = q => q.ty ? Math.max(0, v.h + q.y) : q.y;
   const L = (p, q) => p + (q - p) * e, arr = (p, q) => p.map((x, j) => L(x, q[j]));
-  return { u: L(U(a), U(b)), y: L(Y(a), Y(b)), hy: L(a.hy, b.hy), tx: L(a.tx, b.tx), yw: L(a.yw, b.yw) * v.mir, rl: L(a.rl, b.rl) * v.mir, L: arr(a.L, b.L), R: arr(a.R, b.R), aL: arr(a.aL, b.aL), aR: arr(a.aR, b.aR), ev: k >= b.t ? b.ev : null, evT: b.t };
+  return { u: L(U(a), U(b)), y: L(Y(a), Y(b)), hy: L(a.hy, b.hy), tx: L(a.tx, b.tx), yw: L(a.yw, b.yw) * v.mir, rl: L(a.rl, b.rl) * v.mir, L: arr(a.L, b.L), R: arr(a.R, b.R), aL: arr(a.aL, b.aL), aR: arr(a.aR, b.aR), ev: k >= b.t ? b.ev : null, evT: b.t, mirror: v.mir < 0 };
+}
+// ============================================================================
+//  CAR CLIPS: getting in (back in first, then swing the legs round), getting out, and dragging a driver out.
+//  Keyframes are in the car's own frame so they line up with any car: lx/lz position, y feet height,
+//  hd heading (0 = facing the front of the car), dA door angle, plus the whole-body pose (see VK).
+// ============================================================================
+function clipSample(keys, k) {
+  let i = 0; while (i < keys.length - 2 && k > keys[i + 1].t) i++;
+  const a = keys[i], b = keys[i + 1], t = clamp((k - a.t) / Math.max(1e-4, b.t - a.t), 0, 1), e = b.ease === 'in' ? t * t : b.ease === 'out' ? 1 - (1 - t) * (1 - t) : b.ease === 'lin' ? t : t * t * (3 - 2 * t);
+  const o = {};
+  for (const key in b) { if (key === 't' || key === 'ease' || key === 'ev') continue; const vb = b[key], va = a[key] ?? vb; o[key] = Array.isArray(vb) ? vb.map((x, j) => va[j] + (x - va[j]) * e) : va + (vb - va) * e; }
+  return o;
+}
+const NEUT = { L: [0, 0.04, -0.04], R: [0, 0.04, -0.04], aL: [0.06, 0.1, -0.22], aR: [0.06, -0.1, -0.22], tx: 0.03, yw: 0, rl: 0, hy: 0.97, nd: 0 };
+const SITP = { L: [-1.5, 1.5, 0], R: [-1.5, 1.5, 0], aL: [-1.05, 0.18, -0.75], aR: [-1.05, -0.18, -0.75], tx: -0.06, yw: 0, rl: 0, hy: 0.55, nd: 0 };
+const KP = (t, x, z, y, hd, dA, pose, extra) => Object.assign({ t, lx: x, lz: z, y, hd, dA }, NEUT, pose || {}, extra || {});
+function carGeom(v) {
+  const V = v.m.shape.V, hx = v.m.hinge.x, cab = V.tubs[0];
+  return { hx, d0: V.door[0], d1: V.door[1], sz: (cab[0] + cab[1]) / 2 + 0.1, sx: 0.37, sy: v.m.driver.position.y - 0.6 };
+}
+function clipIn(v) {
+  const g = carGeom(v), mid = (g.d0 + g.d1) / 2, PI = Math.PI;
+  return [
+    KP(0, g.hx + 0.42, g.d0 + 0.12, 0, -PI / 2, 0, {}),
+    KP(0.16, g.hx + 0.4, g.d0 + 0.12, 0, -PI / 2, 0, { aR: [-1.3, -0.04, -0.25], tx: 0.12 }, { ev: 'handle' }),
+    KP(0.42, g.hx + 0.78, g.d0 - 0.12, 0, -PI / 2 - 0.25, 0.88, { aR: [-0.75, -0.3, -0.95], tx: -0.06, yw: -0.25, L: [-0.35, 0.3, 0.05], R: [0.25, 0.25, -0.1] }),
+    KP(0.64, g.hx + 0.32, mid - 0.02, 0, -PI * 0.9, 0.88, { aR: [-0.3, -0.5, -0.4], aL: [-2.3, 0.35, -0.7], tx: 0.25, nd: 0.15, L: [-0.25, 0.35, 0], R: [0.15, 0.4, 0] }),
+    KP(0.86, g.hx - 0.05, g.sz, g.sy * 0.55, -PI * 1.5, 0.88, { L: [-1.0, 1.45, -0.3], R: [-1.05, 1.5, -0.3], aL: [-1.6, 0.4, -0.9], aR: [0.2, -0.3, -0.4], tx: 0.55, nd: 0.45, hy: 0.72 }),
+    KP(1.04, g.sx + 0.1, g.sz, g.sy, -PI * 1.5, 0.88, { L: [-1.4, 1.5, -0.1], R: [-1.4, 1.5, -0.1], aL: [-0.4, 0.3, -0.6], aR: [-0.4, -0.3, -0.6], tx: 0.3, nd: 0.3, hy: 0.55 }),
+    KP(1.3, g.sx, g.sz, g.sy, -PI * 2, 0.88, { L: [-1.75, 1.9, 0.1], R: [-1.6, 1.75, 0.1], aL: [-0.6, 0.35, -0.7], aR: [-0.8, -0.25, -0.8], tx: 0.0, nd: 0.1, hy: 0.55 }),
+    KP(1.42, g.sx, g.sz, g.sy, -PI * 2, 0.88, Object.assign({}, SITP, { aL: [-1.0, 0.85, -0.3] })),
+    KP(1.64, g.sx, g.sz, g.sy, -PI * 2, 0, Object.assign({}, SITP, { aL: [-0.5, 0.35, -1.15] }), { ease: 'in', ev: 'shut' }),
+    KP(1.8, g.sx, g.sz, g.sy, -PI * 2, 0, SITP),
+  ];
+}
+function clipOut(v) {
+  const g = carGeom(v), PI = Math.PI;
+  return [
+    KP(0, g.sx, g.sz, g.sy, 0, 0, SITP),
+    KP(0.2, g.sx, g.sz, g.sy, 0, 0.9, Object.assign({}, SITP, { aL: [-0.95, 0.8, -0.3] }), { ev: 'open', ease: 'out' }),
+    KP(0.46, g.sx + 0.1, g.sz, g.sy, PI * 0.42, 0.9, { L: [-1.75, 1.9, 0.1], R: [-1.7, 1.85, 0.1], aL: [-0.5, 0.4, -0.6], aR: [-0.9, -0.25, -0.8], tx: 0.05, hy: 0.55 }),
+    KP(0.7, g.sx + 0.25, g.sz, g.sy, PI / 2, 0.9, { L: [-1.35, 1.55, -0.2], R: [-1.3, 1.5, -0.2], aL: [-0.3, 0.35, -0.5], aR: [-1.4, -0.3, -0.5], tx: 0.35, nd: 0.25, hy: 0.55 }),
+    KP(0.95, g.hx + 0.3, g.sz, 0, PI / 2, 0.9, { L: [-0.65, 0.95, -0.3], R: [-0.5, 0.8, -0.3], aL: [-0.2, 0.3, -0.4], aR: [-1.1, -0.3, -0.4], tx: 0.5, nd: 0.4, hy: 0.86 }),
+    KP(1.15, g.hx + 0.72, g.sz - 0.12, 0, PI * 0.42, 0.9, { L: [-0.2, 0.2, 0], R: [0.2, 0.2, -0.1], aR: [-0.9, -0.2, -0.5], tx: 0.08 }),
+    KP(1.32, g.hx + 0.66, g.sz - 0.05, 0, PI * 0.3, 0, { L: [-0.3, 0.25, 0], R: [0.15, 0.15, 0], aR: [-1.35, -0.18, -0.12], tx: 0.18 }, { ev: 'shut', ease: 'in' }),
+    KP(1.5, g.hx + 0.7, g.sz - 0.1, 0, PI * 0.35, 0, {}),
+  ];
+}
+function clipJack(v) {
+  const g = carGeom(v), mid = (g.d0 + g.d1) / 2, PI = Math.PI;
+  return [
+    KP(0, g.hx + 0.42, g.d0 + 0.12, 0, -PI / 2, 0, { tx: 0.15, aR: [-0.5, -0.1, -0.6] }),
+    KP(0.12, g.hx + 0.38, g.d0 + 0.12, 0, -PI / 2, 0, { aR: [-1.35, -0.04, -0.2], tx: 0.2, L: [-0.3, 0.3, 0], R: [0.2, 0.3, -0.1] }, { ev: 'handle' }),
+    KP(0.3, g.hx + 0.85, g.d0 - 0.1, 0, -PI / 2 - 0.35, 1, { aR: [-0.55, -0.45, -1.1], tx: -0.12, yw: -0.4, L: [-0.45, 0.4, 0.05], R: [0.35, 0.25, -0.1] }, { ease: 'out', ev: 'yank' }),
+    KP(0.5, g.hx + 0.3, g.sz - 0.12, 0, -PI / 2 + 0.25, 1, { aL: [-1.5, 0.12, -0.35], aR: [-1.5, -0.12, -0.35], tx: 0.75, nd: 0.25, L: [-0.75, 0.85, -0.1], R: [0.35, 0.2, -0.1], hy: 0.9 }),
+    KP(0.62, g.hx + 0.26, g.sz - 0.12, 0, -PI / 2 + 0.25, 1, { aL: [-1.6, 0.05, -0.5], aR: [-1.6, -0.05, -0.5], tx: 0.8, nd: 0.3, L: [-0.8, 0.9, -0.1], R: [0.35, 0.2, -0.1], hy: 0.88 }, { ev: 'grab' }),
+    KP(0.95, g.hx + 0.95, g.sz - 0.35, 0, -PI / 2 - 0.2, 1, { aL: [-0.75, 0.15, -1.55], aR: [-0.75, -0.15, -1.55], tx: -0.28, yw: 0.35, L: [-0.55, 0.65, -0.1], R: [0.45, 0.35, -0.2], hy: 0.9 }),
+    KP(1.14, g.hx + 1.0, g.sz - 0.4, 0, -PI / 2 - 0.55, 1, { aL: [-1.25, 0.25, -0.15], aR: [-1.45, -0.55, -0.1], tx: 0.25, yw: -0.55, L: [-0.25, 0.3, 0], R: [0.3, 0.3, -0.1] }, { ev: 'throw' }),
+    KP(1.4, g.hx + 0.32, mid - 0.02, 0, -PI * 0.9, 0.88, { aR: [-0.3, -0.5, -0.4], aL: [-2.3, 0.35, -0.7], tx: 0.25, nd: 0.15, L: [-0.25, 0.35, 0], R: [0.15, 0.4, 0] }),
+  ];
+}
+// the driver being hauled out: still sitting, then dragged backwards over the sill, stumbling
+function clipDragged(v) {
+  const g = carGeom(v), PI = Math.PI;
+  return [
+    KP(0.62, g.sx + 0.05, g.sz, g.sy, 0, 1, SITP),
+    KP(0.75, g.sx + 0.35, g.sz - 0.05, g.sy + 0.05, PI * 0.25, 1, { L: [-1.6, 1.6, 0], R: [-1.4, 1.3, 0], aL: [-1.4, 0.3, -0.4], aR: [-1.2, -0.3, -0.5], tx: -0.3, nd: -0.2, hy: 0.6 }),
+    KP(0.95, g.hx + 0.45, g.sz - 0.3, 0.05, PI / 2, 1, { L: [-0.9, 1.1, -0.2], R: [-0.2, 0.6, 0.2], aL: [-1.0, 0.9, -0.6], aR: [-0.6, -1.0, -0.8], tx: -0.35, nd: -0.3, hy: 0.78, rl: 0.15 }),
+    KP(1.14, g.hx + 0.55, g.sz - 0.45, 0, PI / 2 + 0.4, 1, { L: [-0.5, 0.8, 0], R: [0.3, 0.5, 0], aL: [-0.4, 1.2, -0.3], aR: [-0.3, -1.2, -0.3], tx: -0.2, nd: -0.2, hy: 0.85, rl: -0.2 }),
+  ];
+}
+// put a person on a clip sample, in a car's frame
+function placeOnClip(m, v, S, dt, mir) {
+  const [x, z] = v.toWorld(S.lx, S.lz);
+  m.update(dt, { spd: 0, t: gameT, vault: { L: S.L, R: S.R, aL: S.aL, aR: S.aR, tx: S.tx, yw: S.yw, rl: S.rl, hy: S.hy, nd: S.nd, mirror: !!mir } });
+  m.root.position.set(x, S.y, z); m.root.rotation.set(0, v.h + S.hd, 0);
+  return [x, z];
 }
 // ============================================================================
 //  CARJACKING: open the door, drag the driver out, they run; the car is yours
@@ -11250,26 +11368,45 @@ function carjackInteraction() {
   return null;
 }
 function startCarjack(a) {
-  JACK.a = a; JACK.t = 0; JACK.pulled = false; a.mode = 'phys'; a.physT = -1e9; a.v.vx = a.v.vz = 0; a.v.input = { steer: 0, thr: 0, brk: 1, hand: 1 };
-  if (a.proxy) setLOD(a.proxy, false); AU.carDoor('open');
+  JACK.a = a; JACK.t = 0; JACK.pulled = false; JACK.thrown = false; JACK.drag = null; a.mode = 'phys'; a.physT = -1e9; a.v.vx = a.v.vz = 0; a.v.input = { steer: 0, thr: 0, brk: 1, hand: 1 };
+  if (a.proxy) setLOD(a.proxy, false);
+  const v = a.v; JACK.keys = v.m.shape ? clipJack(v) : null; JACK.dk = v.m.shape ? clipDragged(v) : null;
+  const tgt = JACK.keys ? v.toWorld(JACK.keys[0].lx, JACK.keys[0].lz) : v.toWorld(v.m.W / 2 + 0.75, 0.3);
+  JACK.from = [P.x, P.z]; JACK.to = tgt; JACK.walk = clamp(Math.hypot(tgt[0] - P.x, tgt[1] - P.z) / 3.2, 0.12, 0.6); JACK.ev = 0;
 }
 function updateCarjack(dt) {
-  const a = JACK.a, v = a.v; JACK.t += dt; const t = JACK.t;
-  const [sx, sz] = v.toWorld(v.m.W / 2 + 0.75, 0.3); const kk = Math.min(1, dt * 8); P.x += (sx - P.x) * kk; P.z += (sz - P.z) * kk; P.h = v.h - Math.PI / 2;
-  v.doorA = t < 0.45 ? t / 0.45 : t < 1.6 ? 1 : Math.max(0, 1 - (t - 1.6) / 0.3); v.sync();
-  player.update(dt, { spd: t < 0.3 ? 1.5 : 0, crouch: t > 0.45 && t < 0.9, t: gameT }); player.root.position.set(P.x, 0, P.z); player.root.rotation.set(0, P.h, 0);
-  if (!JACK.pulled && t > 0.7) { // drag the driver out and shove them away: they stumble, then run
-    JACK.pulled = true; v.m.driver.visible = false;
-    const [ox, oz] = v.toWorld(v.m.W / 2 + 1.1, 0.0), out = [Math.cos(v.h), -Math.sin(v.h)];
-    const po = { skin: SKIN[(Math.random() * SKIN.length) | 0], shirt: SHIRT[(Math.random() * SHIRT.length) | 0], pants: PANTS[(Math.random() * PANTS.length) | 0], shoes: 0x222222, hair: 0x15110e, lo: true, female: Math.random() < 0.4 };
-    const m = makePerson(po); scene.add(m.root);
-    const n = { m, female: po.female, x: ox, z: oz, h: v.h + Math.PI / 2, a: [ox, oz], b: [ox, oz], tgt: [ox, oz], state: 'flee', t: 0, hp: PED_HP, y: 0, vy: 0, vx: out[0] * 3.2, vz: out[1] * 3.2, fall: 0, fallDir: -1, spd: 0, home: { a: [ox, oz], b: [ox, oz] }, ws: 1.2, stagger: 0.7, fleeFrom: [P.x, P.z], recT: 0 };
-    n.proxy = personProxy(m.root, po); npcs.push(n); AU.scream(ox, oz, po.female); AU.hit(0.3, 180, 0.12);
-    addWanted(1);
+  const a = JACK.a, v = a.v; JACK.t += dt; if (window.__jackHold != null) JACK.t = window.__jackHold; const t = JACK.t;
+  if (!JACK.keys) { // a vehicle without a proper door: old quick version
+    v.doorA = 0; if (t > 0.6) { JACK.a = null; const i = traffic.indexOf(a); if (i >= 0) traffic.splice(i, 1); JACK.proxy = a.proxy; adoptVehicle(v); seq = { kind: 'in', t: 0, from: [P.x, P.z] }; } return;
   }
-  if (t > 1.9) { // jump in and go
+  // 1) run up to the handle
+  if (t < JACK.walk) {
+    const k = t / JACK.walk; P.x = lerp(JACK.from[0], JACK.to[0], k); P.z = lerp(JACK.from[1], JACK.to[1], k);
+    const want = k < 0.6 ? Math.atan2(JACK.to[0] - JACK.from[0], JACK.to[1] - JACK.from[1]) : v.h - Math.PI / 2; P.h += wrapA(want - P.h) * Math.min(1, dt * 12);
+    player.update(dt, { spd: 4.2, turn: 0, t: gameT }); player.root.position.set(P.x, 0, P.z); player.root.rotation.set(0, P.h, 0); return;
+  }
+  const ct = t - JACK.walk, S = clipSample(JACK.keys, ct);
+  v.doorA = S.dA; v.sync();
+  [P.x, P.z] = placeOnClip(player, v, S, dt); P.h = v.h + S.hd;
+  while (JACK.ev < JACK.keys.length && ct >= JACK.keys[JACK.ev].t) { const e = JACK.keys[JACK.ev].ev; JACK.ev++;
+    if (e === 'handle') AU.hit(0.12, 600, 0.04);
+    else if (e === 'yank') { AU.carDoor('open'); shakeAmt = Math.max(shakeAmt, 0.04); }
+    else if (e === 'grab') { // the driver comes out with you
+      v.m.driver.visible = false;
+      const po = { skin: SKIN[(Math.random() * SKIN.length) | 0], shirt: SHIRT[(Math.random() * SHIRT.length) | 0], pants: PANTS[(Math.random() * PANTS.length) | 0], shoes: 0x222222, hair: 0x15110e, lo: true, female: Math.random() < 0.4 };
+      const m = makePerson(po); scene.add(m.root); JACK.drag = { m, po }; AU.scream(v.x, v.z, po.female); AU.hit(0.25, 200, 0.1);
+    } else if (e === 'throw' && JACK.drag) { // shoved away: they hit the road, get up and run
+      const { m, po } = JACK.drag; JACK.drag = null; JACK.thrown = true;
+      const [ox, oz] = [m.root.position.x, m.root.position.z], c = Math.cos(v.h), s = Math.sin(v.h), ox2 = 0.75 * c - 0.65 * s, oz2 = -0.75 * s - 0.65 * c, l = Math.hypot(ox2, oz2);
+      const n = { m, female: po.female, x: ox, z: oz, h: m.root.rotation.y, a: [ox, oz], b: [ox, oz], tgt: [ox, oz], state: 'flee', t: 0, hp: PED_HP, y: 0, vy: 0, vx: 0, vz: 0, fall: 0, fallDir: -1, spd: 0, home: { a: [ox, oz], b: [ox, oz] }, ws: 1.2, stagger: 0, fleeFrom: [P.x, P.z], recT: 0, kos: 0 };
+      n.proxy = personProxy(m.root, po); npcs.push(n);
+      try { knockDown(n, ox2 / l, oz2 / l, 3.6); } catch (_) { n.stagger = 0.8; n.vx = ox2 / l * 3; n.vz = oz2 / l * 3; }
+      AU.hit(0.35, 160, 0.14); FX.dust(ox, oz, 3); addWanted(1);
+    } }
+  if (JACK.drag) placeOnClip(JACK.drag.m, v, clipSample(JACK.dk, Math.max(0.62, ct)), dt);
+  if (ct >= JACK.keys[JACK.keys.length - 1].t) { // in you go (straight into the get-in clip, door already open)
     JACK.a = null; const i = traffic.indexOf(a); if (i >= 0) traffic.splice(i, 1);
-    JACK.proxy = a.proxy; const nv = adoptVehicle(v); nv.doorA = 0; seq = { kind: 'in', t: 0.3, from: [P.x, P.z] };
+    JACK.proxy = a.proxy; const nv = adoptVehicle(v); nv.doorA = 0.88; seq = { kind: 'in', t: 0, from: [P.x, P.z], skip: 0.64, keys: clipIn(nv), walk: 0, ev: 0 };
   }
 }
 // the stolen car becomes a full player car of the same make and colour (traffic cars are light models)
@@ -11516,7 +11653,7 @@ function emergVehicle(x, z, rot, type) {
   }
   return src.userData;
 }
-window.__EMERG = EMERG; window.__JACK = JACK; window.__startCarjack = a => startCarjack(a); window.__traffic = () => traffic; window.__tryVault = () => tryVault(); window.__cols = colliders;
+window.__EMERG = EMERG; window.__JACK = JACK; window.__startCarjack = a => startCarjack(a); window.__traffic = () => traffic; window.__tryVault = () => tryVault(); window.__jack = () => JACK; window.__mkP = o => makePerson(o); window.__T3 = THREE; window.__beginEnter = () => beginEnter(); window.__beginExit = () => beginExit(); window.__seq = () => seq; window.__cols = colliders;
 window.__seq = () => seq;
 window.__ucj = dt => updateCarjack(dt);
 
