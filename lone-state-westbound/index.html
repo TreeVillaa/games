@@ -274,7 +274,7 @@
   #guardMark.alert { color: #ff4040; font-size: 2rem; }
   #guardMark .gb { width: 34px; height: 5px; background: rgba(0,0,0,.6); border-radius: 3px; overflow: hidden; margin: 0 auto; }
   #guardMark .gf { height: 100%; width: 0; background: #ff4040; }
-  #fps { position: absolute; right: 12px; top: calc(max(10px, env(safe-area-inset-top)) + 50px); font-size: .75rem; opacity: .8; }
+  #fps { position: absolute; right: 12px; top: calc(max(10px, env(safe-area-inset-top)) + 50px); font-size: .68rem; line-height: 1.35; opacity: .92; background: rgba(0,0,0,.55); padding: 5px 8px; border-radius: 8px; white-space: pre; font-family: ui-monospace, Menlo, monospace; pointer-events: none; z-index: 5; }
 
   /* ---------- touch controls ---------- */
   #touch { position: fixed; inset: 0; z-index: 25; pointer-events: none; display: none; }
@@ -579,7 +579,7 @@
     <button class="btn" data-cycle="g:lights">Headlights &amp; street lights: <span class="val" id="vG_lights"></span></button>
     <button class="btn" data-cycle="g:cars">Car paint &amp; detail: <span class="val" id="vG_cars"></span></button>
     <button class="btn" data-cycle="g:reflect">Reflections: <span class="val" id="vG_reflect"></span></button>
-    <button class="btn" data-cycle="fps">Show FPS: <span class="val" id="vFps"></span></button>
+    <button class="btn" data-cycle="fps">Performance stats: <span class="val" id="vFps"></span></button>
     <div class="sec">GORE</div>
     <button class="btn" data-cycle="gore">Gore: <span class="val" id="vGore"></span></button>
     <div class="hint" id="goreNote" style="margin-top:6px"></div>
@@ -599,7 +599,7 @@
     <button class="btn noSetup" data-act="x:redeem">Redeem a code</button>
     <button class="btn primary" data-act="back" data-back id="setBack">Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.11-0438</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.11-0529</div>
   </div>
 </div>
 
@@ -4289,17 +4289,18 @@ function makePerson(o) {
       // pushes off the toes, then swings through with the knee folding. Running has a shorter stance and a flight phase.
       // stance: the planted thigh sweeps from aF in front to aB behind; how long the foot stays down is set by speed so it never skates
       const aF = lerp(0.4, 0.3, run) * mv, aB = lerp(0.4, 0.62, run) * mv, aMax = lerp(0.46, 1.12, run) * mv;
-      const freq = (0.92 + s * 0.17), sf = s > 0.3 ? clamp(0.9 * (Math.sin(aB) + Math.sin(aF)) * freq / s, 0.27, 0.62) : 0.6;
+      const freq = (0.92 + s * 0.17), sfT = s > 0.3 ? clamp(0.9 * (Math.sin(aB) + Math.sin(aF)) * freq / s, 0.27, 0.62) : 0.6;
+      st.sf = st.sf == null ? sfT : st.sf + (sfT - st.sf) * Math.min(1, dt * 2.5); const sf = st.sf;
       const gait = (u) => {
         let hip, knee, ank;
         if (u < sf) { const w = u / sf;
           hip = Math.asin(clamp(lerp(-Math.sin(aF), Math.sin(aB), w), -0.99, 0.99));
-          knee = (0.14 + run * 0.4) * Math.sin(Math.PI * Math.min(1, w * 1.2)) * mv;
+          knee = (0.14 + run * 0.24) * Math.sin(Math.PI * w) * mv;
           ank = (-0.2 * Math.max(0, 1 - w / 0.14) + (0.3 + run * 0.35) * sm01((w - 0.6) / 0.4)) * mv;
         } else { const w = (u - sf) / (1 - sf);
           hip = w < 0.68 ? lerp(aB, -aMax, sm01(w / 0.68)) : lerp(-aMax, -aF, sm01((w - 0.68) / 0.32));
           const kp = lerp(1.0, 2.05, run) * mv, k0 = lerp(0.05, 0.22, run) * mv;
-          knee = w < 0.38 ? lerp((0.14 + run * 0.4) * 0.3 * mv, kp, sm01(w / 0.38)) : lerp(kp, k0, sm01((w - 0.38) / 0.62));
+          knee = w < 0.4 ? kp * sm01(w / 0.4) : lerp(kp, k0, sm01((w - 0.4) / 0.6));
           ank = ((0.3 + run * 0.35) * (1 - sm01(w / 0.3)) - 0.14 * sm01((w - 0.65) / 0.35)) * mv;
         }
         return [hip, knee, ank, u < sf];
@@ -4318,14 +4319,15 @@ function makePerson(o) {
       if (mv < 0.02) hipY = 0.97 - cr * 0.24 - fs * 0.06 + Math.sin((c.t || 0) * 1.7) * 0.004;
       else {
         let hc = 0; if (lL[3]) hc = Math.max(hc, ext(lL)); if (lR[3]) hc = Math.max(hc, ext(lR));
-        if (!hc) { // flight (running): arc between toe-off and the next foot strike
-          const f = clamp(((uL < 0.5 ? uL : uL - 0.5) - sf) / (0.5 - sf), 0, 1);
-          const e0 = ext(leg(sf - 0.001, 0)), e1 = ext(leg(0, 0));
-          hc = lerp(e0, e1, f) + 4 * f * (1 - f) * 0.07 * run;
+        if (!hc) { // flight (running): arc from the toe-off of one foot to the strike of the other
+          const Lleaves = uL < 0.5, f = clamp(((Lleaves ? uL : uR) - sf) / (0.5 - sf), 0, 1);
+          const e0 = ext(leg(sf, Lleaves ? -0.2 : 0.14)), e1 = ext(leg(0, Lleaves ? 0.14 : -0.2));
+          hc = lerp(e0, e1, f) + 4 * f * (1 - f) * 0.05 * run;
         }
         const still = 0.97 - cr * 0.24 - fs * 0.06;
         hipY = lerp(still, Math.min(0.99, hc - fs * 0.02), Math.min(1, mv * 2));
       }
+      st.hy = st.hy == null || dt > 0.2 ? hipY : st.hy + (hipY - st.hy) * Math.min(1, dt * 24); hipY = st.hy;
       let torsoX = run * 0.3 + cr * 0.42 + clamp((c.accel || 0) * 0.025, -0.12, 0.18) + fs * 0.08 + (mv > 0.02 ? Math.cos(2 * p) * 0.025 * run : Math.sin((c.t || 0) * 1.6) * 0.012);
       let torsoY = -Math.sin(p) * (0.15 + run * 0.08) * A - fs * 0.38;
       let hipsYaw = Math.sin(p) * (0.12 + run * 0.06) * A - fs * 0.15;
@@ -7577,7 +7579,7 @@ function loop(now) {
     if (!glLost) { try { renderer.render(scene, camera); } catch (err) { console.error(err); } } window.__perf = { upd: _t1 - _t0, ren: performance.now() - _t1, calls: renderer.info.render.calls, tris: renderer.info.render.triangles };
   }
   if (state === 'map') drawBigMap(dt);
-  if (settings.fps) { fpsAcc += rawDt; fpsN++; if (fpsAcc > 0.5) { $('fps').textContent = Math.round(fpsN / fpsAcc) + ' FPS'; fpsAcc = 0; fpsN = 0; } }
+  if (settings.fps) { fpsAcc += rawDt; fpsN++; PERF.frame(rawDt); if (fpsAcc > 0.5) { $('fps').textContent = PERF.report(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; } }
 }
 
 // ============================================================================
@@ -15908,6 +15910,87 @@ fsLabel();
 // the controller closes the how-to with A or B
 { let prev = true; const poll = () => { requestAnimationFrame(poll); if ($('fsHelp').classList.contains('hidden')) { prev = true; return; } const l = navigator.getGamepads ? navigator.getGamepads() : []; let down = false; for (const p of l) if (p && p.buttons && ((p.buttons[0] && p.buttons[0].pressed) || (p.buttons[1] && p.buttons[1].pressed))) down = true; if (down && !prev) fsHelp(false); prev = down; }; poll(); }
 window.__fs = { toggleFullscreen, fsHelp, isStandalone };
+
+// ============================================================================
+//  STREET FURNITURE CHUNKS: the traffic lights and street lamps were one instanced mesh each for the whole
+//  state, so every pole, lens and glow in the county was drawn every frame (~400k triangles even on Low).
+//  Split them into map squares that the camera can skip when they're off-screen or far away. Updates by
+//  index (signal colours, knocked-down lamps) are forwarded to the right square.
+// ============================================================================
+const CHUNKS = { list: [], t: 0 };
+function chunkify(im, cell = 260) {
+  const n = im.count, m4 = new THREE.Matrix4(), col = new THREE.Color(), cells = new Map();
+  for (let i = 0; i < n; i++) { im.getMatrixAt(i, m4); const k = Math.floor(m4.elements[12] / cell) + ',' + Math.floor(m4.elements[14] / cell); let c = cells.get(k); if (!c) cells.set(k, c = []); c.push(i); }
+  if (cells.size < 2) return;
+  const where = new Int32Array(n * 2), parts = [];
+  for (const idx of cells.values()) {
+    const cm = new THREE.InstancedMesh(im.geometry, im.material, idx.length);
+    idx.forEach((i, j) => { im.getMatrixAt(i, m4); cm.setMatrixAt(j, m4); if (im.instanceColor) { im.getColorAt(i, col); cm.setColorAt(j, col); } where[i * 2] = parts.length; where[i * 2 + 1] = j; });
+    cm.castShadow = im.castShadow; cm.receiveShadow = im.receiveShadow; cm.renderOrder = im.renderOrder; cm.userData.dynamic = true; cm.frustumCulled = true; cm.computeBoundingSphere();
+    scene.add(cm); parts.push(cm); CHUNKS.list.push(cm);
+  }
+  const P = THREE.InstancedMesh.prototype;
+  im.setMatrixAt = function (i, m) { P.setMatrixAt.call(this, i, m); const c = parts[where[i * 2]]; if (c) { c.setMatrixAt(where[i * 2 + 1], m); c.instanceMatrix.needsUpdate = true; } };
+  im.setColorAt = function (i, cc) { P.setColorAt.call(this, i, cc); const c = parts[where[i * 2]]; if (c) { c.setColorAt(where[i * 2 + 1], cc); c.instanceColor.needsUpdate = true; } };
+  scene.remove(im); im.userData.chunked = parts;
+}
+{ // chunk whatever instanced meshes the signal and street-lamp builders add
+  const grab = (build) => function () { const before = new Set(scene.children); const r = build.apply(this, arguments); for (const o of [...scene.children]) if (!before.has(o) && o.isInstancedMesh && o.count > 60) chunkify(o); return r; };
+  try { sigBuild = grab(sigBuild); } catch (_) { }
+  try { knBuild = grab(knBuild); } catch (_) { }
+  animated.push({ u(dt) { // hide whole squares beyond the detail distance
+    CHUNKS.t -= dt; if (CHUNKS.t > 0 || !CHUNKS.list.length) return; CHUNKS.t = 0.3;
+    const cx = camera.position.x, cz = camera.position.z, lim = (STREAM_R[Q().distKey] || STREAM_R.medium)[0] + 90 + (AIR.view ? 600 : 0);
+    for (const c of CHUNKS.list) { const b = c.boundingSphere; if (!b) continue; c.visible = Math.hypot(b.center.x - cx, b.center.z - cz) - b.radius < lim; }
+  } });
+}
+// ============================================================================
+//  PERFORMANCE STATS (Settings > Performance stats): how long each part of the game takes every frame,
+//  and whether the graphics chip or the game code is what's holding the frame rate back
+// ============================================================================
+const PERF = { acc: {}, n: 0, ft: 0, upd: 0, ren: 0, calls: 0, tris: 0,
+  frame(rawDt) { const p = window.__perf; this.n++; this.ft += rawDt * 1000; if (p) { this.upd += p.upd; this.ren += p.ren; this.calls += p.calls; this.tris += p.tris; } },
+  report(fps) {
+    const n = Math.max(1, this.n), ft = this.ft / n, upd = this.upd / n, ren = this.ren / n, gpu = Math.max(0, ft - upd - ren - 0.6);
+    const parts = Object.entries(this.acc).map(([k, v]) => [k, v / n]).sort((a, b) => b[1] - a[1]);
+    const q = Q(), res = Math.round(renderer.getPixelRatio() * 100) / 100;
+    let why = 'Running smoothly';
+    if (fps < 50) why = gpu > upd + ren ? 'Slowed by: GRAPHICS (try lower Resolution, Shadows or Draw distance)' : ren > upd ? 'Slowed by: TOO MUCH TO DRAW (lower Draw distance, Trees, Grass)' : 'Slowed by: GAME CODE (' + (parts[0] ? parts[0][0] : '?') + ')';
+    const lines = [Math.round(fps) + ' FPS   ' + ft.toFixed(1) + ' ms a frame',
+      'Graphics chip (wait) ' + gpu.toFixed(1) + ' ms', 'Sending to draw      ' + ren.toFixed(1) + ' ms  ' + Math.round(this.calls / n) + ' draws  ' + Math.round(this.tris / n / 1000) + 'k tris',
+      'Game code            ' + upd.toFixed(1) + ' ms', ...parts.slice(0, 6).map(([k, v]) => '  ' + (k + '                ').slice(0, 18) + v.toFixed(2) + ' ms'),
+      'Res x' + res + '  Shadows ' + (renderer.shadowMap.enabled ? q.shadowSize : 'off') + '  Dist ' + (q.distKey || ''), why];
+    this.acc = {}; this.n = 0; this.ft = this.upd = this.ren = this.calls = this.tris = 0;
+    return lines.join('\n');
+  },
+};
+{ // time the big systems (only while the stats are showing)
+  const wrap = (label, f) => typeof f !== 'function' ? f : function () { if (!settings.fps) return f.apply(this, arguments); const t = performance.now(); try { return f.apply(this, arguments); } finally { PERF.acc[label] = (PERF.acc[label] || 0) + performance.now() - t; } };
+  const T = (label, get, set) => { try { set(wrap(label, get())); } catch (_) { } };
+  T('Player', () => updatePlayer, f => { updatePlayer = f; }); T('Missions', () => updateMission, f => { updateMission = f; });
+  T('Traffic', () => updateAI, f => { updateAI = f; }); T('Traffic', () => recycleAI, f => { recycleAI = f; }); T('Car crashes', () => collideCars, f => { collideCars = f; }); T('Car crashes', () => processHits, f => { processHits = f; }); T('Tyre smoke', () => tyreFX, f => { tyreFX = f; });
+  T('People', () => updateNPCs, f => { updateNPCs = f; }); T('People', () => updateGuard, f => { updateGuard = f; }); T('People', () => updateTargets, f => { updateTargets = f; }); T('People', () => updateBodies, f => { updateBodies = f; }); T('Blood', () => updateGore, f => { updateGore = f; });
+  T('Debris', () => updateDebris, f => { updateDebris = f; }); T('Sky & planes', () => updateSkyLife, f => { updateSkyLife = f; }); T('Sky & planes', () => updateAirWorld, f => { updateAirWorld = f; }); T('Buses & rides', () => updateBus, f => { updateBus = f; }); T('Buses & rides', () => updateRide, f => { updateRide = f; });
+  T('Water', () => updateWaterLife, f => { updateWaterLife = f; }); T('Grass', () => updateGrass, f => { updateGrass = f; }); T('World loading', () => updateStreaming, f => { updateStreaming = f; }); T('Camera', () => updateCamera, f => { updateCamera = f; }); T('HUD & minimap', () => updateHUD, f => { updateHUD = f; });
+  T('Sound', () => AU.updateCar, f => { AU.updateCar = f; }); T('Sound', () => cityAmbience, f => { cityAmbience = f; });
+  T('Effects', () => FXS.add.update.bind(FXS.add), f => { FXS.add.update = f; }); T('Effects', () => FXS.norm.update.bind(FXS.norm), f => { FXS.norm.update = f; });
+}
+// taps: fire a button the moment the finger lifts. Phones only send the "click" after the finger is up AND the page
+// has a free moment, and drop it altogether if a heavy frame is in the way, which is why the map or pause button
+// sometimes needed two or three taps.
+{
+  let down = null, fastT = 0;
+  const SEL = 'button, #mapWrap, [data-tap], .card .row, .menuItem, .opt';
+  addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') return; const el = e.target.closest && e.target.closest(SEL); down = el && !el.closest('.tb') && !el.disabled ? { el, x: e.clientX, y: e.clientY, id: e.pointerId } : null; }, true);
+  addEventListener('pointerup', e => {
+    if (!down || e.pointerId !== down.id) return; const d = down; down = null;
+    const el = document.elementFromPoint(e.clientX, e.clientY), hit = el && el.closest && el.closest(SEL);
+    if (hit !== d.el || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 14) return;
+    fastT = performance.now(); d.el.click();
+  }, true);
+  addEventListener('pointercancel', () => { down = null; }, true);
+  addEventListener('click', e => { if (e.isTrusted && performance.now() - fastT < 650) { e.stopPropagation(); e.preventDefault(); } }, true);
+}
 
 </script>
 <!-- Three.js r170 (MIT License, Copyright 2010-2024 three.js authors) -->
