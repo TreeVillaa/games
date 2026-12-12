@@ -620,7 +620,7 @@
     <button class="btn noSetup" data-act="x:redeem">Redeem a code</button>
     <button class="btn primary" data-act="back" data-back id="setBack">Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.12-1753</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.12-1917</div>
   </div>
 </div>
 
@@ -835,7 +835,8 @@ const freeArray = function () { this.array = null; }; // drop the CPU copy once 
 // geometry that never changes on the CPU: keep only the GPU copy once it has been uploaded
 function freeOnUpload(root, keep) {
   root.traverse(o => {
-    const g = o.geometry; if (!g || !(o.isMesh || o.isLineSegments) || o.isInstancedMesh || (keep && keep.has(g)) || g.userData.freeSet) return;
+    const g = o.geometry; if (!g || !(o.isMesh || o.isLineSegments) || o.isInstancedMesh || (keep && keep.has(g))) return;
+    g.userData.refs = (g.userData.refs || 0) + 1; if (g.userData.freeSet) return;
     if (!g.attributes.position || !g.attributes.position.array) return;
     g.userData.freeSet = true; if (!g.boundingSphere) g.computeBoundingSphere(); if (!g.boundingBox) g.computeBoundingBox();
     for (const k in g.attributes) g.attributes[k].onUpload(freeArray); if (g.index) g.index.onUpload(freeArray);
@@ -4018,7 +4019,7 @@ function shareGeos(root) {
     let h = p.length * 7 + (g.index ? g.index.count : 0) * 13 + (g.attributes.uv ? 1 : 0) + (g.attributes.color ? 2 : 0);
     for (let i = 0; i < p.length; i++) h = (Math.imul(h, 31) + Math.round(p[i] * 2e4)) | 0;
     const key = h + ':' + p.length, s = GEO_SHARE.get(key);
-    if (s) { o.geometry = s; g.dispose(); } else { g.userData.shared = true; GEO_SHARE.set(key, g); }
+    if (s) { o.geometry = s; g.dispose(); } else { g.userData.shared = true; g.userData.shareKey = key; GEO_SHARE.set(key, g); }
   });
 }
 function mergeChildren(group) {
@@ -4028,7 +4029,7 @@ function mergeChildren(group) {
   for (const [m, list] of byMat) {
     if (list.length < 2) continue;
     const geos = list.map(me => { me.updateMatrix(); return prep(me.geometry, me.matrix, 0xffffff); });
-    const merged = new THREE.Mesh(mergeGeos(geos), m); merged.castShadow = true;
+    const merged = new THREE.Mesh(mergeGeos(geos), m); merged.geometry.userData.own = true; merged.castShadow = true;
     for (const me of list) group.remove(me);
     group.add(merged);
   }
@@ -4752,6 +4753,7 @@ const carMat = (key, mk) => { if (!CARMAT.has(key)) CARMAT.set(key, mk()); retur
 const carGeo = (key, mk) => { if (!CARGEO.has(key)) CARGEO.set(key, mk()); return CARGEO.get(key); };
 const CAR_COLORS = [0x2b2f35, 0x8a1418, 0xe9e9e6, 0x1d2a44, 0x6d737a, 0x0e0f11, 0x3b4a3a, 0xb7bcc2, 0x5a3a24, 0x1e5aa8, 0xd8b02a, 0xd8661e, 0x1e8a8a, 0x5a1430, 0xd8ccb0, 0x2e6a3a, 0x8a8ec8, 0xf2f2ee, 0x3a2a5a, 0xa8321e];
 function buildCar(o = {}) {
+  const gid0 = new THREE.BufferGeometry().id; // geometry made from here on belongs to this car alone (except the shared CARGEO parts)
   const lite = !!o.lite, ct = carTextures();
   const kind0 = VT[o.kind] ? o.kind : 'sedan';
   const shp = makeShape(kind0), V = shp.V, type = V.like || kind0; // new models borrow their base shape's details (pickup bed, roof rails...)
@@ -4987,7 +4989,7 @@ function buildCar(o = {}) {
     }
     if (type !== 'pickup') { add(new THREE.BoxGeometry(1.3, 0.14, 0.48), seat, 0, fY + 0.08, cab[0] + 0.45); add(new THREE.BoxGeometry(1.3, 0.55, 0.12), seat, 0, fY + 0.4, cab[0] + 0.2, -0.2); }
   }
-  for (const [m, list] of buckets) { const me = new THREE.Mesh(mergeGeos(list), m); me.castShadow = true; me.receiveShadow = true; body.add(me); deform.push(me); }
+  for (const [m, list] of buckets) { const me = new THREE.Mesh(mergeGeos(list), m); me.geometry.userData.own = true; me.castShadow = true; me.receiveShadow = true; body.add(me); deform.push(me); }
   // ---- driver
   const driver = new THREE.Group(); driver.position.set(0.37, fY + 0.12, (cab[0] + cab[1]) / 2 + 0.1); body.add(driver); driver.visible = false;
   const dm = std({ color: o.shirt ?? 0x141414, roughness: 0.95 }), dsk = std({ color: o.skin ?? 0xa87a5c, roughness: 0.6 }), dhair = std({ color: o.hair ?? 0x15110e, roughness: 0.9 });
@@ -5034,14 +5036,16 @@ function buildCar(o = {}) {
     const dR = Math.max(0.15 * k, Ri - 0.045);
     wadd(new THREE.CylinderGeometry(dR, dR, 0.028, 36).rotateZ(Math.PI / 2), discM, sx * (face - 0.075));
     wadd(new THREE.CylinderGeometry(dR * 0.45, dR * 0.45, 0.05, 20).rotateZ(Math.PI / 2), blk, sx * (face - 0.065));
-    for (const [m, list] of wb2) { const me = new THREE.Mesh(mergeGeos(list), m); me.castShadow = true; spin.add(me); }
+    for (const [m, list] of wb2) { const me = new THREE.Mesh(mergeGeos(list), m); me.geometry.userData.own = true; me.castShadow = true; spin.add(me); }
     // caliper: a rounded block hugging the top-rear of the disc (does not spin)
     const cal = new THREE.Mesh(carGeo('cal' + Math.round(dR * 1000), () => { const cg = new THREE.CapsuleGeometry(0.034, Math.max(0.06, dR * 0.55), 3, 8); cg.scale(0.85, 1, 1); return cg; }), calM);
     const ca = 0.75; cal.position.set(sx * (face - 0.052), Math.cos(ca) * (dR - 0.035), -Math.sin(ca) * (dR - 0.035)); cal.rotation.x = ca; pivot.add(cal);
     wheels.push({ pivot, spin, front: wz > 0 });
   }
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.9, L + 0.9), M.shadow); shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.03; g.add(shadow);
-  { const keep = new Set(deform.map(me => me.geometry)); for (const k in glass) if (glass[k]) keep.add(glass[k].geometry); freeOnUpload(g, keep); }
+  { const keep = new Set(deform.map(me => me.geometry)); for (const k in glass) if (glass[k]) keep.add(glass[k].geometry);
+    const shared = new Set(CARGEO.values()); g.traverse(q => { const ge = q.geometry; if (ge && ge.id > gid0 && !shared.has(ge)) ge.userData.own = true; });
+    freeOnUpload(g, keep); }
   const H = Math.max(...V.gh.map(p => p[1]));
   return { group: g, body, wheels, paint, head, tail, drl, amber, driver, pdoor, hood, trunk, lamps, airbags, L, W, H, wb: Math.abs(V.WZ[0] - V.WZ[1]) / 2, wr, deform, glass, detach, kind: kind0, like: type, door, doorZ: V.door, hinge, shape: shp };
 }
@@ -7827,7 +7831,9 @@ function decal(kind, x, y, z, nx, ny, nz, size, dirx = null, diry = 0, dirz = 0)
   if (kind === 'streak') m.translateX(size * 0.55);
   m.scale.setScalar(size);
   scene.add(m); DEC.list.push(m);
-  if (DEC.list.length > DEC.max) { const o = DEC.list.shift(); scene.remove(o); }
+  // every decal is its own draw call: fewer on lower graphics settings so phones keep up in a long gunfight
+  const cap = settings.quality === 'low' ? 90 : settings.quality === 'medium' ? 140 : DEC.max;
+  while (DEC.list.length > cap) { const o = DEC.list.shift(); scene.remove(o); }
   return m;
 }
 // a bullet hit: back-spray at the entry, a cone + mist out of the exit, splatter where it lands (walls get streaks)
@@ -8383,7 +8389,7 @@ function hurtPlayer(dmg, fx, fz) {
   player.flinch(0.8, (Math.random() - .5) * 2); shakeAmt = Math.max(shakeAmt, 0.2); AU.hit(0.5, 300, 0.1);
   if (P.hp <= 0) {
     P.hp = 0; P.dead = true; if (P.inCar) exitCar();
-    const pe = { m: player, x: P.x, z: P.z, h: P.h }; P.ent = pe;
+    const pe = { m: player, x: P.x, z: P.z, h: P.h, kind: 'player' }; P.ent = pe;
     startRagdoll(pe, (P.x - fx) * 0.3, 1, (P.z - fz) * 0.3, 'limp'); pe.dead = true;
     playerDied();
   }
@@ -14460,7 +14466,7 @@ function homeInvasion() {
 // cutscene 2: the van
 function vanRide() {
   fadeOut(() => {
-    const H = HOME_INT; for (const a of M2.actors) { scene.remove(a.m.root); } M2.actors = []; player.root.visible = false;
+    const H = HOME_INT; for (const a of M2.actors) { discard(a.m.root); scene.remove(a.m.root); } M2.actors = []; player.root.visible = false;
     const s1 = roadSpot(H.outside.x, H.outside.z) || { x: H.outside.x, z: H.outside.z, h: 0 };
     const vm = csnVan(), v = new Vehicle(vm, s1.x, s1.z, s1.h); scene.add(vm.group); M2.props.push(vm.group); v.lightsOn = true;
     const wh = roadSpot(WH.x2 + 40, SIDE_DOOR.z) || { x: WH.x2 + 40, z: SIDE_DOOR.z, h: 0 };
@@ -14624,7 +14630,7 @@ function startMission3() {
   });
 }
 function clearM3() {
-  for (const g of M3.cars) if (g.parent) g.parent.remove(g); for (const h of M3.helis) if (h.g.parent) h.g.parent.remove(h.g);
+  for (const g of M3.cars) { if (g.userData.polM) { if (g.parent) g.parent.remove(g); if (!POL.pool.car.includes(g.userData.polM)) POL.pool.car.push(g.userData.polM); continue; } discard(g); if (g.parent) g.parent.remove(g); } for (const h of M3.helis) if (h.g.parent) h.g.parent.remove(h.g);
   M3.cars = []; M3.helis = []; M3.allies = []; M3.stage = null; M3.alertOn = false; easBanner(false); if (M3.outage) setOutage(false);
   if (M3.tvs) for (const t of M3.tvs) if (t.parent) t.parent.remove(t); M3.tvs = null; if (M3.tvLight) M3.tvLight.intensity = 0;
   M3.siren && (M3.siren.g.gain.value = 0);
@@ -14671,7 +14677,7 @@ function m3Siren(on) {
   if (!M3.siren) { const c = AU.ctx, o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain(); o.type = 'triangle'; f.type = 'lowpass'; f.frequency.value = 1700; g.gain.value = 0; o.connect(f); f.connect(g); g.connect(AU.master); o.start(); M3.siren = { o, g }; }
   const t = AU.ctx.currentTime, ph = performance.now() / 1000; M3.siren.o.frequency.setTargetAtTime(650 + 750 * (0.5 - 0.5 * Math.cos(ph * TAU / 3.2)), t, 0.03); M3.siren.g.gain.setTargetAtTime(on && settings.sound ? 0.04 : 0, t, 0.2);
 }
-function cruiser(x, z, h) { const m = POL.pool.car.length ? POL.pool.car.pop() : policeCarModel(); m.group.position.set(x, 0, z); m.group.rotation.set(0, h, 0); m.group.visible = true; scene.add(m.group); M3.cars.push(m.group); return m; }
+function cruiser(x, z, h) { const m = POL.pool.car.length ? POL.pool.car.pop() : policeCarModel(); m.group.userData.polM = m; m.group.position.set(x, 0, z); m.group.rotation.set(0, h, 0); m.group.visible = true; scene.add(m.group); M3.cars.push(m.group); return m; }
 function truck(x, z, h) { const m = csnVan(); m.group.position.set(x, 0, z); m.group.rotation.set(0, h, 0); scene.add(m.group); M3.cars.push(m.group); return m; }
 function heli(kind, x, y, z) { const hp = POL.heliPool[kind], m = hp.length ? hp.pop() : lawHeli(kind); m.g.visible = true; m.g.position.set(x, y, z); scene.add(m.g); const o = { m, g: m.g, kind, x, y, z, ang: 0 }; M3.helis.push(o); return o; }
 // friendly SWAT and police standing their ground behind the cruisers
@@ -15016,7 +15022,7 @@ function militarize(m) {
   const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.28, 16), tyre); sp.rotation.x = Math.PI / 2; sp.position.set(0, 1.0, -L / 2 - 0.2); b.add(sp);
 }
 function convoyStart() {
-  clearM2(); for (const e of MS2.ents) { if (e.m) scene.remove(e.m.root); } MS2.ents.length = 0; for (const p of M4.props) if (p.parent) p.parent.remove(p); M4.props = [];
+  clearM2(); for (const e of MS2.ents) { if (e.m) { discard(e.m.root); scene.remove(e.m.root); } } MS2.ents.length = 0; for (const p of M4.props) if (p.parent) p.parent.remove(p); M4.props = [];
   M4.cruz = null; whDoorCol.on = false;
   dressMarine(0xc68642); giveM4();
   const base = MIL_BASES[0] || { x: 0, z: 0 }; M4.sierra = { x: base.x, z: base.z };
@@ -15061,7 +15067,7 @@ function escapedScene() {
   ], () => fadeOut(() => { stationScene(); fadeIn(); }));
 }
 function stationScene() {
-  clearM2(); for (const e of MS2.ents) { if (e.m) scene.remove(e.m.root); } MS2.ents.length = 0; for (const p of M4.props) if (p.parent) p.parent.remove(p); M4.props = [];
+  clearM2(); for (const e of MS2.ents) { if (e.m) { discard(e.m.root); scene.remove(e.m.root); } } MS2.ents.length = 0; for (const p of M4.props) if (p.parent) p.parent.remove(p); M4.props = [];
   undressMarine(); W.has.m4 = false; if (W.cur !== 'fists') equipGun('fists');
   // the nearest police station's bullpen: a table of evidence, a SWAT officer, the flag
   const st = POLICE_INT.slice().sort((a, b) => Math.hypot(a.x - SAFE_INT.door.x, a.z - SAFE_INT.door.z) - Math.hypot(b.x - SAFE_INT.door.x, b.z - SAFE_INT.door.z))[0], L = st.L, wp = (lx, lz) => { const [x, z] = L.W(lx, lz); return { x, z }; };
@@ -17158,8 +17164,8 @@ function finishScene() {
 }
 function clearM9() {
   for (const v of M9.cars.slice()) removeRallyCar(v);
-  M9.cars = []; M9.rivals = []; for (const a of M9.crowd) a.m.root.removeFromParent(); M9.crowd = [];
-  if (M9.guy) M9.guy.m.root.removeFromParent(); M9.guy = null; if (M9.env) M9.env.removeFromParent(); M9.env = null;
+  M9.cars = []; M9.rivals = []; for (const a of M9.crowd) { discard(a.m.root); a.m.root.removeFromParent(); } M9.crowd = [];
+  if (M9.guy) { discard(M9.guy.m.root); M9.guy.m.root.removeFromParent(); } M9.guy = null; if (M9.env) M9.env.removeFromParent(); M9.env = null;
   M9.stage = null; M9.s = 0; M9.raceT = 0; M9.qDone = [true, false, false, false];
   if ($('msgUI')) msgUI(false); if ($('msgBan')) msgBanner(false); cdUI(''); if ($('timer') && MS.id === 9) $('timer').classList.add('hidden');
 }
@@ -17320,7 +17326,7 @@ function renderShot(key) {
   AU.gun = function (v = 1, x, z, kind = 'pistol') {
     if (!this.ctx || !this.bus) return;
     const npc = x != null, d = npc ? Math.hypot(x - camera.position.x, z - camera.position.z) : 0, a = v * attn(x, z, 220) * (npc ? 0.8 : 1);
-    if (a <= 0.01) return;
+    if (!(a > 0.01) || !Number.isFinite(d)) return;
     if (npc) { const now = performance.now(); if (now - lastNP < 30) return; lastNP = now; } // two shots in the same 30 ms sound like one
     const indoor = isIndoor(), near = clamp(1 - d / 60, 0, 1), key = kind + '|' + (indoor ? 'i' : 'o') + '|' + (near > 0.4 ? 'n' : 'f'); let b = SHOT.buf[key];
     if (!b) { // not rendered yet: use the closest one that is (the live 25-layer synth is what glitched on Safari)
@@ -17697,6 +17703,51 @@ const PERF = { acc: {}, n: 0, ft: 0, upd: 0, ren: 0, calls: 0, tris: 0,
   addEventListener('blur', end); document.addEventListener('visibilitychange', () => { if (document.hidden) end(); });
   window.__steerEnd = end;
 }
+// ============================================================================
+//  MEMORY — people, props and cars a mission takes out of the world are freed
+//  from the GPU when the next mission / retry / free roam starts. Without this
+//  every retry of a shooting mission kept its enemies' meshes on the GPU and a
+//  phone eventually ran out of memory and the browser killed the game.
+// ============================================================================
+const GPU_BIN = new Set();
+// a mission is done with this person/prop for good (never pooled or re-added): its GPU-only meshes may be freed
+function discard(root) { if (root && root.userData) root.userData.discard = true; }
+{ const f = clearMissionEnts; clearMissionEnts = function () { for (const e of MS2.ents) { if (e.m && e.m.root) discard(e.m.root); if (e.gun && e.gun.g) GPU_BIN.add(e.gun.g); } return f.apply(this, arguments); }; }
+{ const f = clearM2; clearM2 = function () { for (const a of M2.actors) if (a.m && a.m.root) discard(a.m.root); return f.apply(this, arguments); }; }
+{ const f = clearMourners; clearMourners = function () { for (const e of M5.people) if (e.m && e.m.root) discard(e.m.root); return f.apply(this, arguments); }; }
+{ const rm = scene.remove; scene.remove = function (...objs) { for (const o of objs) if (o && o.isObject3D) GPU_BIN.add(o); if (GPU_BIN.size > 600) scheduleSweep(); return rm.apply(this, objs); }; }
+const gpuFreed = g => { for (const k in g.attributes) { const a = g.attributes[k]; if (!a.array || a.onUploadCallback === freeArray) return true; } return !!(g.index && (!g.index.array || g.index.onUploadCallback === freeArray)); };
+function texOf(m, out) { for (const k in m) { const v = m[k]; if (v && v.isTexture) out.add(v); } if (m.uniforms) for (const k in m.uniforms) { const v = m.uniforms[k] && m.uniforms[k].value; if (v && v.isTexture) out.add(v); } }
+function gpuSweep() {
+  if (!GPU_BIN.size) return 0;
+  const geos = new Set(), texs = new Set();
+  const gone = new Set(); // GPU-only geometry whose last owner was discarded
+  for (const r of GPU_BIN) {
+    if (r.parent) continue; const dis = r.userData.discard && !r.userData.swept; if (dis) r.userData.swept = true;
+    r.traverse(o => {
+      const g = o.geometry; if (g) { if (!gpuFreed(g)) geos.add(g); else if (dis && g.userData.own && g.userData.refs !== undefined && --g.userData.refs <= 0) gone.add(g); }
+      const m = o.material; if (m) for (const x of (Array.isArray(m) ? m : [m])) texOf(x, texs);
+    });
+  }
+  GPU_BIN.clear(); if (!geos.size && !texs.size && !gone.size) return 0;
+  // whatever is still drawn anywhere stays
+  const live = new Set(); const keep = o => { if (o.geometry) live.add(o.geometry); const m = o.material; if (m) for (const x of (Array.isArray(m) ? m : [m])) { live.add(x); texOf(x, live); } };
+  scene.traverse(keep); camera.traverse(keep);
+  if (scene.background && scene.background.isTexture) live.add(scene.background); if (scene.environment) live.add(scene.environment);
+  let n = 0;
+  for (const g of gone) { if (live.has(g)) continue; if (g.userData.shareKey && GEO_SHARE.get(g.userData.shareKey) === g) GEO_SHARE.delete(g.userData.shareKey); g.dispose(); n++; }
+  for (const g of geos) { if (live.has(g) || gpuFreed(g)) continue; if (g.userData.shareKey && GEO_SHARE.get(g.userData.shareKey) === g) GEO_SHARE.delete(g.userData.shareKey); g.dispose(); n++; }
+  for (const t of texs) { if (live.has(t) || t.isRenderTargetTexture || (t.image && t.image.isVideo)) continue; t.dispose(); }
+  return n;
+}
+let gpuSweepT = 0;
+function scheduleSweep() { if (gpuSweepT) return; gpuSweepT = setTimeout(() => { gpuSweepT = 0; try { gpuSweep(); } catch (e) { console.warn('sweep', e); } }, 2500); }
+{ const f = startMission; startMission = function () { const r = f.apply(this, arguments); scheduleSweep(); return r; }; }
+{ const f = startFreeRoam; startFreeRoam = function () { const r = f.apply(this, arguments); scheduleSweep(); return r; }; }
+{ const f = retryCheckpoint; retryCheckpoint = function () { const r = f.apply(this, arguments); scheduleSweep(); return r; }; }
+{ const f = failMission; failMission = function () { const r = f.apply(this, arguments); scheduleSweep(); return r; }; }
+{ const f = toMenu; toMenu = function () { const r = f.apply(this, arguments); scheduleSweep(); return r; }; }
+window.__gpuSweep = gpuSweep;
 
 </script>
 <!-- Three.js r170 (MIT License, Copyright 2010-2024 three.js authors) -->
