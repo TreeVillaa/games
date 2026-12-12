@@ -626,7 +626,7 @@
     <button class="btn noSetup" data-act="x:redeem">Redeem a code</button>
     <button class="btn primary" data-act="back" data-back id="setBack">Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.12-2214</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.12-2252</div>
   </div>
 </div>
 
@@ -7502,43 +7502,48 @@ function drawMinimap() {
   mg.fillText('N', c + Math.sin(camYaw) * (c - 16), c - Math.cos(camYaw) * (c - 16));
 }
 const _pv = new THREE.Vector3();
+// HUD writes only touch the page when a value really changes (every write makes the phone redo layout)
+const HUD_C = new Map();
+function hudT(id, v) { v = String(v); const k = id + '|t'; if (HUD_C.get(k) === v) return; HUD_C.set(k, v); $(id).textContent = v; }
+function hudS(id, p, v) { v = String(v); const k = id + '|' + p; if (HUD_C.get(k) === v) return; HUD_C.set(k, v); $(id).style[p] = v; }
+function hudV(id, p, v) { v = String(v); const k = id + '|' + p; if (HUD_C.get(k) === v) return; HUD_C.set(k, v); $(id).style.setProperty(p, v); }
 function updateHUD(dt) {
   { const cb = $('tCrouch'); if (cb && cb.classList.contains('active') !== !!P.crouch) cb.classList.toggle('active', !!P.crouch); }
-  $('cash').textContent = '$' + save.cash.toLocaleString('en-US');
+  hudT('cash', '$' + save.cash.toLocaleString('en-US'));
   // prompt
   const it = state === 'play' ? currentInteraction() : null;
   const pr = $('prompt');
   if (it) {
-    pr.classList.remove('hidden'); $('promptT').textContent = it.label + (it.hold ? ' (hold)' : '');
-    if (it.disabled) { $('promptF').style.width = '0'; MS.holdT = 0; }
+    pr.classList.remove('hidden'); hudT('promptT', it.label + (it.hold ? ' (hold)' : ''));
+    if (it.disabled) { hudS('promptF', 'width', '0'); MS.holdT = 0; }
     else if (it.hold) {
       if (inp.act) { MS.holdT += dt; if (Math.random() < dt * 6) AU.hit(0.12, 3000, 0.03); if (MS.holdT >= it.hold) { MS.holdT = 0; it.go(); } }
       else MS.holdT = Math.max(0, MS.holdT - dt * 2);
-      $('promptF').style.width = (MS.holdT / it.hold * 100) + '%';
-    } else { $('promptF').style.width = '0'; if (inp.actEdge) it.go(); }
+      hudS('promptF', 'width', (MS.holdT / it.hold * 100) + '%');
+    } else { hudS('promptF', 'width', '0'); if (inp.actEdge) it.go(); }
   } else { pr.classList.add('hidden'); MS.holdT = 0; }
-  $('hpF').style.width = P.hp + '%'; $('hpF').style.background = P.hp > 50 ? '#6cff8a' : P.hp > 25 ? '#ffd23f' : '#ff4a4a';
+  hudS('hpF', 'width', P.hp + '%'); hudS('hpF', 'background', P.hp > 50 ? '#6cff8a' : P.hp > 25 ? '#ffd23f' : '#ff4a4a');
   const armed = W.cur !== 'fists' && !P.inCar;
   document.body.classList.toggle('armed', armed); document.body.classList.toggle('hasgun', GUN_ORDER.some(k => W.has[k]) && !P.inCar);
-  $('ammo').classList.toggle('hidden', !armed); if (armed) $('ammoT').textContent = gunStat().name + '  ' + W.mag + ' / ' + (W.infinite ? '\u221e' : W.reserve) + (W.reloadT >= 0 ? '  RELOADING' : '');
+  $('ammo').classList.toggle('hidden', !armed); if (armed) hudT('ammoT', gunStat().name + '  ' + W.mag + ' / ' + (W.infinite ? '\u221e' : W.reserve) + (W.reloadT >= 0 ? '  RELOADING' : ''));
   $('cross').classList.toggle('hidden', !armed || (FPV && W.aim > 0.5)); $('cross').classList.toggle('hip', armed && W.aim <= 0.5); $('cross').classList.toggle('lock', !!W.lock || !!W.over); $('cross').classList.toggle('head', W.over === 'head');
-  if (armed) $('cross').style.setProperty('--gap', (5 + (W.aim > 0.5 ? 0 : 3) + (W.spread + Math.min(0.04, P.spd * 0.006)) * 520 + W.recoil * 8).toFixed(1) + 'px');
+  if (armed) hudV('cross', '--gap', (5 + (W.aim > 0.5 ? 0 : 3) + (W.spread + Math.min(0.04, P.spd * 0.006)) * 520 + W.recoil * 8).toFixed(1) + 'px');
   $('tAim').classList.toggle('on', !!touch.aimOn);
   document.body.classList.toggle('canstomp', nearDownedQuick() && !P.dead);
   // speedometer
   $('speedo').classList.toggle('hidden', !P.inCar);
-  if (P.inCar) { $('mph').textContent = (P.rev && car.fwd < -0.1 ? 'R ' : '') + Math.round(car.speed * 2.237); const hp = car.health / 1000; $('carHp').style.width = (hp * 100) + '%'; $('carHp').style.background = hp > 0.55 ? '#6cff8a' : hp > 0.25 ? '#ffd23f' : '#ff4a4a'; }
+  if (P.inCar) { hudT('mph', (P.rev && car.fwd < -0.1 ? 'R ' : '') + Math.round(car.speed * 2.237)); const hp = car.health / 1000; hudS('carHp', 'width', (hp * 100) + '%'); hudS('carHp', 'background', hp > 0.55 ? '#6cff8a' : hp > 0.25 ? '#ffd23f' : '#ff4a4a'); }
   $('tCrouch').classList.toggle('on', P.crouch);
   // noise meter
   const stealth = !MS.free && (MS.id || 1) === 1 && MS.stage <= 2 && !P.inCar;
   $('noise').classList.toggle('hidden', !stealth);
-  $('noiseF').style.width = (P.noise * 100) + '%';
+  hudS('noiseF', 'width', (P.noise * 100) + '%');
   // guard marker
   const gm = $('guardMark');
   if (stealth && (guard.sus > 0.02 || guard.state === 'investigate')) {
     _pv.set(guard.x, 2.3, guard.z).project(camera);
     if (_pv.z < 1) { gm.classList.remove('hidden'); gm.style.left = ((_pv.x * 0.5 + 0.5) * innerWidth) + 'px'; gm.style.top = ((-_pv.y * 0.5 + 0.5) * innerHeight) + 'px'; }
-    $('gmT').textContent = guard.sus > 0.3 ? '!' : '?'; gm.classList.toggle('alert', guard.sus > 0.3); $('gmF').style.width = (guard.sus * 100) + '%';
+    hudT('gmT', guard.sus > 0.3 ? '!' : '?'); gm.classList.toggle('alert', guard.sus > 0.3); hudS('gmF', 'width', (guard.sus * 100) + '%');
   } else gm.classList.add('hidden');
   // subtitles
   if (MS.subs.length) {
@@ -18703,6 +18708,54 @@ function vmHandTo(G, h, ph, rest, dt) {
   const p = h.userData.rp; if (ph === 'grip' && p.distanceToSquared(t) < 1e-6) { h.position.copy(t); return; }
   const k = 1 - Math.exp(-dt * 16); p.lerp(t, k); h.position.copy(p);
 }
+// ============================================================================
+//  SMOOTH: every light exists from the start, so nothing recompiles mid-game.
+//  (Adding a light makes every material on screen rebuild its shader = a freeze.)
+// ============================================================================
+let SM_SPARE = null; const SM_PROXIES = [];
+function smProxy(color, dist, decay) { const o = new THREE.Object3D(); o.intensity = 0; o.color = new THREE.Color(color); o.distance = dist; o.decay = decay; o.isProxyLight = true; SM_PROXIES.push(o); return o; }
+function smInitLights() {
+  if (SM_SPARE) return;
+  if (!POL_LIGHTS) { POL_LIGHTS = [new THREE.PointLight(0xff2030, 0, 22, 1.6), new THREE.PointLight(0x2a5aff, 0, 22, 1.6)]; for (const l of POL_LIGHTS) scene.add(l); }
+  // one real light shared by the rare effects (power-line sparks, jet burner, the alarm TV)
+  SM_SPARE = new THREE.PointLight(0xffffff, 0, 16, 1.6); scene.add(SM_SPARE);
+  if (!KN_LIGHT) KN_LIGHT = smProxy(0x9ad8ff, 16, 1.6);
+  if (!JET_LIGHT) JET_LIGHT = smProxy(0xff9a50, 35, 1.8);
+  if (typeof M3 !== 'undefined' && !M3.tvLight) M3.tvLight = smProxy(0xff3a3a, 9, 1.6);
+  // the first police car and its officers are built now, not mid-chase
+  try {
+    if (!POL.pool.car.length) POL.pool.car.push(policeCarModel());
+    for (let i = 0; i < (LITE ? 1 : 2); i++) { const e = makeCop('cop', 0, -9999, 0); const k = POL.cops.indexOf(e); if (k >= 0) POL.cops.splice(k, 1); retireCop(e); }
+  } catch (err) { console.warn(err); }
+}
+function smResolveLights() {
+  if (!SM_SPARE) return; let best = null;
+  for (const o of SM_PROXIES) if (o.intensity > 0 && (!best || o.intensity > best.intensity)) best = o;
+  if (!best) { SM_SPARE.intensity = 0; return; }
+  SM_SPARE.position.copy(best.position); SM_SPARE.intensity = best.intensity; SM_SPARE.color.copy(best.color); SM_SPARE.distance = best.distance; SM_SPARE.decay = best.decay;
+}
+{ const f = initCombat; initCombat = function () { const r = f.apply(this, arguments); smInitLights(); return r; }; }
+{ const f = update; update = function (dt) { f(dt); smResolveLights(); }; }
+
+// warm the gore / decal shaders and textures during loading so the first shot and first kill don't hitch
+function smWarmGroup() {
+  const g = new THREE.Group(), geo = new THREE.PlaneGeometry(0.01, 0.01), mats = [];
+  if (typeof GG !== 'undefined') { if (GG.wound) mats.push(...GG.wound.slice(0, 1)); if (GG.buck) mats.push(GG.buck[0]); if (GG.holes) mats.push(GG.holes[0]);
+    if (GG.poolTex && GG.poolTex[0]) { const T = GG.poolTex[0]; mats.push(new THREE.MeshStandardMaterial({ map: T.c, alphaMap: T.a, normalMap: T.n, normalScale: new THREE.Vector2(1.4, 1.4), roughness: 0.05, metalness: 0, envMapIntensity: 1.4, alphaTest: 0.995, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 })); } }
+  if (DEC) for (const k of ['entry', 'splat', 'streak', 'pool', 'drop', 'hole', 'stain', 'run']) if (DEC[k] && DEC[k].isMaterial) mats.push(DEC[k]);
+  for (const m of mats) for (const rs of [false, true]) { const me = new THREE.Mesh(geo, m); me.receiveShadow = rs; me.frustumCulled = false; g.add(me); }
+  return { g, mats };
+}
+{ let done = false; const C = renderer.compile.bind(renderer);
+  renderer.compile = function (s, c, t) {
+    if (done || s !== scene) return C(s, c, t);
+    done = true; let W0 = null; try { W0 = smWarmGroup(); scene.add(W0.g); for (const m of W0.mats) for (const k of ['map', 'alphaMap', 'normalMap']) if (m[k] && renderer.initTexture) renderer.initTexture(m[k]); } catch (e) { console.warn(e); }
+    const extra = []; try { for (const m of POL.pool.car) extra.push(m.group); for (const k in POL.copPool) for (const c2 of POL.copPool[k]) extra.push(c2.m.root); for (const o of extra) if (!o.parent) scene.add(o); else extra.splice(extra.indexOf(o), 1); } catch (e) { console.warn(e); }
+    const r = C(s, c, t); if (W0) { scene.remove(W0.g); } for (const o of extra) scene.remove(o); return r;
+  }; }
+
+// the minimap redraws at 30 fps instead of every frame: looks the same, half the canvas work on phones
+{ const f = drawMinimap; let odd = false; drawMinimap = function () { odd = !odd; if (odd || !LITE && !isTouch) return f.apply(this, arguments); }; }
 
 </script>
 <!-- Three.js r170 (MIT License, Copyright 2010-2024 three.js authors) -->
