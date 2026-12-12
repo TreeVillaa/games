@@ -626,7 +626,7 @@
     <button class="btn noSetup" data-act="x:redeem">Redeem a code</button>
     <button class="btn primary" data-act="back" data-back id="setBack">Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.12-2214</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.12-2244</div>
   </div>
 </div>
 
@@ -18703,6 +18703,29 @@ function vmHandTo(G, h, ph, rest, dt) {
   const p = h.userData.rp; if (ph === 'grip' && p.distanceToSquared(t) < 1e-6) { h.position.copy(t); return; }
   const k = 1 - Math.exp(-dt * 16); p.lerp(t, k); h.position.copy(p);
 }
+// ============================================================================
+//  SMOOTH: every light exists from the start, so nothing recompiles mid-game.
+//  (Adding a light makes every material on screen rebuild its shader = a freeze.)
+// ============================================================================
+let SM_SPARE = null; const SM_PROXIES = [];
+function smProxy(color, dist, decay) { const o = new THREE.Object3D(); o.intensity = 0; o.color = new THREE.Color(color); o.distance = dist; o.decay = decay; o.isProxyLight = true; SM_PROXIES.push(o); return o; }
+function smInitLights() {
+  if (SM_SPARE) return;
+  if (!POL_LIGHTS) { POL_LIGHTS = [new THREE.PointLight(0xff2030, 0, 22, 1.6), new THREE.PointLight(0x2a5aff, 0, 22, 1.6)]; for (const l of POL_LIGHTS) scene.add(l); }
+  // one real light shared by the rare effects (power-line sparks, jet burner, the alarm TV)
+  SM_SPARE = new THREE.PointLight(0xffffff, 0, 16, 1.6); scene.add(SM_SPARE);
+  if (!KN_LIGHT) KN_LIGHT = smProxy(0x9ad8ff, 16, 1.6);
+  if (!JET_LIGHT) JET_LIGHT = smProxy(0xff9a50, 35, 1.8);
+  if (typeof M3 !== 'undefined' && !M3.tvLight) M3.tvLight = smProxy(0xff3a3a, 9, 1.6);
+}
+function smResolveLights() {
+  if (!SM_SPARE) return; let best = null;
+  for (const o of SM_PROXIES) if (o.intensity > 0 && (!best || o.intensity > best.intensity)) best = o;
+  if (!best) { SM_SPARE.intensity = 0; return; }
+  SM_SPARE.position.copy(best.position); SM_SPARE.intensity = best.intensity; SM_SPARE.color.copy(best.color); SM_SPARE.distance = best.distance; SM_SPARE.decay = best.decay;
+}
+{ const f = initCombat; initCombat = function () { const r = f.apply(this, arguments); smInitLights(); return r; }; }
+{ const f = update; update = function (dt) { f(dt); smResolveLights(); }; }
 
 </script>
 <!-- Three.js r170 (MIT License, Copyright 2010-2024 three.js authors) -->
