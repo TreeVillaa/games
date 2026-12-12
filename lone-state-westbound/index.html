@@ -620,7 +620,7 @@
     <button class="btn noSetup" data-act="x:redeem">Redeem a code</button>
     <button class="btn primary" data-act="back" data-back id="setBack">Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.12-0358</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.12-0502</div>
   </div>
 </div>
 
@@ -636,6 +636,7 @@
     <button class="btn" data-act="x:m6" id="mBtn6">6 · Invitation <span class="st"></span></button>
     <button class="btn" data-act="x:m7" id="mBtn7">7 · Drive By <span class="st"></span></button>
     <button class="btn" data-act="x:m8" id="mBtn8">8 · Supply Run <span class="st"></span></button>
+    <button class="btn" data-act="x:m9" id="mBtn9">9 · Rally Speed <span class="st"></span></button>
     <button class="btn primary" data-act="back" data-back>Back</button>
   </div>
 </div>
@@ -3918,7 +3919,7 @@ function streamInstances(cx, cz, force) {
 
 // ---------------------------------------------------------------- grass tufts near the camera
 let grass = null, grassMax = 0, grassAt = { x: 1e9, z: 1e9 };
-const GRASS_BLOCK = [], NO_GRASS = []; let grassBlockKey = ''; // NO_GRASS: [x1, z1, x2, z2] boxes kept mown (the cemetery)
+let TRACK_NO_GRASS = () => false; const GRASS_BLOCK = [], NO_GRASS = []; let grassBlockKey = ''; // NO_GRASS: [x1, z1, x2, z2] boxes kept mown (the cemetery)
 function buildGrass() {
   grassMax = 9000;
   const g = new THREE.PlaneGeometry(0.9, 0.55); g.translate(0, 0.27, 0);
@@ -3946,7 +3947,7 @@ function updateGrass(px, pz, want) {
         if ((x - px) ** 2 + (z - pz) ** 2 > rad * rad) continue;
         const mc = mapCls(x, z); if ((mc !== 1 && mc !== 3) || terrSDF(x, z) < 1) continue;
         if (onRoad(x, z) || pointBlocked(x, z, 0.1)) continue;
-        if (GRASS_BLOCK.some(b => (x - b[0]) ** 2 + (z - b[1]) ** 2 < 9)) continue;
+        if (GRASS_BLOCK.some(b => (x - b[0]) ** 2 + (z - b[1]) ** 2 < 9) || TRACK_NO_GRASS(x, z)) continue;
         if (INTERIORS.some(I => x > I.x1 - 0.5 && x < I.x2 + 0.5 && z > I.z1 - 0.5 && z < I.z2 + 0.5)) continue;
         if (x > WH.x1 - 16 && x < -800 && z > -315 && z < -200) continue;
         if (NO_GRASS.some(b => x > b[0] && x < b[2] && z > b[1] && z < b[3])) continue;
@@ -5264,7 +5265,7 @@ class Vehicle {
     // suspension bounce after hits
     this.bv += (-this.bounce * 160 - this.bv * 9) * dt; this.bounce += this.bv * dt;
     // ---- rollover: sliding sideways on dirt digs the tyres in and trips the car
-    if (!paved && Math.abs(vR) > 8 && !this.flipped && Math.abs(this.rollA) < 1) { this.rollV += Math.sign(vR) * (Math.abs(vR) - 7.5) * 1.35 * dt; }
+    if (!paved && !this.noTrip && Math.abs(vR) > 8 && !this.flipped && Math.abs(this.rollA) < 1) { this.rollV += Math.sign(vR) * (Math.abs(vR) - 7.5) * 1.35 * dt; }
     if (this.hang > 0) { // a sprung door swings with the car's motion
       this.hangV += ((this.hang - this.hangA) * 16 - this.hangV * 2.4 - (this.axS || 0) * 0.12 + (this.ayS || 0) * 0.08) * dt;
       this.hangA += this.hangV * dt; if (this.hangA < 0.05) { this.hangA = 0.05; this.hangV = Math.abs(this.hangV) * 0.4; if (this.speed > 2 && Math.random() < 0.3) this.hits.push({ imp: 0, wx: this.x, wz: this.z, nx: 0, nz: 0, scrape: true }); } if (this.hangA > 1.25) { this.hangA = 1.25; this.hangV *= -0.3; }
@@ -5703,7 +5704,7 @@ const AU = {
 let player, car, guard, guardModel, flash, flashTarget, headL, headTarget, owner = null, traffic = [], npcs = [], FXS = null;
 const P = { hp: 100, hurtT: 9, x: PLAYER_START.x, z: PLAYER_START.z, h: Math.PI, vx: 0, vz: 0, spd: 0, turn: 0, acc: 0, inCar: false, sprint: false, crouch: false, noise: 0, stepT: 0, lastSpd: 0 };
 const combat = { combo: 0, comboT: 0, fightT: 0, lungeT: 0, lunge: 0 };
-let hitStop = 0, shakeAmt = 0;
+let hitStop = 0, shakeAmt = 0, SLOWMO = 0;
 
 // a real person sitting behind the wheel (static pose: hands on the wheel, looking ahead)
 function seatDriver(model, o) {
@@ -7609,7 +7610,7 @@ function loop(now) {
   { const on = (state === 'play' || state === 'cine') && !document.hidden; AU.gate(on); AU.idle(on); }
   if (state === 'loading') return;
   if (state === 'play' || state === 'cine') {
-    let gdt = dt; if (hitStop > 0) { hitStop -= dt; gdt = dt * 0.06; } if (DEATH.on) { DEATH.t += dt; gdt *= DEATH.t < 2.5 ? 0.3 : 0.6; }
+    let gdt = dt; if (hitStop > 0) { hitStop -= dt; gdt = dt * 0.06; } else if (SLOWMO > 0) { SLOWMO -= dt; gdt = dt * 0.35; } if (DEATH.on) { DEATH.t += dt; gdt *= DEATH.t < 2.5 ? 0.3 : 0.6; }
     const _t0 = performance.now(); for (let r = 0; r < (window.__reps || 1); r++) update(gdt); updateHUD(dt); const _t1 = performance.now();
     if (!glLost) { try { renderer.render(scene, camera); } catch (err) { console.error(err); } } window.__perf = { upd: _t1 - _t0, ren: performance.now() - _t1, calls: renderer.info.render.calls, tris: renderer.info.render.triangles };
   }
@@ -11118,7 +11119,7 @@ function buildDealer(c, special, R) {
   for (let x = -24; x <= 24; x += 6) { P('steel', new THREE.CylinderGeometry(0.05, 0.05, 4, 6), x, 2, 24.5, 0xc8ccd2); P('paint', boxG(1.2, 0.8, 0.02), x + 0.6, 3.5, 24.5, [0xc8102e, 0xf2f2ee, 0x1c3a8a][((x + 24) / 6) % 3]); }
   // inside: cars on turntables, sales desks, a lounge, coffee, the owner's glass office
   furnitureMats();
-  const pool = CARS.filter(k => k.id !== 'corolla' && !k.classic && (special || !k.special));
+  const pool = CARS.filter(k => k.id !== 'corolla' && !k.classic && !k.noShop && (special || !k.special));
   const showIn = special ? pool.filter(k => k.special).concat(pool.filter(k => !k.special).slice(0, 1)) : pool;
   const inside = special ? [[-11, z0 + 7], [-3.5, z0 + 7], [4, z0 + 7]] : [[-9, z0 + 7], [0, z0 + 7]];
   inside.forEach(([x, zz], i) => { P('steel', new THREE.CylinderGeometry(3.0, 3.1, 0.3, 32), x, 0.15, zz, 0xb8bcc2); P('emit', new THREE.TorusGeometry(3.05, 0.04, 6, 48).rotateX(Math.PI / 2), x, 0.31, zz, 0x9ad8ff); const [wx, wz] = W(x, zz); displayCar(showIn[(i * 3 + (special ? 0 : DEALERS.length)) % showIn.length], wx, wz, c.rot + i, true); col(x - 2.6, zz - 2.6, x + 2.6, zz + 2.6, 1.4); });
@@ -11157,7 +11158,7 @@ function fillDealer() {
   const own = save.cars || {}, el = $('shopList'); el.innerHTML = '';
   if (D.classic) { fillClassic(D); menuShowSel(); return; }
   let lastCat = null;
-  for (const c of [...CARS].sort((a, b) => (a.cat === 'Budget' ? 0 : 1) - (b.cat === 'Budget' ? 0 : 1))) { if (c.id === 'corolla' || c.classic || (c.special && !D.special)) continue;
+  for (const c of [...CARS].sort((a, b) => (a.cat === 'Budget' ? 0 : 1) - (b.cat === 'Budget' ? 0 : 1))) { if (c.id === 'corolla' || c.classic || c.noShop || (c.special && !D.special)) continue;
     const cat = c.cat || (c.special ? 'Prestige' : 'Performance'); if (cat !== lastCat) { lastCat = cat; const hd = document.createElement('div'); hd.textContent = cat.toUpperCase(); hd.style.cssText = 'font:900 12px Arial,sans-serif;letter-spacing:2px;color:#9ab8f0;margin:10px 4px 4px'; el.appendChild(hd); }
     const b = document.createElement('button'); b.className = 'btn kb'; b.dataset.act = 'x:carBuy:' + c.id;
     b.innerHTML = `<span>${c.name}<br><small>${c.hp} hp · ${c.top} mph · ${engineLabel(c)}${c.awd ? ' · AWD' : ''}${c.thrust ? ' · FLIES' : ''}</small></span><span class="val">${own[c.id] ? 'OWNED' : '$' + c.price.toLocaleString('en-US')}</span>`; el.appendChild(b); }
@@ -16459,6 +16460,698 @@ animated.push({ u(dt) { updateM8(dt); } });
 EXT.m8 = () => { if (!(save.missions || {})[7]) { toast('PASS MISSION 7 FIRST', 1.6); return; } MS.next = 8; fillBrief(8); show('brief'); };
 window.__M8 = M8; window.__bank = () => BANK && { door: BANK.door, outside: BANK.outside, rot: BANK.rot };
 window.__m8 = { planScene, setupRobbery, setupGuards, openVault, policeArrive, skip: () => skipCine(), killGuards: () => { for (const e of M8.guards) if (!e.dead) kill(e, 0, 0.3, 0, 1); }, BW: (x, z) => BW(x, z), bank: () => BANK };
+// ============================================================================
+//  MISSION 9 — RALLY SPEED
+//  A text from an unknown number: "Try out for rally racing." The Fort Worth
+//  Rally Park sits on open land outside town: a 4 km gravel stage through the
+//  trees with fast sweepers, two hairpins and four jumps. A crowd at the start,
+//  five cars blasting off the line, then Dale walks you to your car. Every
+//  quarter of the stage a rival pulls up beside you; run him off the road.
+//  At the finish Dale pays out: $2,000.
+// ============================================================================
+MISSIONS[9] = { title: 'RALLY SPEED', pay: 2000, brief: "A text from a number you don't know. Somebody in Fort Worth runs a rally team, and they want fresh blood behind the wheel.", obj: ['Read the message on your phone.', 'Drive to the rally track in Fort Worth.', 'Race the stage. Run the rivals off the road.', 'Collect your money at the finish.'] };
+const M9 = { stage: null, cars: [], rivals: [], crowd: [], guy: null, env: null, prevCar: null, s: 0, pi: -1, raceT: 0, q: 0, qDone: [true, false, false, false], ct: 0, finT: 0, hudT: 0 };
+let RALLY = null, RALLY_MS = 0;
+
+// ---------------------------------------------------------------- the car: a Rally2 hatch (wide arches, big wing, roof scoop, gravel wheels)
+VT.rally2 = deriveVT(VT.hatch, 0.93, 0.83, 0.7, { like: VT.hatch.like || 'hatch', HW: 0.95, roofHW: 0.58, floor: 0.17, wr: 0.34, archR: 0.43, sport: true, rimDark: true, rimF: 0.6, spokes: 12, tyreW: 1.25, caliper: 0xe8b020 });
+const RALLY_SPEC = { id: 'rally2', name: 'Rally2 Hatch', price: 0, body: 'rally2', color: 0xf2f2f0, hp: 290, top: 120, mass: 1230, awd: true, snd: { cyl: 4, bright: 1.55, loud: 1.5 }, eng: '1.6 turbo', noShop: true };
+CARS.push(RALLY_SPEC); CARMAP.rally2 = RALLY_SPEC;
+function rallyCfg() { const c = carCfg(RALLY_SPEC); c.grip = 1.42; return c; }
+// liveries: made-up sponsors, a different look on every car
+const LIV = [
+  { base: '#f4f4f2', a1: '#d8241c', a2: '#39a8e0', dark: '#15161a', num: '77', sp: 'DEPOT 77', sub: 'MOTORSPORT', small: ['TORQ', 'LONE STAR TIRES', 'PEAK FUEL'], roof: 0xd8241c, seed: 7 },
+  { base: '#0f2a6a', a1: '#f2c21a', a2: '#ffffff', dark: '#0a0c14', num: '12', sp: 'KESTREL OIL', sub: 'RALLY TEAM', small: ['BRAKO', 'NORTHLINE', 'TORQ'], roof: 0xf2c21a, seed: 12 },
+  { base: '#121214', a1: '#2be05a', a2: '#ffffff', dark: '#050506', num: '5', sp: 'VOLTRA', sub: 'ENERGY', small: ['DUSTRUN', 'PEAK FUEL', 'REDLINE'], roof: 0x2be05a, seed: 5 },
+  { base: '#ffffff', a1: '#f06a10', a2: '#1a1a1a', dark: '#111111', num: '21', sp: 'BRAKO', sub: 'BRAKES', small: ['KESTREL', 'TORQ', 'LONE STAR TIRES'], roof: 0xf06a10, seed: 21 },
+  { base: '#c8102e', a1: '#ffffff', a2: '#111111', dark: '#0c0c0c', num: '8', sp: 'NORTHLINE', sub: 'FREIGHT', small: ['VOLTRA', 'BRAKO', 'PEAK FUEL'], roof: 0xffffff, seed: 8 },
+  { base: '#5a24a8', a1: '#19d3d3', a2: '#ffffff', dark: '#0e0a18', num: '33', sp: 'DUSTRUN', sub: 'OFFROAD', small: ['TORQ', 'REDLINE', 'NORTHLINE'], roof: 0x19d3d3, seed: 33 },
+];
+const RIVALS = [
+  { liv: 1, name: 'Kenny Brax', hi: 'Good luck in retirement!', bye: "Enjoy the ditch, Kenny." },
+  { liv: 2, name: 'Vic Moreno', hi: 'Outta my way, grandpa!', bye: "Who's the grandpa now?" },
+  { liv: 3, name: 'Dutch Hale', hi: 'Nobody beats me on my stage!', bye: 'Your stage, huh?' },
+];
+function rallyKit(m, L) {
+  if (m.userData && m.userData.kit) return; (m.userData || (m.userData = {})).kit = true;
+  const V = m.shape.V, b = m.body, carb = std({ color: 0x121316, roughness: 0.35, metalness: 0.3 }), acc = std({ color: L.roof, roughness: 0.4, metalness: 0.2 });
+  const add = (geo, mt, x, y, z, rx = 0, ry = 0, rz = 0) => { const me = new THREE.Mesh(geo, mt); me.position.set(x, y, z); me.rotation.set(rx, ry, rz); me.castShadow = true; b.add(me); return me; };
+  const zr = V.rear[1], yr = interp(V.gh, zr - 0.05);
+  // the big rear wing on two swan-neck stands, with end plates
+  add(new THREE.BoxGeometry(V.roofHW * 2 + 0.55, 0.035, 0.36), carb, 0, yr + 0.2, zr - 0.33, -0.08);
+  add(new THREE.BoxGeometry(V.roofHW * 2 + 0.5, 0.02, 0.12), acc, 0, yr + 0.24, zr - 0.46, -0.25);
+  for (const s of [1, -1]) { add(new THREE.BoxGeometry(0.02, 0.26, 0.42), carb, s * (V.roofHW + 0.29), yr + 0.16, zr - 0.33); add(new THREE.BoxGeometry(0.04, 0.24, 0.12), carb, s * 0.32, yr + 0.08, zr - 0.22, 0.3); }
+  // roof scoop, bonnet vents, splitter, skirts, mud flaps, tow strap, antenna
+  const zw = V.wind[0], yw = interp(V.gh, zw - 0.25);
+  add(new THREE.BoxGeometry(0.34, 0.07, 0.42), carb, 0, yw + 0.04, zw - 0.32, 0.12);
+  const zh = (V.wind[1] + V.L2) / 2, yh = interp(V.top, zh);
+  for (const s of [1, -1]) add(new THREE.BoxGeometry(0.34, 0.025, 0.3), carb, s * 0.32, yh + 0.012, zh - 0.05, 0.05);
+  add(new THREE.BoxGeometry(V.HW * 2 * 0.92, 0.035, 0.3), carb, 0, 0.16, V.L2 - 0.02);
+  for (const s of [1, -1]) add(new THREE.BoxGeometry(0.08, 0.09, (V.WZ[0] - V.WZ[1]) - V.archR * 2), carb, s * (V.HW - 0.03), 0.2, (V.WZ[0] + V.WZ[1]) / 2);
+  for (const s of [1, -1]) for (const wz of V.WZ) add(new THREE.BoxGeometry(0.34, 0.3, 0.012), wz > 0 ? carb : acc, s * (V.HW - 0.2), 0.2, wz - V.wr - 0.12);
+  add(new THREE.BoxGeometry(0.06, 0.12, 0.03), std({ color: 0xd8241c, roughness: 0.6 }), 0.45, 0.3, V.L2 + 0.02);
+  add(new THREE.CylinderGeometry(0.006, 0.006, 0.5, 4), carb, -0.2, yw + 0.28, zw - 0.9);
+}
+// livery texture, laid over the body shell by surface distance from the roofline (no seams, both sides the right way round)
+const LIV_S = 2.2;
+function liveryUV(m) {
+  const body = m.deform.find(d => d.name === 'body'); if (!body) return null;
+  const pa = body.userData.orig || body.geometry.attributes.position.array, N = pa.length / 3, R = HN * 2 - 2, nz = (N - 2) / R, L2 = m.shape.V.L2;
+  if (nz !== Math.round(nz)) return null;
+  const uv = new Float32Array(N * 2), arc = new Float32Array(R);
+  for (let i = 0; i < nz; i++) {
+    let a = 0; arc[0] = 0;
+    for (let j = 1; j < R; j++) { const q = (i * R + j) * 3, p = (i * R + j - 1) * 3; a += Math.hypot(pa[q] - pa[p], pa[q + 1] - pa[p + 1]); arc[j] = a; }
+    const top = arc[HN - 1];
+    for (let j = 0; j < R; j++) { const q = i * R + j; uv[q * 2] = (pa[q * 3 + 2] + L2) / (2 * L2); uv[q * 2 + 1] = 0.5 - (arc[j] - top) / (2 * LIV_S); }
+  }
+  uv[(N - 2) * 2] = 1; uv[(N - 2) * 2 + 1] = 0.5; uv[(N - 1) * 2] = 0; uv[(N - 1) * 2 + 1] = 0.5;
+  return { uv, N };
+}
+function drawLivery(g, sz, L, V) {
+  const L2 = V.L2, X = z => (z + L2) / (2 * L2) * sz, Y = d => sz / 2 + d / (2 * LIV_S) * sz, pxm = sz / (2 * L2);
+  const R = rng(L.seed);
+  g.fillStyle = L.base; g.fillRect(0, 0, sz, sz);
+  // shapes drawn once for the passenger side and mirrored for the driver side (y -> sz - y)
+  const both = fn => { g.save(); fn(); g.restore(); g.save(); g.translate(0, sz); g.scale(1, -1); fn(); g.restore(); };
+  const poly = (pts, c) => { g.fillStyle = c; g.beginPath(); pts.forEach(([z, d], i) => i ? g.lineTo(X(z), Y(d)) : g.moveTo(X(z), Y(d))); g.closePath(); g.fill(); };
+  both(() => {
+    poly([[-L2 - 0.1, 0.55], [-0.2, 0.55], [0.55, 1.05], [-0.1, 1.6], [-L2 - 0.1, 1.6]], L.a1);                       // the rear half in the main colour
+    poly([[0.3, 0.7], [1.3, 0.7], [0.75, 1.15]], L.a1);                                                           // a shard ahead of it
+    poly([[L2 + 0.1, 0.9], [L2 * 0.35, 1.55], [L2 + 0.1, 1.55]], L.a2);                                           // front lower wedge
+    poly([[-L2 * 0.35, 0.62], [-L2 * 0.95, 0.62], [-L2 * 0.62, 1.0]], L.a2);                                      // rear upper wedge
+    poly([[-0.9, 1.25], [0.1, 1.25], [-0.3, 1.5], [-1.2, 1.5]], L.a2);
+    for (let i = 0; i < 9; i++) { const z = -L2 + R() * 2 * L2, d = 0.6 + R() * 0.9, s = 0.12 + R() * 0.22; poly([[z, d], [z + s * 1.6, d + s * 0.3], [z + s * 0.4, d + s]], [L.a1, L.a2, L.dark][(R() * 3) | 0]); }
+    g.fillStyle = L.dark; g.fillRect(0, Y(1.43), sz, sz);                                                         // black sills and lower bumpers
+    g.strokeStyle = L.a2 === '#ffffff' ? L.a1 : '#ffffff'; g.lineWidth = sz * 0.006; g.beginPath(); g.moveTo(X(-L2), Y(1.38)); g.lineTo(X(0.6), Y(1.38)); g.lineTo(X(1.2), Y(0.95)); g.stroke();
+    poly([[-L2 - 0.1, -0.12], [L2 + 0.1, -0.12], [L2 + 0.1, 0.12], [-L2 - 0.1, 0.12]], L.a1);                     // a stripe over the top
+    poly([[-L2 - 0.1, 0.14], [L2 + 0.1, 0.14], [L2 + 0.1, 0.2], [-L2 - 0.1, 0.2]], L.a2);
+  });
+  // text: passenger side reads as drawn, the driver side is turned 180 degrees, the hood reads from the front
+  const txt = (s, z, d, hM, col, side, font = '900', stroke) => {
+    g.save(); const x = X(z), y = side > 0 ? Y(d) : sz - Y(d); g.translate(x, y); if (side < 0) g.rotate(Math.PI); if (side === 0) g.rotate(-Math.PI / 2);
+    g.font = font + ' ' + Math.round(hM * pxm) + 'px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    if (stroke) { g.lineWidth = hM * pxm * 0.16; g.strokeStyle = stroke; g.strokeText(s, 0, 0); }
+    g.fillStyle = col; g.fillText(s, 0, 0); g.restore();
+  };
+  const dz = (V.door[0] + V.door[1]) / 2;
+  for (const side of [1, -1]) {
+    txt(L.sp, dz - 0.1, 1.08, 0.26, '#ffffff', side, '900', L.dark);
+    txt(L.sub, dz - 0.1, 1.3, 0.09, '#ffffff', side, '700');
+    // number plate on the front wing
+    g.save(); const nx = X(L2 * 0.62), ny = side > 0 ? Y(0.9) : sz - Y(0.9), bw = 0.42 * pxm, bh = 0.3 * pxm; g.fillStyle = '#ffffff'; g.fillRect(nx - bw / 2, ny - bh / 2, bw, bh); g.restore();
+    txt(L.num, L2 * 0.62, 0.9, 0.24, '#111111', side, '900');
+    L.small.forEach((s, i) => txt(s, -L2 * 0.6 + i * 0.05, 0.78 + i * 0.13, 0.07, '#ffffff', side, '800', L.dark));
+    txt('RALLY FORT WORTH', L2 * 0.82, 1.32, 0.06, '#ffffff', side, '800');
+  }
+  const hz = (V.wind[1] + L2) / 2;
+  g.save(); g.fillStyle = '#ffffff'; g.fillRect(X(hz) - 0.3 * pxm, Y(0) - 0.24 * pxm, 0.6 * pxm, 0.48 * pxm); g.restore();
+  txt(L.num, hz, 0, 0.36, '#111111', 0, '900');
+  txt(L.sp, V.wind[1] + 0.16, 0, 0.11, '#ffffff', 0, '900', L.dark);
+}
+function applyLivery(m, L, sz) {
+  if (m.userData.livery) return; m.userData.livery = true;
+  const u = liveryUV(m); if (!u) return;
+  const cv = document.createElement('canvas'); cv.width = cv.height = sz; drawLivery(cv.getContext('2d'), sz, L, m.shape.V);
+  const tex = new THREE.CanvasTexture(cv); tex.anisotropy = 4; if ('colorSpace' in tex) tex.colorSpace = THREE.SRGBColorSpace;
+  const pm = m.paint; pm.map = tex; pm.color.setHex(0xffffff); if (pm.userData.c0 != null) pm.userData.c0 = 0xffffff; pm.needsUpdate = true;
+  const plain = pm.clone(); plain.map = null; plain.color.setHex(L.roof); plain.needsUpdate = true;
+  const shell = new Set();
+  for (const me of m.deform) if (me.material === pm && me.geometry.attributes.position.count === u.N) { me.geometry.setAttribute('uv', new THREE.BufferAttribute(u.uv, 2)); shell.add(me); }
+  m.group.traverse(o => { if (o.isMesh && o.material === pm && !shell.has(o)) o.material = plain; });
+}
+const RM = []; // cached AI rally car models
+function rallyModel(i) {
+  if (RM[i]) return RM[i];
+  const m = buildCarOf(RALLY_SPEC, { physical: false, lite: true, plate: 'RALLY ' + LIV[i].num });
+  rallyKit(m, LIV[i]); applyLivery(m, LIV[i], 512);
+  seatDriver(m, { skin: [0xc68642, 0xe0ac69, 0x8d5524, 0xf1c27d, 0xa87a5c][i % 5], shirt: parseInt(LIV[i].base.slice(1), 16), pants: parseInt(LIV[i].base.slice(1), 16), longSleeve: true, shoes: 0x111111, hair: 0x15110e, capHat: 0x1a1a1e, lo: true });
+  m.cacheKey = 'rallyAI' + i; RM[i] = m; return m;
+}
+function rallyVehicle(i, x, z, h) {
+  const m = rallyModel(i); scene.add(m.group); m.group.visible = true;
+  const v = new Vehicle(m, x, z, h); v.spec = RALLY_SPEC; v.cfg = rallyCfg(); v.snd = RALLY_SPEC.snd; v.noTrip = true; v.rally = true;
+  try { v.repair(); } catch (_) { }
+  M9.cars.push(v); return v;
+}
+function prepPlayerRally() {
+  const m = car.m; rallyKit(m, LIV[0]); applyLivery(m, LIV[0], Q().physical ? 1024 : 768);
+  car.cfg = rallyCfg(); car.noTrip = true; car.rally = true; car.snd = RALLY_SPEC.snd;
+}
+
+// ---------------------------------------------------------------- the stage (built with the world)
+const RALLY_CP = [[-450, -500], [-450, -330], [-440, -190], [-410, -95], [-350, -62], [-290, -75], [-205, -95], [-130, -200], [-40, -265], [60, -255], [150, -200], [178, -140], [168, -92], [130, -78], [92, -60], [20, 30], [-85, 70], [-205, 110], [-330, 150], [-405, 200], [-425, 262], [-410, 330], [-372, 358], [-300, 370], [-160, 405], [-45, 335], [75, 300], [195, 355], [320, 425], [400, 410], [432, 370], [430, 320], [405, 270], [405, 215], [440, 150], [405, 105], [330, -5], [370, -140], [450, -255], [440, -390], [340, -470], [220, -500]];
+const RALLY_LOT = [-500, -468];
+// find open country near Fort Worth where the whole stage fits between the public roads (tries 8 turns, mirrored too)
+function rallySite(scale) {
+  const fw = TOWNS.find(t => t.name === 'Fort Worth'), fx = (fw.X1 + fw.X2) / 2, fz = (fw.Z1 + fw.Z2) / 2;
+  const loc = crPts(RALLY_CP.map(([x, z]) => [x * scale, z * scale])), test = loc.filter((_, i) => i % 7 === 0), lot = [RALLY_LOT[0] * scale, RALLY_LOT[1] * scale];
+  const ok = (x, z, m) => mapCls(x, z) === 1 && terrSDF(x, z) > 18 && x > WB.x1 + 300 && z > WB.z1 + 300 && x < WB.x2 - 300 && z < WB.z2 - 300 && !onRoad(x, z) && !nearRoad(x - m, z - m, x + m, z + m, 0) && !reserved(x - 14, z - 14, x + 14, z + 14);
+  const cand = [];
+  for (let x = -9000; x <= 9000; x += 220) for (let z = -9000; z <= 9000; z += 220) { const r = Math.hypot(x, z); if (r >= 1300 && r <= 9000) cand.push([fx + x, fz + z, r]); }
+  cand.sort((a, b) => a[2] - b[2]);
+  for (const [cx, cz] of cand) {
+    if (!ok(cx, cz, 18)) continue;
+    for (let q = 0; q < 16; q++) {
+      const rot = (q % 8) * Math.PI / 4, mir = q >= 8 ? -1 : 1, c = Math.cos(rot), s = Math.sin(rot);
+      const W = (lx, lz) => { lx *= mir; return [cx + lx * c + lz * s, cz - lx * s + lz * c]; };
+      let good = true; for (const [lx, lz] of test) { const [x, z] = W(lx, lz); if (!ok(x, z, 18)) { good = false; break; } }
+      if (!good) continue;
+      const [lx, lz] = W(lot[0], lot[1]); if (!ok(lx, lz, 30)) continue;
+      const rs = roadSpot(lx, lz); if (!rs || rs.d > 650 || rs.d < 40) continue;
+      // the access lane may only cross open land
+      let acc = true; const n = Math.ceil(rs.d / 15);
+      for (let i = 2; i < n - 1 && acc; i++) { const x = lx + (rs.x - lx) * i / n, z = lz + (rs.z - lz) * i / n; if (mapCls(x, z) !== 1 || terrSDF(x, z) < 8 || reserved(x - 6, z - 6, x + 6, z + 6)) acc = false; }
+      if (acc) return { W, wp: loc.map(([a, b]) => W(a, b)), lot: [lx, lz], road: rs, rot, mir };
+    }
+  }
+  return null;
+}
+function crPts(cp) {
+  const P = [cp[0], ...cp, cp[cp.length - 1]], d = [];
+  for (let i = 1; i < P.length - 2; i++) for (let j = 0; j < 30; j++) {
+    const t = j / 30, t2 = t * t, t3 = t2 * t, a = P[i - 1], b = P[i], c = P[i + 1], e = P[i + 2];
+    d.push([0, 1].map(k => 0.5 * (2 * b[k] + (-a[k] + c[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - e[k]) * t2 + (-a[k] + 3 * b[k] - 3 * c[k] + e[k]) * t3)));
+  }
+  d.push(cp[cp.length - 1]);
+  const pts = [d[0].slice()]; let acc = 0;
+  for (let i = 0; i < d.length - 1; i++) {
+    let a = d[i]; const b = d[i + 1]; let L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    while (acc + L >= 2) { const t = (2 - acc) / L; a = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; pts.push(a); L = Math.hypot(b[0] - a[0], b[1] - a[1]); acc = 0; }
+    acc += L;
+  }
+  return pts;
+}
+function buildRally() {
+  if (!SAFEHOUSE) return;
+  const RALLY_T0 = performance.now(); let site = null, scale = 1;
+  for (const sc of [1, 0.85, 0.72]) { site = rallySite(sc); if (site) { scale = sc; break; } }
+  if (!site) { console.warn('rally: no site'); return; }
+  RALLY_MS = performance.now() - RALLY_T0;
+  const wp = site.wp; let x1 = 1e9, x2 = -1e9, z1 = 1e9, z2 = -1e9; for (const [x, z] of wp) { x1 = Math.min(x1, x); x2 = Math.max(x2, x); z1 = Math.min(z1, z); z2 = Math.max(z2, z); }
+  const T = RALLY = { cx: (x1 + x2) / 2, cz: (z1 + z2) / 2, rot: site.rot, mir: site.mir, scale, HS: Math.max(x2 - x1, z2 - z1) / 2 + 30, lot: { x: site.lot[0], z: site.lot[1] }, road: site.road, jumps: [], grid: new Map() };
+  const n = wp.length, P = T.pts = [];
+  for (let i = 0; i < n; i++) {
+    const a = wp[Math.max(0, i - 1)], b = wp[Math.min(n - 1, i + 1)], h = Math.atan2(b[0] - a[0], b[1] - a[1]);
+    P.push({ x: wp[i][0], z: wp[i][1], s: i * 2, h, hx: Math.sin(h), hz: Math.cos(h), nx: Math.cos(h), nz: -Math.sin(h), k: 0, w: 9 });
+  }
+  for (let i = 0; i < n; i++) { const a = P[Math.max(0, i - 2)], b = P[Math.min(n - 1, i + 2)]; P[i].k = wrapA(b.h - a.h) / 8; }
+  for (let i = 0; i < n; i++) { let km = 0; for (let j = Math.max(0, i - 6); j < Math.min(n, i + 7); j++) km = Math.max(km, Math.abs(P[j].k)); P[i].w = 9 + Math.min(3.5, km * 90); }
+  T.L = (n - 1) * 2; T.sStart = 70; T.sFin = T.L - 150; T.sStop = T.L - 40;
+  for (let i = 0; i < n; i++) { const k = Math.floor(P[i].x / 25) + ',' + Math.floor(P[i].z / 25); if (!T.grid.has(k)) T.grid.set(k, []); T.grid.get(k).push(i); }
+  // jumps on the straightest bits near 16/37/58/80 % of the stage
+  for (const f of [0.16, 0.37, 0.58, 0.8]) {
+    let bi = -1, bv = 1e9; const c = Math.round((T.sStart + (T.sFin - T.sStart) * f) / 2);
+    for (let i = c - 75; i <= c + 75; i++) { if (i < 30 || i > n - 40) continue; let v = 0; for (let j = i - 25; j < i + 25; j++) v += Math.abs(P[j].k); if (v < bv) { bv = v; bi = i; } }
+    if (bi > 0) T.jumps.push({ s0: P[bi].s - 9, len: 17, h: 1.35 });
+  }
+  for (let i = 0; i < n; i += 6) { const p = P[i], m = p.w / 2 + 9; reserve(p.x - m, p.z - m, p.x + m, p.z + m); }
+  reserve(T.lot.x - 32, T.lot.z - 32, T.lot.x + 32, T.lot.z + 32);
+  buildRallyScenery(T);
+  TRACK_NO_GRASS = (x, z) => { if (Math.abs(x - T.cx) > T.HS + 60 || Math.abs(z - T.cz) > T.HS + 60) return false; const r = trackNear(x, z); return !!r && Math.abs(r.lat) < r.p.w / 2 + 3 && Math.abs(r.s - r.p.s) < 3; };
+  SPECIAL_LOG.push({ sp: 'rally', x: T.lot.x, z: T.lot.z, name: 'Fort Worth Rally Park' });
+}
+function jumpY(s, lat, w) {
+  const T = RALLY; let y = 0;
+  for (const J of T.jumps) {
+    const t = (s - J.s0) / J.len; if (t <= 0 || t >= 1) continue;
+    const pr = t < 0.56 ? J.h * Math.pow(t / 0.56, 1.15) : J.h * Math.cos((t - 0.56) / 0.44 * Math.PI / 2);
+    const f = 1 - smoothstep(w / 2 - 0.5, w / 2 + 2.5, Math.abs(lat)); y = Math.max(y, pr * f);
+  }
+  return y;
+}
+function trackNear(x, z, hint) {
+  const T = RALLY, P = T.pts; let best = -1, bd = 1e18;
+  if (hint != null && hint >= 0) {
+    for (let i = Math.max(0, hint - 25); i < Math.min(P.length, hint + 26); i++) { const p = P[i], d = (x - p.x) ** 2 + (z - p.z) ** 2; if (d < bd) { bd = d; best = i; } }
+    if (bd > 900) best = -1;
+  }
+  if (best < 0) {
+    bd = 1e18; const cx = Math.floor(x / 25), cz = Math.floor(z / 25);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const l = T.grid.get((cx + a) + ',' + (cz + b)); if (l) for (const i of l) { const p = P[i], d = (x - p.x) ** 2 + (z - p.z) ** 2; if (d < bd) { bd = d; best = i; } } }
+    if (best < 0) return null;
+  }
+  const p = P[best], dx = x - p.x, dz = z - p.z;
+  return { i: best, p, s: p.s + dx * p.hx + dz * p.hz, lat: dx * p.nx + dz * p.nz, d: Math.sqrt(bd) };
+}
+function ribbon(pts, cols, yFn) {
+  const nc = cols.length, n = pts.length, pos = new Float32Array(n * nc * 3), col = new Float32Array(n * nc * 3), uv = new Float32Array(n * nc * 2), idx = [], c = new THREE.Color();
+  for (let i = 0; i < n; i++) { const p = pts[i]; for (let k = 0; k < nc; k++) {
+    const off = cols[k][0](p.w), q = i * nc + k; pos[q * 3] = p.x + p.nx * off; pos[q * 3 + 1] = yFn(p, off); pos[q * 3 + 2] = p.z + p.nz * off;
+    c.setHex(cols[k][1]); const j = 0.9 + hash2(i, k) * 0.2; col[q * 3] = c.r * j; col[q * 3 + 1] = c.g * j; col[q * 3 + 2] = c.b * j;
+    uv[q * 2] = off / 3; uv[q * 2 + 1] = p.s / 3; } }
+  for (let i = 0; i < n - 1; i++) for (let k = 0; k < nc - 1; k++) { const a = i * nc + k, b = a + nc; idx.push(a, a + 1, b, a + 1, b + 1, b); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+  if (g.attributes.normal.array[1] < 0) { for (let t = 0; t < idx.length; t += 3) { const s = idx[t + 1]; idx[t + 1] = idx[t + 2]; idx[t + 2] = s; } g.setIndex(idx); g.computeVertexNormals(); }
+  g.computeBoundingSphere(); return g;
+}
+function rallySigns() {
+  if (M.signs.r_start) return;
+  const banner = (key, a, b, bg, fg) => signMat(key, 1024, 160, (g, w, h) => { g.fillStyle = bg; g.fillRect(0, 0, w, h); for (let i = 0; i < 16; i++) { g.fillStyle = i % 2 ? '#111' : '#fff'; g.fillRect(i * 22, 0, 22, h / 2); g.fillStyle = i % 2 ? '#fff' : '#111'; g.fillRect(i * 22, h / 2, 22, h / 2); g.fillStyle = i % 2 ? '#111' : '#fff'; g.fillRect(w - 352 + i * 22, 0, 22, h / 2); g.fillStyle = i % 2 ? '#fff' : '#111'; g.fillRect(w - 352 + i * 22, h / 2, 22, h / 2); }
+    g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '900 78px Arial'; g.fillText(a, w / 2, h / 2 - 16); g.font = '700 30px Arial'; g.fillText(b, w / 2, h / 2 + 46); });
+  banner('r_start', 'STAGE START', 'FORT WORTH RALLY  ·  SS1 CROSS TIMBERS', '#c8241c', '#ffffff');
+  banner('r_fin', 'FLYING FINISH', 'FORT WORTH RALLY  ·  SS1', '#1a3a8a', '#ffffff');
+  signMat('r_chevL', 256, 128, (g, w, h) => { g.fillStyle = '#f2c21a'; g.fillRect(0, 0, w, h); g.fillStyle = '#111'; for (let i = 0; i < 3; i++) { const x = 40 + i * 70; g.beginPath(); g.moveTo(x + 40, 14); g.lineTo(x, h / 2); g.lineTo(x + 40, h - 14); g.lineTo(x + 62, h - 14); g.lineTo(x + 22, h / 2); g.lineTo(x + 62, 14); g.fill(); } });
+  signMat('r_chevR', 256, 128, (g, w, h) => { g.fillStyle = '#f2c21a'; g.fillRect(0, 0, w, h); g.fillStyle = '#111'; for (let i = 0; i < 3; i++) { const x = w - 40 - i * 70; g.beginPath(); g.moveTo(x - 40, 14); g.lineTo(x, h / 2); g.lineTo(x - 40, h - 14); g.lineTo(x - 62, h - 14); g.lineTo(x - 22, h / 2); g.lineTo(x - 62, 14); g.fill(); } });
+  signMat('r_jump', 256, 160, (g, w, h) => { g.fillStyle = '#f2c21a'; g.fillRect(0, 0, w, h); g.strokeStyle = '#111'; g.lineWidth = 10; g.strokeRect(8, 8, w - 16, h - 16); g.fillStyle = '#111'; g.font = '900 64px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('JUMP', w / 2, h / 2 + 4); });
+  signMat('r_park', 1024, 256, (g, w, h) => { g.fillStyle = '#16181c'; g.fillRect(0, 0, w, h); g.fillStyle = '#d8241c'; g.fillRect(0, h - 40, w, 40); g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '900 96px Arial'; g.fillText('FORT WORTH', w / 2, 80); g.font = '800 64px Arial'; g.fillText('RALLY PARK', w / 2, 160); g.font = '700 26px Arial'; g.fillStyle = '#16181c'; g.fillText('SERVICE PARK  ·  SPECTATOR AREA  ·  STAGE ENTRY', w / 2, h - 20); });
+  signMat('r_fan', 1024, 128, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); g.fillStyle = '#d8241c'; g.font = '900 64px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('KESTREL OIL  ·  VOLTRA  ·  DEPOT 77  ·  BRAKO', w / 2, h / 2 + 4); });
+  signMat('r_stop', 256, 256, (g, w, h) => { g.fillStyle = '#c8102e'; g.beginPath(); for (let i = 0; i < 8; i++) { const a = (i + 0.5) / 8 * TAU; g.lineTo(w / 2 + Math.cos(a) * 120, h / 2 + Math.sin(a) * 120); } g.fill(); g.fillStyle = '#fff'; g.font = '900 72px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('STOP', w / 2, h / 2 + 4); });
+  for (let k = 1; k <= 4; k++) signMat('r_km' + k, 128, 128, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); g.strokeStyle = '#111'; g.lineWidth = 8; g.strokeRect(4, 4, w - 8, h - 8); g.fillStyle = '#111'; g.font = '900 44px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(k + ' KM', w / 2, h / 2 + 2); });
+}
+function buildRallyScenery(T) {
+  cityMaterials(); rallySigns();
+  const P = T.pts, WP = localPlacer(0, 0, 0), R = rng(9909);
+  // the gravel road itself: loose middle, packed wheel lines, soft edges into the grass
+  const cols = [[w => -w / 2 - 3, 0x847650], [w => -w / 2, 0xb39672], [w => -w / 2 + 1.9, 0x977657], [w => 0, 0xc2a27a], [w => w / 2 - 1.9, 0x977657], [w => w / 2, 0xb39672], [w => w / 2 + 3, 0x847650]];
+  const yF = (p, off) => 0.04 + jumpY(p.s, off, p.w) - (Math.abs(off) > p.w / 2 + 1 ? 0.02 : 0);
+  const tg = ribbon(P, cols, yF); const tm = new THREE.Mesh(tg, M.gravel); tm.receiveShadow = true; tm.userData.dynamic = true; scene.add(tm); T.mesh = tm;
+  // the access road from the public road to the service park
+  { const a = T.road, b = T.lot, L = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(2, Math.ceil(L / 4)), h = Math.atan2(b.x - a.x, b.z - a.z), q = [];
+    for (let i = 0; i <= n; i++) q.push({ x: a.x + (b.x - a.x) * i / n, z: a.z + (b.z - a.z) * i / n, s: i * L / n, nx: Math.cos(h), nz: -Math.sin(h), w: 7 });
+    const am = new THREE.Mesh(ribbon(q, [[w => -w / 2 - 2, 0x847650], [w => -w / 2, 0xa88c68], [w => 0, 0xb89a74], [w => w / 2, 0xa88c68], [w => w / 2 + 2, 0x847650]], () => 0.035), M.gravel); am.receiveShadow = true; scene.add(am);
+    for (let i = 0; i <= n; i += 4) reserve(q[i].x - 12, q[i].z - 12, q[i].x + 12, q[i].z + 12);
+    const se = q[Math.min(n, 4)]; WP.P('r_park', new THREE.PlaneGeometry(7, 1.75), se.x + se.nx * 6.5, 3.4, se.z + se.nz * 6.5, 0xffffff, h + Math.PI); WP.P('r_park', new THREE.PlaneGeometry(7, 1.75), se.x + se.nx * 6.5, 3.4, se.z + se.nz * 6.5 - 0.0, 0xffffff, h);
+    for (const s of [-1, 1]) WP.P('steel', new THREE.CylinderGeometry(0.1, 0.1, 4.4, 8), se.x + se.nx * (6.5 + s * 3.3), 2.2, se.z + se.nz * (6.5 + s * 3.3), 0x9a9ea4);
+    T.access = { x: se.x, z: se.z };
+  }
+  // service park: a gravel lot, team tents, tool chests, toilets, tyre racks
+  const lot = T.lot, lr = Math.atan2(T.road.x - T.lot.x, T.road.z - T.lot.z);
+  { const LL = localPlacer(lot.x, lot.z, lr);
+    LL.P('gravel', planeG(46, 56, 6, 6), 0, 0.03, 0, 0xb39672);
+    [[-14, 14, 0xd8241c], [0, 14, 0x1a3a8a], [14, 14, 0x2a2c30]].forEach(([x, z, c]) => {
+      LL.P('paint', boxG(7, 0.2, 6), x, 3.1, z, c); for (const a of [-1, 1]) for (const b of [-1, 1]) LL.P('steel', boxG(0.1, 3, 0.1), x + a * 3.4, 1.5, z + b * 2.9, 0xd0d4d8);
+      LL.P('paint', boxG(1.4, 1.0, 0.7), x - 2.4, 0.5, z + 2.3, 0xc81414); LL.col(x - 3.1, z + 1.95, x - 1.7, z + 2.65, 1.1);
+      for (let t = 0; t < 4; t++) LL.P('rubber', new THREE.CylinderGeometry(0.34, 0.34, 0.24, 16), x + 2.4, 0.12 + t * 0.25, z + 2.2, 0x161616);
+      LL.col(x + 2.0, z + 1.8, x + 2.8, z + 2.6, 1.1);
+    });
+    for (let i = 0; i < 3; i++) { LL.P('paint', boxG(1.2, 2.3, 1.2), -20 + i * 1.4, 1.15, -24, 0x2a6ac8); } LL.col(-20.8, -24.7, -16.4, -23.3, 2.3);
+    T.tent = { ...xzOf(LL.W(-6, 8)), h: lr + Math.PI }; T.park = { ...xzOf(LL.W(12, -10)), h: lr };
+  }
+  // start arch, start line, the spectator fence with banners
+  const arch = (i, key) => {
+    const p = P[i], w = p.w / 2 + 1.6;
+    for (const s of [-1, 1]) { WP.P('paint', boxG(0.7, 6, 0.7), p.x + p.nx * w * s, 3, p.z + p.nz * w * s, key === 'r_start' ? 0xc8241c : 0x1a3a8a); WP.col(p.x + p.nx * w * s - 0.4, p.z + p.nz * w * s - 0.4, p.x + p.nx * w * s + 0.4, p.z + p.nz * w * s + 0.4, 6); }
+    WP.P(key, new THREE.PlaneGeometry(w * 2 + 0.7, w * 0.34), p.x, 5.4, p.z - 0.0, 0xffffff, p.h + Math.PI); WP.P(key, new THREE.PlaneGeometry(w * 2 + 0.7, w * 0.34), p.x + p.hx * 0.05, 5.4, p.z + p.hz * 0.05, 0xffffff, p.h);
+    WP.P('paint', new THREE.BoxGeometry(p.w, 0.012, 0.5).rotateY(p.h), p.x, 0.05 + jumpY(p.s, 0, p.w), p.z, 0xf4f4f2);
+  };
+  arch(Math.round(T.sStart / 2), 'r_start'); arch(Math.round(T.sFin / 2), 'r_fin');
+  { const p = P[Math.round(T.sStop / 2)], o = -(p.w / 2 + 1.2); WP.P('r_stop', new THREE.PlaneGeometry(1, 1), p.x + p.nx * o, 1.7, p.z + p.nz * o, 0xffffff, p.h + Math.PI); WP.P('steel', new THREE.CylinderGeometry(0.05, 0.05, 1.7, 6), p.x + p.nx * o, 0.85, p.z + p.nz * o, 0x9a9ea4); }
+  T.crowd = []; T.crowdSide = 1;
+  for (let s = 110; s <= 210; s += 4) {
+    const p = P[s / 2], o = p.w / 2 + 3.4;
+    WP.P('steel', new THREE.CylinderGeometry(0.04, 0.04, 1.1, 6), p.x + p.nx * o, 0.55, p.z + p.nz * o, 0xeeeeee);
+    if (s < 210) { const q = P[s / 2 + 2], L = 4; WP.P('paint', new THREE.BoxGeometry(0.015, 0.06, L).rotateY(p.h), (p.x + q.x) / 2 + p.nx * o, 0.95, (p.z + q.z) / 2 + p.nz * o, (s / 4) % 2 ? 0xd8241c : 0xf4f4f2); }
+    if (s % 24 === 2) WP.P('r_fan', new THREE.PlaneGeometry(3.6, 0.45), p.x + p.nx * (o + 0.05), 0.55, p.z + p.nz * (o + 0.05), 0xffffff, p.h - Math.PI / 2);
+    for (let k = 0; k < 2; k++) T.crowd.push({ x: p.x + p.nx * (o + 1.1 + k * 1.3 + R() * 0.6) + p.hx * (R() - .5) * 2, z: p.z + p.nz * (o + 1.1 + k * 1.3 + R() * 0.6) + p.hz * (R() - .5) * 2, h: p.h - Math.PI / 2 });
+  }
+  // corners: chevrons, hay bales and tyre stacks on the outside; jump warnings; km boards
+  let lastC = -999, kmN = 1;
+  for (let i = 20; i < P.length - 20; i++) {
+    const p = P[i];
+    if (Math.abs(p.k) > 1 / 45 && p.s - lastC > 70) {
+      lastC = p.s; const out = p.k > 0 ? 1 : -1, q = P[i + 4], o = (q.w / 2 + 3.2) * out, key = (p.k > 0) === (STEER_SIGN < 0) ? 'r_chevL' : 'r_chevR';
+      for (const d of [-6, 0, 6]) { const r = P[Math.min(P.length - 1, i + 4 + d / 2)], x = r.x + r.nx * o, z = r.z + r.nz * o; WP.P(key, new THREE.PlaneGeometry(1.4, 0.7), x, 1.05, z, 0xffffff, P[i].h + Math.PI); WP.P('steel', new THREE.CylinderGeometry(0.04, 0.04, 0.8, 6), x, 0.4, z, 0x9a9ea4); }
+      for (let b = 0; b < 5; b++) { const r = P[Math.min(P.length - 1, i + b * 2)], oo = (r.w / 2 + 1.9) * out, x = r.x + r.nx * oo, z = r.z + r.nz * oo;
+        if (b % 2) { for (let t = 0; t < 4; t++) WP.P('rubber', new THREE.CylinderGeometry(0.33, 0.33, 0.24, 14), x, 0.12 + t * 0.25, z, 0x141414); WP.col(x - 0.35, z - 0.35, x + 0.35, z + 0.35, 1.0, 'tyres'); }
+        else { WP.P('wood', new THREE.CylinderGeometry(0.62, 0.62, 1.2, 14).rotateZ(Math.PI / 2).rotateY(r.h), x, 0.62, z, 0xd8bf6a); WP.col(x - 0.6, z - 0.6, x + 0.6, z + 0.6, 1.2, 'hay'); } }
+    }
+    if (p.s % 1000 === 0 && p.s > 0 && kmN <= 4) { const o = p.w / 2 + 1.4; WP.P('r_km' + kmN, new THREE.PlaneGeometry(0.8, 0.8), p.x - p.nx * o, 1.3, p.z - p.nz * o, 0xffffff, p.h + Math.PI); WP.P('steel', new THREE.CylinderGeometry(0.04, 0.04, 1.0, 6), p.x - p.nx * o, 0.5, p.z - p.nz * o, 0x9a9ea4); kmN++; }
+  }
+  for (const J of T.jumps) { const p = P[Math.max(0, Math.round((J.s0 - 60) / 2))], o = p.w / 2 + 1.3; for (const s of [-1, 1]) { WP.P('r_jump', new THREE.PlaneGeometry(1.1, 0.7), p.x + p.nx * o * s, 1.2, p.z + p.nz * o * s, 0xffffff, p.h + Math.PI); WP.P('steel', new THREE.CylinderGeometry(0.04, 0.04, 0.9, 6), p.x + p.nx * o * s, 0.45, p.z + p.nz * o * s, 0x9a9ea4); } }
+  // the forest along the stage (open run-off on the outside of the fast corners)
+  for (let i = 4; i < P.length - 4; i += 4) for (const side of [1, -1]) {
+    if (R() < 0.35) continue;
+    const p = P[i], outside = (p.k > 0 ? 1 : -1) === side && Math.abs(p.k) > 1 / 80, o = (p.w / 2 + (outside ? 16 : 6.5) + R() * 20) * side;
+    const x = p.x + p.nx * o + p.hx * (R() - .5) * 6, z = p.z + p.nz * o + p.hz * (R() - .5) * 6;
+    if (Math.abs(x - T.cx) > T.HS - 8 || Math.abs(z - T.cz) > T.HS - 8) continue;
+    const near = trackNear(x, z); if (near && Math.abs(near.lat) < near.p.w / 2 + 5.5 && near.d < 30) continue;
+    if (Math.hypot(x - lot.x, z - lot.z) < 40 || mapCls(x, z) !== 1 || terrSDF(x, z) < 6 || onRoad(x, z) || nearRoad(x - 4, z - 4, x + 4, z + 4, 2)) continue;
+    if (Math.abs(P[Math.min(P.length - 1, 80)].s - p.s) < 120 && side === T.crowdSide) continue;
+    lotTrees.push([x, z, 'oak']);
+  }
+}
+function xzOf(a) { return { x: a[0], z: a[1] }; }
+{ const f = buildSafehouse; buildSafehouse = function () { const r = f.apply(this, arguments); try { buildRally(); } catch (e) { console.warn('rally', e); } return r; }; }
+
+// ---------------------------------------------------------------- jumps, dust and pops while driving on the stage
+function jumpStep(v, dt, n) {
+  const gy = n && n.d < 12 ? jumpY(n.s, n.lat, n.p.w) : 0, sp = v.speed || 0;
+  if (v.jy == null) { v.jy = gy; v.jvy = 0; v.gyP = gy; v.gvP = 0; v.jp = 0; v.air = false; }
+  const gv = (gy - v.gyP) / Math.max(dt, 1e-3); v.gyP = gy;
+  if (v.air) {
+    v.jvy -= 9.8 * dt; v.jy += v.jvy * dt; v.jp += (0.07 - v.jp) * Math.min(1, dt * 1.4);
+    if (v.jy <= gy) { const hit = gv - v.jvy; v.air = false; v.jy = gy; v.jvy = gv; landFX(v, hit); }
+  } else {
+    if (v.gvP > 0.8 && gv < v.gvP - 9.8 * dt * 1.6 && sp > 6) { v.air = true; v.jvy = v.gvP; v.airT = 0; }
+    else { v.jy = gy; v.jvy = gv; }
+    v.jp += (-Math.atan2(gv, Math.max(sp, 1)) - v.jp) * Math.min(1, dt * 12);
+  }
+  v.gvP = gv;
+}
+function landFX(v, hit) {
+  if (hit < 2) return;
+  v.bv = (v.bv || 0) - Math.min(1.2, hit * 0.09);
+  const near = Math.hypot(v.x - camera.position.x, v.z - camera.position.z) < 90;
+  if (near) { FX.dust(v.x, v.z, Math.min(14, 3 + hit * 1.4)); for (let i = 0; i < 10; i++) FXS.norm.spawn(v.x + (Math.random() - .5) * 2.4, 0.2, v.z + (Math.random() - .5) * 3, (Math.random() - .5) * 5 + v.vx * 0.3, 1 + Math.random() * 2.5, (Math.random() - .5) * 5 + v.vz * 0.3, 1.6, 0.8, 0xa88a64, 0.6, -0.05, 1.3, 1.6); AU.hit && AU.hit(Math.min(0.7, 0.2 + hit * 0.05), 110, 0.22); }
+  if (v === car) shakeAmt = Math.max(shakeAmt, Math.min(0.7, hit * 0.07));
+  if (hit > 12) v.health = Math.max(0, v.health - (hit - 9) * 25);
+}
+function rallyDirt(v, dt) {
+  const sp = v.speed || 0; if (sp < 2.5 || v.air || v.tb || !FXS) return;
+  if (Math.hypot(v.x - camera.position.x, v.z - camera.position.z) > 110) return;
+  const slide = Math.min(1, Math.max(0, ((v.slip || 0) - 2) / 8));
+  v.dAcc = (v.dAcc || 0) + dt * (LITE ? 0.6 : 1) * (3 + sp * 0.5 + slide * 16);
+  const fx = Math.sin(v.h), fz = Math.cos(v.h), W2 = v.m.W * 0.42, wb = v.m.wb || 1.3;
+  while (v.dAcc > 1) {
+    v.dAcc -= 1;
+    const side = Math.random() < 0.5 ? 1 : -1, [x, z] = v.toWorld(side * W2, -wb - 0.15), lx = Math.cos(v.h) * side, lz = -Math.sin(v.h) * side, k = slide * (3 + Math.random() * 4);
+    FXS.norm.spawn(x, 0.3, z, -fx * sp * 0.16 + v.vx * 0.35 + lx * k + (Math.random() - .5) * 1.6, 0.7 + Math.random() * 1.6, -fz * sp * 0.16 + v.vz * 0.35 + lz * k + (Math.random() - .5) * 1.6, 1.1 + Math.random() * 0.9, 0.45 + Math.random() * 0.4, Math.random() < 0.5 ? 0xb39a74 : 0x9c8462, 0.42, -0.08, 0.85, 1.9);
+    if (Math.random() < 0.45) FXS.norm.spawn(x, 0.2, z, -fx * sp * 0.32 + lx * k * 1.5 + (Math.random() - .5) * 3, 1.5 + Math.random() * 3, -fz * sp * 0.32 + lz * k * 1.5 + (Math.random() - .5) * 3, 0.55, 0.06, 0x4a3a28, 1, 9.8, 0.3, 0);
+  }
+}
+function onStage(v, hint) { if (!RALLY) return null; if (Math.abs(v.x - RALLY.cx) > RALLY.HS + 40 || Math.abs(v.z - RALLY.cz) > RALLY.HS + 40) return null; return trackNear(v.x, v.z, hint); }
+{
+  const VP = Vehicle.prototype, upd9 = VP.update, sync9 = VP.sync;
+  VP.update = function (dt) {
+    if (!this.rally && this !== car) return upd9.call(this, dt);
+    const n = RALLY ? onStage(this, this.ti) : null; if (n) this.ti = n.i;
+    if (n || this.air) jumpStep(this, dt, n); else if (this.jy) { this.jy = 0; this.jp = 0; this.air = false; }
+    let r;
+    if (this.air && !this.tb) { const vx = this.vx, vz = this.vz, w = this.w; r = upd9.call(this, dt); const k = 1 - dt * 0.03; this.vx = vx * k; this.vz = vz * k; this.w = w; this.airT = (this.airT || 0) + dt; }
+    else r = upd9.call(this, dt);
+    if (n && n.d < 40) rallyDirt(this, dt);
+    return r;
+  };
+  VP.sync = function () { sync9.call(this); if (this.jy && !this.tb) { const g = this.m.group; g.position.y += this.jy; g.rotation.x += this.jp || 0; } };
+}
+// the rally cars are heard too (the nearest one gets the second engine voice)
+{ const uc = AU.updateCar; AU.updateCar = function (dt, cars, playing) { const ex = M9.cars.filter(v => v.m.group.parent && v.speed > 1); return uc.call(this, dt, ex.length ? cars.concat(ex) : cars, playing); }; }
+
+// ---------------------------------------------------------------- phone: a message from an unknown number
+function msgUI(on) {
+  let el = $('msgUI');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'msgUI';
+    el.style.cssText = 'position:absolute;left:50%;top:50%;width:232px;height:min(86vh,430px);transform:translate(-50%,-50%) scale(.92);border-radius:32px;background:#fff;border:6px solid #15171c;box-shadow:0 14px 40px rgba(0,0,0,.6);z-index:41;overflow:hidden;font-family:-apple-system,Helvetica,Arial,sans-serif;opacity:0;transition:opacity .3s,transform .3s;pointer-events:none;display:flex;flex-direction:column';
+    el.innerHTML = '<div style="height:20px;display:flex;justify-content:space-between;align-items:center;padding:0 16px;font:600 10px Arial;color:#111"><span>4:12</span><span style="letter-spacing:1px">5G ▮▮▮</span></div>' +
+      '<div style="padding:4px 0 8px;background:#f6f6f8;border-bottom:1px solid #e0e0e4;display:flex;flex-direction:column;align-items:center;position:relative"><span style="position:absolute;left:10px;top:12px;color:#1a7cf5;font:400 20px Arial">‹</span><div style="width:34px;height:34px;border-radius:50%;background:linear-gradient(#a6abb6,#8a909c);color:#fff;font:700 17px Arial;display:flex;align-items:center;justify-content:center">?</div><div style="font:500 11px Arial;color:#111;margin-top:3px">Unknown ›</div></div>' +
+      '<div class="mb" style="flex:1;padding:10px 10px;display:flex;flex-direction:column;gap:6px;overflow:hidden"><div style="text-align:center;font:600 9px Arial;color:#8a8e96">Text Message<br>Today 4:12 PM</div></div>' +
+      '<div style="height:40px;border-top:1px solid #e8e8ec;display:flex;align-items:center;padding:0 10px;gap:8px"><div style="width:24px;height:24px;border-radius:50%;background:#e8e8ec;color:#8a8e96;font:400 18px Arial;display:flex;align-items:center;justify-content:center">+</div><div style="flex:1;height:26px;border-radius:13px;border:1px solid #d8d8dc;font:12px Arial;color:#b0b4ba;display:flex;align-items:center;padding-left:10px">Text Message</div></div>';
+    document.body.appendChild(el);
+  }
+  el.style.opacity = on ? '1' : '0'; el.style.transform = 'translate(-50%,-50%) scale(' + (on ? 1 : 0.92) + ')';
+  return el;
+}
+function msgBubble(text, typing) {
+  const mb = msgUI(true).querySelector('.mb'); let b = mb.querySelector('.typing');
+  if (typing) { if (!b) { b = document.createElement('div'); b.className = 'typing'; b.style.cssText = 'align-self:flex-start;background:#e9e9eb;border-radius:16px;padding:8px 12px;font:900 14px Arial;color:#8a8e96;letter-spacing:2px'; b.textContent = '• • •'; mb.appendChild(b); } return; }
+  if (b) b.remove();
+  const d = document.createElement('div'); d.style.cssText = 'align-self:flex-start;max-width:82%;background:#e9e9eb;color:#111;border-radius:16px;border-bottom-left-radius:4px;padding:7px 11px;font:13px/1.32 -apple-system,Helvetica,Arial,sans-serif'; d.textContent = text; mb.appendChild(d);
+}
+function msgBanner(on) {
+  let el = $('msgBan');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'msgBan';
+    el.style.cssText = 'position:absolute;left:50%;top:calc(max(10px,env(safe-area-inset-top)) + 8px);width:min(88vw,330px);transform:translate(-50%,-20px);padding:10px 12px;border-radius:16px;background:rgba(242,242,246,.96);box-shadow:0 8px 24px rgba(0,0,0,.45);z-index:42;font-family:-apple-system,Helvetica,Arial,sans-serif;color:#111;opacity:0;transition:opacity .3s,transform .3s;pointer-events:none';
+    el.innerHTML = '<div style="display:flex;align-items:center;gap:6px;font:600 10px Arial;color:#6a6e76"><span style="width:16px;height:16px;border-radius:4px;background:#34c759;display:inline-block"></span>MESSAGES<span style="margin-left:auto;font-weight:400">now</span></div><div style="font:700 13px Arial;margin-top:5px">Unknown</div><div style="font:12px Arial;margin-top:2px;color:#2a2c30">Try out for rally racing. Call us at 1-450-234-6577...</div>';
+    document.body.appendChild(el);
+  }
+  el.style.opacity = on ? '1' : '0'; el.style.transform = 'translate(-50%,' + (on ? 0 : -20) + 'px)';
+}
+function buzz() { if (!AU.beep) return; for (let k = 0; k < 3; k++) AU.beep(150, 0.12, 'square', 0.05, k * 0.16); }
+function ding() { if (!AU.beep) return; AU.beep(1480, 0.09, 'sine', 0.09); AU.beep(1980, 0.12, 'sine', 0.07, 0.09); }
+function cdUI(txt) {
+  let el = $('cdUI');
+  if (!el) { el = document.createElement('div'); el.id = 'cdUI'; el.style.cssText = 'position:absolute;left:50%;top:34%;transform:translate(-50%,-50%);font:900 92px Arial,sans-serif;color:#fff;text-shadow:0 4px 0 #b01010,0 8px 24px rgba(0,0,0,.6);z-index:43;pointer-events:none;letter-spacing:2px'; document.body.appendChild(el); }
+  el.textContent = txt || ''; el.style.display = txt ? 'block' : 'none';
+}
+
+// ---------------------------------------------------------------- MISSION 9
+function startMission9() {
+  if (!RALLY || !SAFEHOUSE || !SAFE_INT) { toast('MISSION UNAVAILABLE', 2); return; }
+  AU.musicOff(); fadeOut(() => {
+    gangStart(9); clearM9(); parkAtSafehouse();
+    const S = SAFE_INT, cp = S.couch, ch = S.couchH;
+    P.x = cp.x; P.z = cp.z; P.h = ch; camYaw = P.h + Math.PI; camPitch = 0.22; M9.stage = 'msg';
+    const camAt = k => { const fx = Math.sin(ch), fz = Math.cos(ch); return { x: cp.x + fx * 2.6 + fz * 1.1 * k, z: cp.z + fz * 2.6 - fx * 1.1 * k }; };
+    const hold = { k: 1, side: 'R', x: -0.9, z: 0.5, el: -2.4 };
+    let typed = 0;
+    startCut([
+      { dur: 2.8, init() { sayNow([]); buzz(); setTimeout(() => { msgBanner(true); ding(); }, 350); }, run(t, dt) { posePlayer(dt, cp.x, cp.z, ch, { sit: true }); const c = camAt(1); cutCam(c.x, 1.5, c.z, cp.x, 0.95, cp.z); } },
+      { dur: 7.4, init() { msgBanner(false); msgUI(true); typed = 0; }, run(t, dt) {
+          if (typed === 0 && t > 0.5) { typed = 1; msgBubble('', true); }
+          if (typed === 1 && t > 1.7) { typed = 2; msgBubble('Try out for rally racing. Call us at 1-450-234-6577.'); ding(); }
+          if (typed === 2 && t > 2.4) { typed = 3; msgBubble('', true); }
+          if (typed === 3 && t > 3.5) { typed = 4; msgBubble('We are located in Fort Worth. $1K reward.'); ding(); }
+          posePlayer(dt, cp.x, cp.z, ch, { sit: true, reach: hold }); const c = camAt(-0.6); cutCam(c.x, 1.25, c.z, cp.x, 1.2, cp.z); } },
+      { dur: 3.4, init() { msgUI(false); sayNow([['Travis', "That's not bad. Why not give it a go?"]]); }, run(t, dt) { posePlayer(dt, cp.x, cp.z, ch, { sit: true, reach: { ...hold, k: Math.max(0, 1 - t * 0.7) } }); const c = camAt(0.4); cutCam(c.x, 1.4, c.z, cp.x, 1.05, cp.z); } },
+    ], () => {
+      msgUI(false); show('play'); M9.stage = 'out';
+      P.x = cp.x + Math.sin(ch) * 0.9; P.z = cp.z + Math.cos(ch) * 0.9; restorePose(player);
+      setObjective('Head <b>outside</b>');
+    });
+    show('play'); fadeIn();
+  });
+}
+function addCrowd() {
+  const T = RALLY, list = T.crowd.slice(0, 30);
+  list.forEach((c, i) => {
+    const o = { skin: SKIN[i % SKIN.length], shirt: SHIRT[(i * 3) % SHIRT.length], pants: PANTS[(i * 5) % PANTS.length], denim: i % 3 === 0, shoes: [0xeeeeee, 0x222222, 0x6a4a2a][i % 3], hair: [0x15110e, 0x3a2a1a, 0x8a6a3a, 0x9a9a9a][i % 4],
+      capHat: i % 3 === 1 ? [0x8a1c1c, 0x1c2a4a, 0xe8e4da][i % 3] : 0, female: i % 5 === 2 || i % 7 === 3, longHair: i % 5 === 2, bulk: 0.95 + (i % 4) * 0.06 };
+    const a = addActor(o, c.x, c.z, c.h); a.manual = true; a.cheerP = Math.random() * 6; M9.crowd.push(a);
+  });
+}
+function poseCrowd(dt) {
+  if (!M9.crowd.length) return;
+  const cx = camera.position.x, cz = camera.position.z, c0 = M9.crowd[0]; if (Math.hypot(cx - c0.x, cz - c0.z) > 140) return;
+  const cars = M9.cars.concat(P.inCar ? [car] : []);
+  for (const a of M9.crowd) {
+    let near = 99; for (const v of cars) near = Math.min(near, Math.hypot(v.x - a.x, v.z - a.z));
+    a.cheer = lerp(a.cheer || 0, near < 40 ? 1 : 0.25, Math.min(1, dt * 3));
+    const ph = gameT * 7 + a.cheerP, up = a.cheer;
+    poseActor(a, dt, { reach: { k: up, side: a.cheerP > 3 ? 'L' : 'R', x: -2.7 - Math.sin(ph) * 0.25 * up, z: 0.25, el: -0.35 } });
+    a.m.root.position.y = Math.max(0, Math.sin(ph * 0.8)) * 0.08 * up;
+  }
+}
+function guyMan(x, z, h) {
+  const a = addActor({ skin: 0xe0ac69, shirt: 0xf07a1a, pants: 0x5a5040, shoes: 0x3a2a1a, sole: 0x1a120a, hair: 0x6a4a2a, beard: 0.55, capHat: 0x16181c, bulk: 1.12 }, x, z, h);
+  a.manual = true; a.name = 'Dale'; return a;
+}
+// a car driven along the stage by script (cutscenes: always passes the crowd at full chat)
+function scriptCar(v, dt, st) {
+  const T = RALLY; st.sp = Math.min(st.vmax, st.sp + st.acc * dt); st.s += st.sp * dt;
+  const i = clamp(Math.round(st.s / 2), 0, T.pts.length - 2), p = T.pts[i], q = T.pts[i + 1], f = st.s / 2 - i;
+  const lat = st.lat || 0, x = lerp(p.x, q.x, f) + p.nx * lat, z = lerp(p.z, q.z, f) + p.nz * lat;
+  v.vx = (x - v.x) / Math.max(dt, 1e-3); v.vz = (z - v.z) / Math.max(dt, 1e-3); v.x = x; v.z = z; v.h = p.h + Math.sin(st.s * 0.05) * 0.04; v.speed = st.sp;
+  v.spin = (v.spin || 0) + st.sp / (v.m.wr || 0.34) * dt; v.rpm = 5200 + (st.sp % 9) / 9 * 2600; v.pedal = 1; v.slip = 1;
+  const n = { s: st.s, lat, p, d: 0 }; jumpStep(v, dt, n); v.sync(); rallyDirt(v, dt);
+}
+function arrive() {
+  M9.stage = 'arrive'; setObjective(''); const T = RALLY;
+  M9.prevCar = car.spec ? car.spec.id : 'corolla';
+  const ps = save.carId; swapPlayerCar('rally2', T.tent.x, T.tent.z, T.tent.h); save.carId = ps; store.set('sl.save', save); prepPlayerRally(); car.vx = car.vz = 0;
+  P.inCar = false;
+  addCrowd();
+  const P0 = T.pts, st = [];
+  for (let i = 0; i < 5; i++) { const s0 = T.sStart - 2 - i * 11, p = P0[Math.round(s0 / 2)], v = rallyVehicle(i + 1 < LIV.length ? i + 1 : 1, p.x, p.z, p.h); st.push({ v, s: s0, sp: 0, vmax: 37 + i * 0.8, acc: 7.5, go: 0.8 + i * 2.4, lat: (i % 2 ? 1 : -1) * 0.6 }); }
+  const pk = T.park, g = guyMan(T.tent.x + 4, T.tent.z + 2, 0); M9.guy = g;
+  const at = s => { const p = P0[Math.round(s / 2)]; return p; };
+  const side = T.crowdSide;
+  const drive = dt => { M9.ct += dt; for (const c of st) { if (M9.ct >= c.go) scriptCar(c.v, dt, c); else { c.v.speed = 0; c.v.rpm = 2600 + Math.sin(gameT * 9 + c.go) * 900; c.v.pedal = 0.3; c.v.sync(); } } poseCrowd(dt); };
+  const tp = { x: pk.x, z: pk.z }; M9.ct = 0;
+  startCut([
+    { dur: 4.2, init() { sayNow([['Announcer', 'Car one, you are on the stage! Three, two, one... GO!']]); }, run(t, dt) { drive(dt); const p = at(170), q = at(95); cutCam(p.x + p.nx * side * 16, 3.2, p.z + p.nz * side * 16, q.x, 0.8, q.z); posePlayer(dt, tp.x, tp.z, 0, {}); } },
+    { dur: 3.4, init() { sayNow([]); }, run(t, dt) { drive(dt); const p = at(178), q = at(110); cutCam(p.x - p.nx * side * 6.2, 0.75, p.z - p.nz * side * 6.2, q.x, 0.9, q.z); } },
+    { dur: 3.4, init() { sayNow([['Announcer', 'Here comes number five! Listen to that thing!']]); }, run(t, dt) { drive(dt); const p = at(150), q = at(165); cutCam(p.x + p.nx * side * 10.5, 1.7, p.z + p.nz * side * 10.5, q.x, 1.0, q.z); } },
+    { dur: 3.6, init() { sayNow([]); }, run(t, dt) { drive(dt); const p = at(232), q = at(150); cutCam(p.x + p.nx * side * 7, 1.2, p.z + p.nz * side * 7, q.x, 1.0, q.z); } },
+    { dur: 3.6, init() { sayNow([['Announcer', "That's the last car away. What a sound!"]]); }, run(t, dt) { drive(dt); const p = at(150), q = at(330); cutCam(p.x + p.nx * side * 4.5, 1.6, p.z + p.nz * side * 4.5, q.x, 1.2, q.z); } },
+    { dur: 3.2, init() { for (const c of st) c.v.m.group.visible = false; sayNow([['Dale', "You the new guy? C'mon, hurry! You're up next!"]]); g.x = tp.x + 4; g.z = tp.z + 3; },
+      run(t, dt) { poseCrowd(dt); const fx = tp.x, fz = tp.z; walkTo(g, fx + 1.2, fz + 1.0, 3.4, dt); poseActor(g, dt, {}); posePlayer(dt, fx, fz, Math.atan2(g.x - fx, g.z - fz), {}); const mx = (fx + g.x) / 2, mz = (fz + g.z) / 2, dx = g.x - fx, dz = g.z - fz, dl = Math.hypot(dx, dz) || 1; cutCam(mx + dz / dl * 4.2, 1.65, mz - dx / dl * 4.2, mx, 1.35, mz); } },
+    { dur: 4.4, init() { sayNow([['Dale', "That's your car. Number seventy-seven. Don't bend it."]]); },
+      run(t, dt) { poseCrowd(dt); const cx = car.x, cz = car.z, side2 = car.toWorld(car.m.W / 2 + 1.0, 0.3); walkTo(g, side2[0] + 1.4, side2[1] + 0.8, 2.6, dt); poseActor(g, dt, {});
+        const k = Math.min(1, t / 3.6); const px = lerp(tp.x, side2[0], k), pz = lerp(tp.z, side2[1], k); posePlayer(dt, px, pz, Math.atan2(side2[0] - tp.x, side2[1] - tp.z), { spd: k < 1 ? 2.6 : 0 });
+        const cc = car.toWorld(5.5, 4.5); cutCam(cc[0], 2.1, cc[1], cx, 0.9, cz); if (t > 3.9) $('fade').classList.add('on'); } },
+  ], () => {
+    for (const c of st) removeRallyCar(c.v);
+    setupRace(0, true);
+  });
+}
+function removeRallyCar(v) { const i = M9.cars.indexOf(v); if (i >= 0) M9.cars.splice(i, 1); v.m.group.removeFromParent(); }
+const qS = k => RALLY.sStart + (RALLY.sFin - RALLY.sStart) * k / 4;
+function setupRace(q, fromCut) {
+  const T = RALLY; M9.q = q; M9.qDone = [true, q >= 1, q >= 2, q >= 3]; for (const r of M9.rivals) removeRallyCar(r.v); M9.rivals = [];
+  const s0 = q ? qS(q) - 40 : T.sStart - 4, i = Math.round(s0 / 2), p = T.pts[i];
+  if (!(car.spec && car.spec.id === 'rally2')) { M9.prevCar = M9.prevCar || (car.spec ? car.spec.id : 'corolla'); const ps = save.carId; swapPlayerCar('rally2', p.x, p.z, p.h); save.carId = ps; store.set('sl.save', save); prepPlayerRally(); }
+  car.set(p.x, p.z, p.h); car.repair(); car.jy = 0; car.air = false; car.ti = i;
+  P.x = p.x; P.z = p.z; if (!P.inCar) enterCar(); player.root.visible = false;
+  M9.s = p.s; M9.pi = i; M9.raceT = q ? (q * 52) : 0; M9.stage = 'count'; M9.finT = 0;
+  if (q) spawnRival(q);
+  let shown = -1;
+  setTimeout(() => $('fade').classList.remove('on'), fromCut ? 300 : 60);
+  startCut([{ dur: 4.0, noSkip: true, init() { sayNow(q ? [] : [['Dale', 'Thirty seconds... good luck out there.']]); },
+    run(t, dt) { const c = car.toWorld(0.9, -6.2), f = car.toWorld(0, 8); cutCam(c[0], 2.0, c[1], f[0], 0.9, f[1]); car.rpm = 2400 + Math.abs(Math.sin(t * 5)) * 3600; car.pedal = 0.5;
+      const k = Math.floor(t); if (k !== shown) { shown = k; if (k < 3) { cdUI(String(3 - k)); AU.beep && AU.beep(660, 0.18, 'square', 0.1); } else { cdUI('GO!'); AU.beep && AU.beep(1320, 0.4, 'square', 0.12); } } } }],
+    () => { show('play'); M9.stage = 'race'; setTimeout(() => cdUI(''), 700); $('timer').classList.remove('hidden'); if (!CHK.restoring) setCheckpoint(9, 'q' + q, q ? 'Quarter ' + q : 'Stage start'); });
+}
+function spawnRival(k) {
+  const T = RALLY, R0 = RIVALS[k - 1], i = Math.max(2, (car.ti || Math.round(M9.s / 2)) - 22), p = T.pts[i];
+  const v = rallyVehicle(R0.liv, p.x + p.nx * 2.2, p.z + p.nz * 2.2, p.h);
+  const sp = Math.max(14, car.speed + 6); v.vx = Math.sin(p.h) * sp; v.vz = Math.cos(p.h) * sp; v.ti = i;
+  M9.rivals.push({ v, k, name: R0.name, hi: R0.hi, bye: R0.bye, state: 'race', s: p.s, i, off: 2.5, hits: 0, said: false, t: 0, stuck: 0, ramT: 3 });
+}
+function aiDrive(r, dt) {
+  const T = RALLY, v = r.v, n = trackNear(v.x, v.z, r.i); if (!n) { v.input = { steer: 0, thr: 0, brk: 1, hand: 1 }; v.update(dt); return; }
+  r.i = n.i; r.s = n.s; r.lat = n.lat; r.t += dt;
+  const spd = v.speed, look = 9 + spd * 0.55, ti = Math.min(T.pts.length - 1, n.i + Math.round(look / 2)), tp = T.pts[ti];
+  // racing line: pull alongside, get the other side of you, and now and then lean on you
+  const pn = trackNear(car.x, car.z, car.ti), ds = r.s - M9.s, beside = pn && Math.abs(ds) < 7;
+  r.ramT -= dt;
+  if (beside && r.ramT < 0 && r.ramT > -1.2) r.off = clamp(pn.lat, -tp.w / 2 + 1.2, tp.w / 2 - 1.2);
+  else { if (r.ramT < -1.2) r.ramT = 2.5 + Math.random() * 2.5; r.off = pn ? (pn.lat > 0 ? -2.2 : 2.2) : 0; }
+  const gx = tp.x + tp.nx * r.off, gz = tp.z + tp.nz * r.off, want = Math.atan2(gx - v.x, gz - v.z);
+  const steer = clamp(wrapA(want - v.h) * 2.1 * STEER_SIGN, -1, 1);
+  let km = 0; for (let j = n.i; j < Math.min(T.pts.length, n.i + 8 + Math.round(spd * 0.8)); j++) km = Math.max(km, Math.abs(T.pts[j].k));
+  let vmax = clamp(Math.sqrt(9.8 * 1.05 / Math.max(km, 1e-3)), 12, 45);
+  if (ds > 5) vmax *= clamp(1 - (ds - 5) / 60, 0.6, 1); else if (ds < -8) vmax = Math.min(50, vmax * 1.12 + 2);
+  const thr = spd < vmax ? 1 : 0, brk = spd > vmax + 1.5 ? clamp((spd - vmax) / 6, 0.2, 1) : 0;
+  v.input = { steer, thr, brk, hand: 0 }; v.update(dt);
+  if (!r.said && Math.hypot(v.x - car.x, v.z - car.z) < 9) { r.said = true; sayNow([[r.name, r.hi]]); AU.horn && AU.horn(); }
+}
+function wreckRival(r, why) {
+  if (r.state !== 'race') return; r.state = 'wreck'; r.wt = 0;
+  const v = r.v, dx = v.x - car.x, dz = v.z - car.z, d = Math.hypot(dx, dz) || 1, nx = dx / d, nz = dz / d;
+  const sp = Math.max(v.speed, 14);
+  v.vx += nx * 4; v.vz += nz * 4; v.dentT = 0;
+  v.crash(Math.min(26, 16 + sp * 0.25), v.x - nx * 0.9, v.z - nz * 0.9, nx, nz);
+  if (!v.tb) { const c = Math.cos(v.h), s = Math.sin(v.h); v.tbKick = { imp: 18 + Math.random() * 6, nlx: -(nx * c - nz * s), nlz: 0.2 }; }
+  v.rollV += (Math.random() < 0.5 ? -1 : 1) * (5 + Math.random() * 3); v.vy = 3 + Math.random() * 2;
+  if (typeof __C2 !== 'undefined') { if (Math.random() < 0.7) __C2.tearEnd(v, Math.random() < 0.6 ? 1 : -1, 22); for (let i = 0; i < 4; i++) if (Math.random() < 0.35) __C2.ripWheel(v, i, 22); }
+  FX.dust(v.x, v.z, LITE ? 10 : 22); FX.sparks(v.x, 0.6, v.z, 30, nx, nz); FX.smoke(v.x, 0.6, v.z, 0x9a8f80, 4, 1.4, 2.2, 0.9);
+  if (Math.hypot(v.x - camera.position.x, v.z - camera.position.z) < 80) { SLOWMO = 1.4; shakeAmt = Math.max(shakeAmt, 0.6); }
+  AU.crash && AU.crash(24, v.x, v.z);
+  toast(r.name.toUpperCase() + ' IS OUT', 1.8);
+  setTimeout(() => { if (M9.stage === 'race') sayNow([['Travis', r.bye]]); }, 900);
+}
+function raceUpdate(dt) {
+  const T = RALLY;
+  M9.raceT += dt;
+  // where you are on the stage (no shortcuts: progress only counts in small steps)
+  const n = trackNear(car.x, car.z, car.ti);
+  if (n && n.s > M9.s && n.s - M9.s < 40) M9.s = n.s;
+  const lat = n ? Math.abs(n.lat) : 999;
+  // rivals
+  for (let k = 1; k <= 3; k++) if (!M9.qDone[k] && M9.s >= qS(k)) { M9.qDone[k] = true; spawnRival(k); setCheckpoint(9, 'q' + k, 'Quarter ' + k); }
+  for (const r of M9.rivals) {
+    const v = r.v;
+    if (r.state === 'race') {
+      aiDrive(r, dt);
+      const imp = P.inCar ? collideCars(car, v) : 0;
+      if (imp > 1.2) { r.hits += imp; if (imp > 2.4 || r.hits > 5) wreckRival(r, 'hit'); }
+      const tw = T.pts[r.i].w / 2;
+      if (Math.abs(r.lat) > tw + 3 && v.speed > 9) wreckRival(r, 'off');
+      if (v.speed < 2 && r.t > 4) { r.stuck += dt; if (r.stuck > 2.5) wreckRival(r, 'stuck'); } else r.stuck = 0;
+      if (r.s >= T.sFin) { failMission(r.name + ' beat you to the finish.'); return; }
+    } else { r.wt += dt; v.input = { steer: 0, thr: 0, brk: 1, hand: 1 }; v.update(dt); if (P.inCar) collideCars(car, v); }
+    tyreFX(v, dt); processHits(v, false);
+  }
+  // HUD
+  M9.hudT -= dt;
+  if (M9.hudT <= 0) {
+    M9.hudT = 0.2;
+    const pct = clamp(Math.round((M9.s - T.sStart) / (T.sFin - T.sStart) * 100), 0, 100), m = Math.floor(M9.raceT / 60), s = (M9.raceT % 60).toFixed(1).padStart(4, '0');
+    const drift = P.inCar && car.speed > 9 && Math.abs(wrapA(Math.atan2(car.vx, car.vz) - car.h)) > 0.32 ? '  ·  DRIFT!' : '';
+    $('timer').textContent = 'SS1\u00a0\u00a0' + m + ':' + s + '\u00a0\u00a0·\u00a0\u00a0' + pct + '%' + drift;
+    const live = M9.rivals.find(r => r.state === 'race');
+    setObjective(!P.inCar ? 'Get back in the <b>rally car</b>' : live ? 'Run <b>' + live.name + '</b> off the road!' : M9.s > T.sFin - 400 ? 'Cross the <b>finish line</b>!' : 'Race to the <b>finish</b>');
+  }
+  // the engine crackles on the overrun
+  if (P.inCar && AU.ctx && AU.burst && car.pedal < 0.05 && car.rpm > 4200 && Math.random() < dt * 9) AU.burst(AU.ctx.currentTime, 0.025, 'lowpass', 1700, 1, 0.2, 0.1);
+  // fails
+  if (car.health <= 0) { failMission('Your rally car is wrecked.'); return; }
+  if (lat > 110 || (!n && Math.hypot(car.x - T.cx, car.z - T.cz) > T.HS)) { failMission('You left the rally stage.'); return; }
+  if (!P.inCar && Math.hypot(P.x - car.x, P.z - car.z) > 80) { failMission('You abandoned the rally car.'); return; }
+  // the finish
+  if (M9.s >= T.sFin) {
+    const ahead = M9.rivals.find(r => r.state === 'race' && r.s > M9.s);
+    if (ahead) { failMission(ahead.name + ' beat you to the finish.'); return; }
+    M9.stage = 'fin'; M9.finT = 0; $('timer').classList.add('hidden'); toast('STAGE TIME  ' + Math.floor(M9.raceT / 60) + ':' + (M9.raceT % 60).toFixed(1).padStart(4, '0'), 2.6); setObjective('');
+    for (const r of M9.rivals) if (r.state === 'race') r.state = 'done';
+  }
+}
+function finishScene() {
+  M9.stage = 'paid'; const T = RALLY, p = T.pts[Math.round(T.sStop / 2)];
+  car.set(p.x + p.nx * 2, p.z + p.nz * 2, p.h); car.vx = car.vz = 0; car.input = { steer: 0, thr: 0, brk: 1, hand: 1 };
+  P.inCar = false; const [tx, tz] = car.toWorld(car.m.W / 2 + 1.0, 0.2), face0 = car.h + Math.PI / 2;
+  const gx = tx + Math.sin(face0) * 5, gz = tz + Math.cos(face0) * 5, g = M9.guy || (M9.guy = guyMan(gx, gz, 0)); g.x = gx; g.z = gz; g.m.root.visible = true;
+  const env = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.1, 0.012), std({ color: 0xf2ecd8, roughness: 0.8 })); env.visible = false; M9.env = env;
+  const spot = { x: tx + Math.sin(face0) * 1.15, z: tz + Math.cos(face0) * 1.15 };
+  const face = (a, b) => Math.atan2(b.x - a.x, b.z - a.z), me = { x: tx, z: tz };
+  const shotT = (dt) => { posePlayer(dt, tx, tz, face(me, g), {}); };
+  const camA = () => { const fx = Math.sin(face0), fz = Math.cos(face0), mx = (tx + g.x) / 2, mz = (tz + g.z) / 2; cutCam(mx + fz * 3.4 - fx * 0.4, 1.75, mz - fx * 3.4 - fz * 0.4, mx, 1.45, mz); };
+  startCut([
+    { dur: 3.6, init() { sayNow([['Dale', 'Well... that was pretty rough.']]); g.x = (gx + spot.x) / 2; g.z = (gz + spot.z) / 2; }, run(t, dt) { walkTo(g, spot.x, spot.z, 1.8, dt); g.h = face(g, me); poseActor(g, dt, {}); shotT(dt); camA(); } },
+    { dur: 2.6, init() { sayNow([['Travis', "Where's my money?"]]); }, run(t, dt) { poseActor(g, dt, {}); shotT(dt); const c = { x: g.x + Math.sin(g.h) * 0.6 - Math.cos(g.h) * 0.55, z: g.z + Math.cos(g.h) * 0.6 + Math.sin(g.h) * 0.55 }; cutCam(c.x, 1.7, c.z, tx, 1.6, tz); } },
+    { dur: 2.4, init() { sayNow([['Dale', 'Right!']]); g.x = spot.x; g.z = spot.z; }, run(t, dt) { const k = Math.min(1, t / 1.2); poseActor(g, dt, { reach: { k, side: 'R', x: -0.3, z: 0.45, el: -1.2 } }); shotT(dt); camA();
+        if (t > 1.3 && !env.visible) { g.m.arms.R.fist.add(env); env.position.set(0, -0.06, 0.04); env.rotation.set(0.3, 0, 0); env.visible = true; } } },
+    { dur: 3.2, init() { sayNow([['Dale', 'Two grand. You earned every dent.']]); }, run(t, dt) { const k = Math.min(1, t / 0.9);
+        poseActor(g, dt, { reach: { k: 1, side: 'R', x: lerp(-0.3, -1.35, k), z: 0.12, el: lerp(-1.2, -0.25, k) } });
+        posePlayer(dt, tx, tz, face(me, g), { reach: { k: t > 0.8 ? Math.min(1, (t - 0.8) / 0.6) : 0, side: 'R', x: -1.3, z: 0.12, el: -0.3 } });
+        if (t > 1.6 && env.parent !== player.arms.R.fist) { player.arms.R.fist.add(env); env.position.set(0, -0.06, 0.04); AU.beep && AU.beep(900, 0.06, 'triangle', 0.05); }
+        const c = { x: (tx + g.x) / 2 + Math.cos(face0) * 1.6, z: (tz + g.z) / 2 - Math.sin(face0) * 1.6 }; cutCam(c.x, 1.45, c.z, (tx + g.x) / 2, 1.25, (tz + g.z) / 2); } },
+  ], () => {
+    env.removeFromParent(); M9.env = null;
+    if (M9.prevCar) { const id = M9.prevCar; M9.prevCar = null; swapPlayerCar(id, p.x - p.nx * 3, p.z - p.nz * 3, p.h); }
+    P.x = tx; P.z = tz; restorePose(player); M9.stage = 'done';
+    gangPass(9, 'Rally money in your pocket.');
+  });
+}
+function clearM9() {
+  for (const v of M9.cars.slice()) removeRallyCar(v);
+  M9.cars = []; M9.rivals = []; for (const a of M9.crowd) a.m.root.removeFromParent(); M9.crowd = [];
+  if (M9.guy) M9.guy.m.root.removeFromParent(); M9.guy = null; if (M9.env) M9.env.removeFromParent(); M9.env = null;
+  M9.stage = null; M9.s = 0; M9.raceT = 0; M9.qDone = [true, false, false, false];
+  if ($('msgUI')) msgUI(false); if ($('msgBan')) msgBanner(false); cdUI(''); if ($('timer') && MS.id === 9) $('timer').classList.add('hidden');
+}
+function m9Target() {
+  const s = M9.stage, T = RALLY; if (!T) return null;
+  if (s === 'drive' || s === 'out') return { x: T.lot.x, z: T.lot.z, y: 0 };
+  if (s === 'race') { if (!P.inCar) return { x: car.x, z: car.z, y: 1 }; const r = M9.rivals.find(q => q.state === 'race'); if (r) return { x: r.v.x, z: r.v.z, y: 1.8 }; const p = T.pts[Math.round(T.sFin / 2)]; return { x: p.x, z: p.z, y: 0 }; }
+  return null;
+}
+function updateM9(dt) {
+  if (MS.free || MS.id !== 9) { if (RALLY && P.inCar && car.rally && Math.abs(car.x - RALLY.cx) < RALLY.HS) poseCrowd(dt); return; }
+  if (M2.cut) { updateCut(dt); return; }
+  if (state !== 'play') return;
+  const px = P.inCar ? car.x : P.x, pz = P.inCar ? car.z : P.z;
+  if (M9.stage === 'out' && Math.hypot(px - SAFEHOUSE.x, pz - SAFEHOUSE.z) > 12) { M9.stage = 'drive'; setObjective('Go to the <b>rally track</b> in <b>Fort Worth</b>'); toast('FORT WORTH RALLY PARK', 2); }
+  if (M9.stage === 'drive' && Math.hypot(px - RALLY.lot.x, pz - RALLY.lot.z) < 40) arrive();
+  if (M9.stage === 'race') { raceUpdate(dt); poseCrowd(dt); }
+  if (M9.stage === 'fin') {
+    M9.finT += dt; for (const r of M9.rivals) { if (r.state === 'wreck') { r.v.input = { steer: 0, thr: 0, brk: 1, hand: 1 }; r.v.update(dt); } }
+    const n = trackNear(car.x, car.z, car.ti); if (n && n.s > M9.s) M9.s = n.s;
+    if (M9.finT > 1.2 && (car.speed < 3 || M9.s > RALLY.sStop || M9.finT > 7)) { $('fade').classList.add('on'); M9.stage = 'paying'; setTimeout(() => { finishScene(); setTimeout(() => $('fade').classList.remove('on'), 80); }, 480); }
+  }
+}
+
+// ---------------------------------------------------------------- hooks
+animated.push({ u(dt) { updateM9(dt); } });
+{ const rw = resetWorld; resetWorld = function () { clearM9(); if (M9.prevCar && car.spec && car.spec.id === 'rally2') { const id = M9.prevCar; M9.prevCar = null; swapPlayerCar(id, car.x, car.z, car.h); } return rw.apply(this, arguments); }; }
+{ const sm = startMission; startMission = function (id) { if (id === 9) { clearCheckpoint(); startMission9(); return; } return sm.apply(this, arguments); }; }
+{ const mt = missionTarget; missionTarget = function () { if (!MS.free && MS.id === 9) return m9Target(); return mt(); }; }
+{ const rl = refreshMissionList; refreshMissionList = function () { const r = rl.apply(this, arguments); const ms = save.missions || {}, b = $('mBtn9');
+    if (b) { const open = !!ms[8]; b.classList.toggle('locked', !open); b.querySelector('.st').textContent = ms[9] ? 'PASSED' : open ? '' : 'LOCKED'; } return r; }; }
+{ const rc = retryCheckpoint; retryCheckpoint = function () {
+    if (CHK.id !== 9 || !/^q\d$/.test(CHK.at || '')) return rc.apply(this, arguments);
+    const q = +CHK.at[1];
+    AU.musicOff(); fadeOut(() => {
+      CHK.restoring = true;
+      try { gangStart(9); clearM9(); show('play'); setupRace(q); } finally { CHK.restoring = false; }
+    });
+  }; }
+EXT.m9 = () => { if (!(save.missions || {})[8]) { toast('PASS MISSION 8 FIRST', 1.6); return; } MS.next = 9; fillBrief(9); show('brief'); };
+window.__M9 = M9; window.__rally = () => RALLY && { cx: RALLY.cx, cz: RALLY.cz, L: RALLY.L, lot: RALLY.lot, sStart: RALLY.sStart, sFin: RALLY.sFin, jumps: RALLY.jumps, rot: RALLY.rot, mir: RALLY.mir, scale: RALLY.scale, ms: RALLY_MS | 0, d: SAFEHOUSE && Math.hypot(RALLY.lot.x - SAFEHOUSE.x, RALLY.lot.z - SAFEHOUSE.z) | 0, access: RALLY.access };
+window.__m9 = { arrive, setupRace, spawnRival, wreckRival, finishScene, trackAt: s => { const p = RALLY.pts[Math.round(s / 2)]; return { x: p.x, z: p.z, h: p.h, w: p.w }; }, raceUpdate, qS, swap() { swapPlayerCar('rally2', car.x, car.z, car.h); prepPlayerRally(); }, ai(i) { const [x, z] = car.toWorld(3.2, 0); return rallyVehicle(i, x, z, car.h); }, skip() { if (M2.cut) M2.cut.t = M2.cut.shots[M2.cut.i].dur; }, cutI: () => M2.cut ? M2.cut.i : -1, rivals: () => M9.rivals.map(r => ({ n: r.name, st: r.state, s: r.s | 0, lat: +(r.lat || 0).toFixed(1), sp: +r.v.speed.toFixed(1) })) };
 // ============================================================================
 //  SOUND FIXES
 //  - a limiter on the master output: many guns at once used to add up past
