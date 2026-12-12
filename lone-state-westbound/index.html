@@ -620,7 +620,7 @@
     <button class="btn noSetup" data-act="x:redeem">Redeem a code</button>
     <button class="btn primary" data-act="back" data-back id="setBack">Back</button>
     <div class="hint" style="margin-top:8px">Controller: Up/Down to pick · Left/Right or A to change · B to go back</div>
-    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.11-1541</div>
+    <div class="hint" style="margin-top:4px;opacity:.6">Version 2026.12.12-0323</div>
   </div>
 </div>
 
@@ -4350,11 +4350,11 @@ function makePerson(o) {
         const still = 0.97 - cr * 0.24 - fs * 0.06;
         hipY = lerp(still, Math.min(0.99, hc - fs * 0.02), Math.min(1, mv * 2));
       }
-      st.hy = st.hy == null || dt > 0.2 ? hipY : st.hy + (hipY - st.hy) * Math.min(1, dt * 24); hipY = st.hy;
+      st.hy = st.hy == null || dt > 0.2 ? hipY : st.hy + (hipY - st.hy) * (1 - Math.exp(-dt * 20)); hipY = st.hy;
       let torsoX = run * 0.3 + cr * 0.42 + clamp((c.accel || 0) * 0.025, -0.12, 0.18) + fs * 0.08 + (mv > 0.02 ? Math.cos(2 * p) * 0.025 * run : Math.sin((c.t || 0) * 1.6) * 0.012);
       let torsoY = -Math.sin(p) * (0.15 + run * 0.08) * A - fs * 0.38;
       let hipsYaw = Math.sin(p) * (0.12 + run * 0.06) * A - fs * 0.15;
-      let hipRoll = mv > 0.02 ? -Math.cos(p * 2) * 0.035 * mv * (1 - run * 0.4) * Math.sign(Math.sin(p)) : Math.sin((c.t || 0) * 0.37) * 0.025 * (1 - fs);
+      let hipRoll = lerp(Math.sin((c.t || 0) * 0.37) * 0.025 * (1 - fs), -Math.sin(p) * 0.028 * mv * (1 - run * 1.6), Math.min(1, mv * 5)); // smooth: the free hip drops a little while the other leg carries the weight
       if (mv < 0.02 && !cr && !fs) { const sh = 0.5 + 0.5 * Math.sin((c.t || 0) * 0.37); lL[1] += 0.08 * sh; lL[2] -= 0.05 * sh; lR[1] += 0.08 * (1 - sh); lR[2] -= 0.05 * (1 - sh); hipY -= 0.012; }
       const armSw = (0.36 + run * 0.62) * mv;
       const pose = {
@@ -4753,8 +4753,8 @@ const carGeo = (key, mk) => { if (!CARGEO.has(key)) CARGEO.set(key, mk()); retur
 const CAR_COLORS = [0x2b2f35, 0x8a1418, 0xe9e9e6, 0x1d2a44, 0x6d737a, 0x0e0f11, 0x3b4a3a, 0xb7bcc2, 0x5a3a24, 0x1e5aa8, 0xd8b02a, 0xd8661e, 0x1e8a8a, 0x5a1430, 0xd8ccb0, 0x2e6a3a, 0x8a8ec8, 0xf2f2ee, 0x3a2a5a, 0xa8321e];
 function buildCar(o = {}) {
   const lite = !!o.lite, ct = carTextures();
-  const type = VT[o.kind] ? o.kind : 'sedan';
-  const shp = makeShape(type), V = shp.V;
+  const kind0 = VT[o.kind] ? o.kind : 'sedan';
+  const shp = makeShape(kind0), V = shp.V, type = V.like || kind0; // new models borrow their base shape's details (pickup bed, roof rails...)
   const g = new THREE.Group(); const body = new THREE.Group(); g.add(body);
   const physical = o.physical !== false;
   const pc = o.color ?? 0x3d4652;
@@ -5042,7 +5042,7 @@ function buildCar(o = {}) {
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.9, L + 0.9), M.shadow); shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.03; g.add(shadow);
   { const keep = new Set(deform.map(me => me.geometry)); for (const k in glass) if (glass[k]) keep.add(glass[k].geometry); freeOnUpload(g, keep); }
   const H = Math.max(...V.gh.map(p => p[1]));
-  return { group: g, body, wheels, paint, head, tail, drl, amber, driver, pdoor, hood, trunk, lamps, airbags, L, W, H, wb: Math.abs(V.WZ[0] - V.WZ[1]) / 2, wr, deform, glass, detach, kind: type, door, doorZ: V.door, hinge, shape: shp };
+  return { group: g, body, wheels, paint, head, tail, drl, amber, driver, pdoor, hood, trunk, lamps, airbags, L, W, H, wb: Math.abs(V.WZ[0] - V.WZ[1]) / 2, wr, deform, glass, detach, kind: kind0, like: type, door, doorZ: V.door, hinge, shape: shp };
 }
 
 function profile(pts) { const s = new THREE.Shape(); pts.forEach((p, i) => i ? s.lineTo(p[0], p[1]) : s.moveTo(p[0], p[1])); return s; }
@@ -5077,7 +5077,7 @@ class Vehicle {
     this.m = model; this.x = x; this.z = z; this.h = h; this.vx = 0; this.vz = 0; this.w = 0;
     this.steer = 0; this.spin = 0; this.pitch = 0; this.roll = 0; this.pv = 0; this.rv = 0; this.axS = 0; this.ayS = 0; this.bounce = 0; this.bv = 0; this.rpm = 900; this.speed = 0; this.fwd = 0; this.slip = 0;
     this.input = { steer: 0, thr: 0, brk: 0, hand: 0 }; this.spinT = 0; this.health = 1000; this.dentT = 0; this.hits = []; this.wdmg = [0, 0, 0, 0]; this.hang = 0; this.hangA = 0; this.hangV = 0; this.burnT = 0; this.exploded = false;
-    this.mass = { sedan: 1, suv: 1.3, pickup: 1.5, hatch: 0.9, coupe: 1, van: 1.5 }[model.kind] || 1;
+    this.mass = { sedan: 1, suv: 1.3, pickup: 1.5, hatch: 0.9, coupe: 1, van: 1.5 }[model.like || model.kind] || 1;
     this.y = 0; this.vy = 0; this.rollA = 0; this.rollV = 0; this.pitchA = 0; this.pitchV = 0; this.flipped = false; this.doorA = 0; this.doorT = 0; this.I = this.mass * (model.L * model.L + model.W * model.W) / 12;
     const hl = model.L / 2, hw = model.W / 2;
     this.samples = [[hw, hl], [-hw, hl], [hw, -hl], [-hw, -hl], [hw, 0], [-hw, 0], [hw, hl * 0.5], [-hw, hl * 0.5], [hw, -hl * 0.5], [-hw, -hl * 0.5], [0, hl + 0.02], [0, -hl - 0.02], [hw * 0.5, hl], [-hw * 0.5, hl], [hw * 0.5, -hl], [-hw * 0.5, -hl]];
@@ -5136,7 +5136,7 @@ class Vehicle {
   _update(dt) {
     // ================= tyre + engine model (bicycle model, Pacejka-style tyres, weight transfer, 5-speed auto)
     const I = this.flipped ? { steer: 0, thr: 0, brk: 0, hand: 0, rev: false } : this.input;
-    const C = this.cfg || (this.cfg = CAR_CFG[this.m.kind] || CAR_CFG.sedan);
+    const C = this.cfg || (this.cfg = CAR_CFG[this.m.kind] || CAR_CFG[this.m.like] || CAR_CFG.sedan);
     const fx = Math.sin(this.h), fz = Math.cos(this.h), lx = Math.cos(this.h), lz = -Math.sin(this.h), rx = -fz, rz = fx;
     let u = this.vx * fx + this.vz * fz, v = this.vx * lx + this.vz * lz, w = this.w;
     const paved = onRoad(this.x, this.z);
@@ -5162,8 +5162,10 @@ class Vehicle {
     let rpm = Math.max(C.idle, toRpm);
     if (this.gear === 1 || this.gear === -1) rpm = Math.max(rpm, C.idle + pedal * 2800 * clamp(1 - Math.abs(u) / 6, 0, 1)); // clutch slip off the line
     if (this.gear > 0 && this.shiftT <= 0) {
-      if (rpm > 4300 + pedal * 1900 && this.gear < C.gears.length) { this.gear++; this.shiftT = 0.3; this.shifted = 1; }
-      else if (rpm < 1700 + pedal * 1100 && this.gear > 1) { this.gear--; this.shiftT = 0.2; this.shifted = -1; }
+      // shift on what the engine is actually doing: a car spinning its rear tyres on the limiter still changes up (it used to sit in 2nd forever)
+      const eng = Math.max(rpm, Math.min(this.rpm || 0, C.red + 100));
+      if (eng > Math.min(4300 + pedal * 1900, C.red - 150) && this.gear < C.gears.length) { this.gear++; this.shiftT = 0.3; this.shifted = 1; }
+      else if (eng < 1700 + pedal * 1100 && this.gear > 1) { this.gear--; this.shiftT = 0.2; this.shifted = -1; }
     }
     const limiter = rpm > C.red ? 0 : 1;
     const torque = C.T * (0.62 + 0.38 * Math.sin(clamp((rpm - 900) / (C.red - 900), 0, 1) * Math.PI * 0.92)) * limiter;
@@ -5784,7 +5786,7 @@ function boxProxy(root, boxes) {
   mesh.visible = false; mesh.castShadow = false; mesh.userData.kids = root.children.slice(); root.add(mesh); return mesh;
 }
 function carProxy(v, c) {
-  const L = (v.m.L || 4.6), W = (v.m.W || 1.8), tall = v.m.kind === 'suv' ? 0.25 : 0, pick = v.m.kind === 'pickup';
+  const L = (v.m.L || 4.6), W = (v.m.W || 1.8), tall = (v.m.like || v.m.kind) === 'suv' ? 0.25 : 0, pick = (v.m.like || v.m.kind) === 'pickup';
   const b = [[W, 0.62, L, 0, 0.62, 0, c], [W * 0.86, 0.5 + tall, L * (pick ? 0.32 : 0.48), 0, 1.15 + tall / 2, pick ? 0.25 : -0.1, 0x1a2228], [W * 0.88, 0.06, L * (pick ? 0.33 : 0.46), 0, 1.42 + tall, pick ? 0.25 : -0.1, c],
     [W * 0.9, 0.12, 0.05, 0, 0.75, L / 2, 0xfff0d0], [W * 0.9, 0.1, 0.05, 0, 0.78, -L / 2, 0xc01010]];
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.push([0.24, 0.64, 0.64, sx * (W / 2 - 0.1), 0.32, sz * L * 0.3, 0x111111]);
@@ -5944,9 +5946,9 @@ function spawnActors() {
   guard = newGuard();
   spawnNPCs(); spawnFixedPeople(); spawnBeachPeople();
   const cols = CAR_COLORS;
-  const kinds = ['sedan', 'pickup', 'suv', 'hatch', 'coupe', 'van', 'sedan', 'hatch', 'suv', 'coupe'];
+  const kinds = streetKinds();
   const routes = [];
-  const add = (name, n, spd) => { for (const ch of roadChains(name)) for (let i = 0; i < n; i++) routes.push([kinds[(routes.length * 7 + i) % 3], polyLoop(ch, ROADS.find(r => r.name === name).w > 10 ? 2.75 : 2.0), spd + (i % 3) * 2]); };
+  const add = (name, n, spd) => { for (const ch of roadChains(name)) for (let i = 0; i < n; i++) routes.push([kinds[(routes.length * 7 + i * 5) % kinds.length], polyLoop(ch, ROADS.find(r => r.name === name).w > 10 ? 2.75 : 2.0), spd + (i % 3) * 2]); };
   add('I-40', 7, 27); add('I-20', 4, 26); add('I-35', 6, 27); add('Hwy 404', 2, 25); add('FM 427', 2, 24); add('Loop 1', 5, 20);
   add('Westlake Pkwy', 1, 22); add('Big Bend Rd', 1, 20); add('Coast Hwy', 1, 20); add('Main St', 1, 15); add('Pecan Rd', 1, 17); add('County Rd 9', 1, 18); add('Ritter Rd', 1, 16);
   // city streets: the longest straight streets in each town
@@ -11155,9 +11157,11 @@ function fillDealer() {
   $('shopPanel').querySelector('.sub').innerHTML = 'Cash: <b id="shopCash" style="color:#7dff9c">$' + save.cash.toLocaleString('en-US') + '</b> · Your new car is delivered right outside';
   const own = save.cars || {}, el = $('shopList'); el.innerHTML = '';
   if (D.classic) { fillClassic(D); menuShowSel(); return; }
+  let lastCat = null;
   for (const c of CARS) { if (c.id === 'corolla' || c.classic || (c.special && !D.special)) continue;
+    const cat = c.cat || (c.special ? 'Prestige' : 'Performance'); if (cat !== lastCat) { lastCat = cat; const hd = document.createElement('div'); hd.textContent = cat.toUpperCase(); hd.style.cssText = 'font:900 12px Arial,sans-serif;letter-spacing:2px;color:#9ab8f0;margin:10px 4px 4px'; el.appendChild(hd); }
     const b = document.createElement('button'); b.className = 'btn kb'; b.dataset.act = 'x:carBuy:' + c.id;
-    b.innerHTML = `<span>${c.name}<br><small>${c.hp} hp · ${c.top} mph · ${c.snd.ev ? 'electric' : c.snd.cyl === 16 ? 'W16' : c.snd.cyl === 6 ? 'flat-six' : 'V' + c.snd.cyl}${c.awd ? ' · AWD' : ''}${c.thrust ? ' · FLIES' : ''}</small></span><span class="val">${own[c.id] ? 'OWNED' : '$' + c.price.toLocaleString('en-US')}</span>`; el.appendChild(b); }
+    b.innerHTML = `<span>${c.name}<br><small>${c.hp} hp · ${c.top} mph · ${engineLabel(c)}${c.awd ? ' · AWD' : ''}${c.thrust ? ' · FLIES' : ''}</small></span><span class="val">${own[c.id] ? 'OWNED' : '$' + c.price.toLocaleString('en-US')}</span>`; el.appendChild(b); }
   menuShowSel();
 }
 EXT.carBuy = id => {
@@ -11455,7 +11459,7 @@ function adoptVehicle(v) {
     seatDriver(tm, { skin: 0xa8795a, shirt: 0x121214, pants: 0x25282e, denim: true, shoes: 0xeeeeea, hair: 0x15110e, chain: true, watch: true, lo: true });
     tm.flares = []; for (const s of [-1, 1]) { const sp = new THREE.Sprite(old.m.flare); sp.scale.set(0.8, 0.8, 1); sp.position.set(s * 0.66, 0.74, VT[tm.kind] ? VT[tm.kind].L2 - 0.1 : tm.L / 2 - 0.1); tm.body.add(sp); tm.flares.push(sp); } tm.flare = old.m.flare; }
   scene.add(tm.group); tm.group.visible = true;
-  const nv = new Vehicle(tm, v.x, v.z, v.h); nv.snd = null; try { nv.repair(); } catch (_) {}
+  const nv = new Vehicle(tm, v.x, v.z, v.h); nv.snd = null; const sp = CAR_BY_BODY[v.m.kind]; if (sp) { nv.cfg = carCfg(sp); nv.snd = sp.snd; } try { nv.repair(); } catch (_) {}
   tm.group.add(headL); tm.group.add(headTarget);
   car = nv; document.body.classList.remove('roadster');
   return nv;
@@ -11708,6 +11712,69 @@ function buildSafehouse(cands, ok) {
     return;
   }
 }
+// ============================================================================
+//  30 MORE CARS — everyday cars, trucks, SUVs, luxury and sports cars from
+//  made-up brands (look-alike shapes, real-world power and top speed).
+//  Every model has its own body (stretched / raised / lowered from a base
+//  shape), shows up at Lone Star Motors and drives around in traffic.
+// ============================================================================
+// [id, name, base body, derive [length, body height, glass height], extra shape, price, colour, hp, top mph, kg, engine, sound, awd, street, category]
+const NEW_CARS = [
+  // ---- everyday cars
+  ['civara', 'Hoshi Civara', 'sedan', [0.95, 0.97, 0.95], { HW: 0.87 }, 22000, 0x1e5aa8, 158, 125, 1300, 'inline-4', { cyl: 4, bright: 1.15 }, false, 1, 'Everyday'],
+  ['accordo', 'Hoshi Accordo', 'sedan', [1.03, 0.98, 0.92], { HW: 0.9, grille: { y0: 0.48, y1: 0.62, w: 1.1, chrome: true } }, 28000, 0xb7bcc2, 192, 130, 1480, 'inline-4 turbo', { cyl: 4, bright: 1.05 }, false, 1, 'Everyday'],
+  ['camro', 'Kanto Camro', 'sedan', [1.01, 0.96, 0.88], { HW: 0.9, spokes: 5, grille: { y0: 0.38, y1: 0.58, w: 1.25 } }, 27000, 0x8a1418, 203, 135, 1500, 'inline-4', { cyl: 4 }, false, 1, 'Everyday'],
+  ['elantis', 'Saeul Elantis', 'sedan', [0.97, 0.96, 0.9], { HW: 0.87, grille: { y0: 0.4, y1: 0.6, w: 1.35 } }, 21000, 0xe9e9e6, 147, 120, 1250, 'inline-4', { cyl: 4, bright: 1.1 }, false, 1, 'Everyday'],
+  ['malva', 'Brennan Malva', 'sedan', [1.0, 0.99, 0.94], { HW: 0.89, grille: { y0: 0.46, y1: 0.64, w: 1.15, chrome: true } }, 24000, 0x6d737a, 160, 125, 1450, 'inline-4', { cyl: 4 }, false, 1, 'Everyday'],
+  ['prion', 'Kanto Prion Hybrid', 'hatch', [1.12, 0.9, 0.8], { HW: 0.88, roofHW: 0.58, floor: 0.17, wr: 0.32 }, 29000, 0xd8ccb0, 194, 112, 1450, 'hybrid', { cyl: 4, bright: 1.2, loud: 0.7 }, false, 1, 'Everyday'],
+  ['golfino', 'Norden Golfino R', 'hatch', [0.98, 0.9, 0.88], { HW: 0.89, sport: true, spokes: 10, caliper: 0x1c3ac8, tyreW: 1.25, floor: 0.15 }, 45000, 0x1d2a44, 315, 155, 1500, 'inline-4 turbo', { cyl: 4, bright: 1.25, loud: 1.1 }, true, 1, 'Everyday'],
+  ['passa', 'Norden Passa Wagon', 'suv', [1.04, 0.86, 0.66], { HW: 0.9, roofHW: 0.62, floor: 0.18, wr: 0.34, archR: 0.39 }, 27000, 0x2b2f35, 174, 130, 1500, 'inline-4 turbo', { cyl: 4 }, false, 1, 'Everyday'],
+  // ---- SUVs, trucks, vans
+  ['rava', 'Kanto Rava', 'suv', [0.95, 0.96, 0.92], { HW: 0.92, roofHW: 0.68 }, 30000, 0x3b4a3a, 203, 120, 1600, 'inline-4', { cyl: 4 }, true, 1, 'SUV & truck'],
+  ['sporta', 'Saeul Sporta', 'suv', [0.97, 0.95, 0.9], { HW: 0.92, grille: { y0: 0.5, y1: 0.8, w: 1.4 } }, 28000, 0x5a1430, 187, 120, 1650, 'inline-4', { cyl: 4 }, false, 1, 'SUV & truck'],
+  ['pilota', 'Hoshi Pilota', 'suv', [1.09, 1.0, 0.98], { HW: 0.96, roofHW: 0.72 }, 41000, 0x0e0f11, 285, 112, 1950, 'V6', { cyl: 6, flat: false }, true, 1, 'SUV & truck'],
+  ['explora', 'Ardent Explora', 'suv', [1.06, 1.0, 0.95], { HW: 0.95, grille: { y0: 0.58, y1: 0.86, w: 1.25, chrome: true } }, 38000, 0x1d2a44, 300, 115, 1950, 'V6 turbo', { cyl: 6, flat: false }, true, 1, 'SUV & truck'],
+  ['bronx', 'Ardent Bronx', 'suv', [0.94, 1.06, 1.1], { HW: 0.98, roofHW: 0.82, crown: 0.0, taper: [0.04, 0.02], wr: 0.42, archR: 0.5, floor: 0.36, grille: { y0: 0.62, y1: 0.92, w: 1.5 } }, 45000, 0xd8661e, 330, 100, 2100, 'V6 turbo', { cyl: 6, flat: false, loud: 1.1 }, true, 1, 'SUV & truck'],
+  ['tahoma', 'Brennan Tahoma', 'suv', [1.16, 1.04, 1.0], { HW: 1.0, roofHW: 0.76, wr: 0.4, archR: 0.47, grille: { y0: 0.6, y1: 0.9, w: 1.55, chrome: true } }, 58000, 0x0e0f11, 355, 112, 2600, 'V8', { cyl: 8, bright: 0.8 }, true, 1, 'SUV & truck'],
+  ['workline', 'Ardent Workline 150', 'pickup', [1.04, 1.02, 1.0], { HW: 1.0, grille: { y0: 0.74, y1: 1.08, w: 1.5, chrome: true } }, 48000, 0xb7bcc2, 400, 107, 2200, 'V8', { cyl: 8, bright: 0.75, loud: 1.2 }, false, 1, 'SUV & truck'],
+  ['silvera', 'Brennan Silvera HD', 'pickup', [1.08, 1.06, 1.02], { HW: 1.02, wr: 0.42, archR: 0.5 }, 50000, 0x8a1418, 420, 112, 2400, 'V8', { cyl: 8, bright: 0.7, loud: 1.25 }, false, 1, 'SUV & truck'],
+  ['tundar', 'Kanto Tundar', 'pickup', [1.02, 1.0, 0.98], { HW: 0.99, grille: { y0: 0.7, y1: 1.1, w: 1.6 } }, 52000, 0x6d737a, 389, 115, 2300, 'V6 twin-turbo', { cyl: 6, flat: false, loud: 1.1 }, true, 1, 'SUV & truck'],
+  ['buse', 'Norden Bus-E', 'van', [0.98, 1.0, 1.02], { HW: 0.97, roofHW: 0.8, grille: { y0: 0.6, y1: 0.61, w: 0.01 } }, 60000, 0xd8b02a, 282, 99, 2600, 'electric', { ev: true }, true, 1, 'SUV & truck'],
+  ['volt5', 'Saeul Volt 5', 'evsuv', [0.97, 0.96, 0.9], { HW: 0.97 }, 45000, 0x8a8ec8, 320, 115, 2100, 'electric', { ev: true }, true, 1, 'SUV & truck'],
+  // ---- luxury
+  ['s580', 'Castellan S580', 'sedan', [1.1, 1.0, 0.95], { HW: 0.95, wr: 0.36, archR: 0.42, spokes: 10, grille: { y0: 0.46, y1: 0.7, w: 0.9, chrome: true } }, 120000, 0x0e0f11, 496, 155, 2100, 'V8 twin-turbo', { cyl: 8, bright: 1.0, loud: 0.85 }, true, 1, 'Luxury'],
+  ['m760', 'Marlowe 760', 'sedan', [1.09, 1.0, 0.94], { HW: 0.95, wr: 0.36, archR: 0.42, spokes: 10, grille: { y0: 0.44, y1: 0.74, w: 1.0, chrome: true } }, 115000, 0x1d2a44, 536, 155, 2200, 'V8 twin-turbo', { cyl: 8, bright: 1.05, loud: 0.9 }, true, 1, 'Luxury'],
+  ['gelande', 'Castellan Gelande 63', 'suv', [0.98, 1.1, 1.08], { HW: 0.99, roofHW: 0.84, crown: 0.0, taper: [0.02, 0.02], wr: 0.41, archR: 0.47, spokes: 10, caliper: 0xc8102e, grille: { y0: 0.62, y1: 0.9, w: 1.2, chrome: true } }, 180000, 0x2b2f35, 577, 149, 2560, 'V8 twin-turbo', { cyl: 8, bright: 0.95, loud: 1.4 }, true, 1, 'Luxury'],
+  ['ranger', 'Altamira Ranger Sport', 'suv', [1.06, 0.98, 0.86], { HW: 0.99, roofHW: 0.7, wr: 0.41, archR: 0.47, spokes: 10, taper: [0.08, 0.05] }, 130000, 0x3b4a3a, 523, 162, 2400, 'V8 supercharged', { cyl: 8, bright: 1.0, loud: 1.2 }, true, 1, 'Luxury'],
+  ['rs6', 'Ostra RS Avant', 'suv', [1.06, 0.84, 0.64], { HW: 0.98, roofHW: 0.62, floor: 0.15, wr: 0.37, archR: 0.42, sport: true, spokes: 10, caliper: 0xc8102e, tyreW: 1.35 }, 125000, 0x6d737a, 621, 190, 2075, 'V8 twin-turbo', { cyl: 8, bright: 1.1, loud: 1.3 }, true, 0, 'Luxury'],
+  // ---- sports cars
+  ['m4r', 'Marlowe M4R', 'coupe', [0.98, 0.96, 0.86], { HW: 0.94, sport: true, spokes: 10, caliper: 0x1c3ac8, tyreW: 1.3, floor: 0.14, grille: { y0: 0.4, y1: 0.66, w: 0.8 } }, 85000, 0x1e8a8a, 503, 180, 1725, 'inline-6 twin-turbo', { cyl: 6, flat: false, bright: 1.3, loud: 1.2 }, false, 1, 'Sports'],
+  ['zephyr', 'Kanto Zephyr GR', 'gt', [0.97, 0.98, 0.94], { HW: 0.95, caliper: 0xc8102e, spokes: 10 }, 58000, 0xe9e9e6, 382, 155, 1540, 'inline-6 turbo', { cyl: 6, flat: false, bright: 1.25, loud: 1.15 }, false, 1, 'Sports'],
+  ['hornet', 'Saeul Hornet GT', 'coupe', [1.05, 0.97, 0.84], { HW: 0.93, sport: true, sides: [[-1.3, -0.16], [-0.04, 1.12]], door: [-0.1, 0.95], spokes: 5, caliper: 0xe8b020 }, 55000, 0xd8661e, 368, 167, 1800, 'V6 twin-turbo', { cyl: 6, flat: false, bright: 1.15 }, true, 1, 'Sports'],
+  ['spyder', 'Valkyr Spyder', 'roadster', [0.95, 0.98, 0.9], { HW: 0.96, caliper: 0xe8b020, spokes: 10 }, 110000, 0xd8b02a, 414, 182, 1450, 'flat-six', { cyl: 6, bright: 1.45, loud: 1.2 }, false, 0, 'Sports'],
+  ['raiden', 'Hoshi Raiden Hybrid', 'super', [0.95, 1.0, 0.98], { HW: 1.0, caliper: 0xc8102e, spokes: 10 }, 170000, 0xc8102e, 573, 191, 1725, 'V6 hybrid', { cyl: 6, flat: false, bright: 1.4, loud: 1.15 }, true, 0, 'Sports'],
+  ['venom', 'Halberd Venom V10', 'gt', [1.07, 0.96, 0.84], { HW: 1.0, caliper: 0x111111, spokes: 5, tyreW: 1.45, taper: [0.24, 0.12] }, 250000, 0x1e5aa8, 645, 206, 1530, 'V10', { cyl: 10, bright: 1.0, loud: 1.5 }, false, 0, 'Sports'],
+];
+for (const [id, name, base, [kz, ky, kg], extra, price, color, hp, top, mass, eng, snd, awd, street, cat] of NEW_CARS) {
+  const key = 'c_' + id;
+  VT[key] = deriveVT(VT[base], kz, ky, kg, Object.assign({ like: VT[base].like || base }, extra));
+  if (VT[base].sport && extra.sport == null) VT[key].sport = true;
+  CARS.push({ id, name, price, body: key, color, hp, top, mass, awd, snd, eng, street: !!street, cat });
+}
+for (const c of CARS) CARMAP[c.id] = c;
+const CAR_BY_BODY = Object.fromEntries(CARS.filter(c => c.body.startsWith('c_')).map(c => [c.body, c]));
+// what drives around town: the old shapes plus every new street car (sports cars now and then)
+function streetKinds() {
+  const base = ['sedan', 'pickup', 'suv', 'hatch', 'coupe', 'van'];
+  const fresh = CARS.filter(c => c.street).map(c => c.body), rare = CARS.filter(c => c.body.startsWith('c_') && !c.street).map(c => c.body);
+  const out = []; for (let i = 0; i < 64; i++) out.push(i % 9 === 4 ? rare[(i / 9 | 0) % rare.length] : i % 3 === 0 ? base[(i / 3 | 0) % base.length] : fresh[(i * 7) % fresh.length]);
+  return out;
+}
+function engineLabel(c) {
+  if (c.eng) return c.eng;
+  return c.snd.ev ? 'electric' : c.snd.cyl === 16 ? 'W16' : c.snd.cyl === 6 ? 'flat-six' : 'V' + c.snd.cyl;
+}
+window.__cars = { openDealer: i => openDealer(DEALERS[i || 0]), CARS, NEW_CARS, buildCarOf: (c, o) => buildCarOf(c, o), swap: (id, x, z, h) => swapPlayerCar(id, x, z, h), streetKinds };
 // ============================================================================
 //  DON'S CLASSICS (Redneck County): '64 and '65 Imperial hardtops and the
 //  El Rancho coupe-pickup, stock or as lowriders on hydraulics (+$30k) that hop.
