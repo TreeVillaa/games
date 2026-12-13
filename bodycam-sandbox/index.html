@@ -206,10 +206,10 @@ scene.add(camera);
 const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
 rt.depthTexture = new THREE.DepthTexture(4, 4);
 const postMat = new THREE.ShaderMaterial({
-  uniforms: { tDiffuse: { value: rt.texture }, uTime: { value: 0 }, uFx: { value: 1 }, uAspect: { value: 1 }, uK: { value: 0.34 }, uFaces: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uFaceN: { value: 0 }, uFaceD: { value: new Array(8).fill(0) }, tDepth: { value: rt.depthTexture }, uNear: { value: 0.02 }, uFar: { value: 1600 }, uFlash: { value: 0 } },
+  uniforms: { tDiffuse: { value: rt.texture }, uTime: { value: 0 }, uFx: { value: 1 }, uAspect: { value: 1 }, uK: { value: 0.34 }, uFaces: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uFaceN: { value: 0 }, uFaceD: { value: new Array(8).fill(0) }, uFaceW: { value: new Array(8).fill(0) }, tDepth: { value: rt.depthTexture }, uNear: { value: 0.02 }, uFar: { value: 1600 }, uFlash: { value: 0 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float uTime, uFx, uAspect, uK; uniform vec4 uFaces[8]; uniform int uFaceN; uniform float uFaceD[8]; uniform sampler2D tDepth; uniform float uNear, uFar, uFlash; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float uTime, uFx, uAspect, uK; uniform vec4 uFaces[8]; uniform int uFaceN; uniform float uFaceD[8]; uniform float uFaceW[8]; uniform sampler2D tDepth; uniform float uNear, uFar, uFlash; varying vec2 vUv;
     float rand(vec2 co){ return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }
     void main(){
       vec2 c = vUv - 0.5;
@@ -220,23 +220,35 @@ const postMat = new THREE.ShaderMaterial({
       float f = (1.0 - 0.35 * k + k * r2) / (1.0 - 0.35 * k + k * r2c);
       vec2 d = c * f;
       float ca = 0.0035 * uFx * r2 * 3.0;
-      // bodycam face censor: hard-edged mosaic over each face (x,y = centre uv, z = half size, w = block size; y units)
+      // bodycam face censor: a blurred band over the eyes and nose only (helmet, mouth, chin stay visible).
+      // x,y = band centre uv; z,w = half-axis from the nose up to the eyes (aspect-corrected, y units); uFaceW = half width
       vec2 suv = 0.5 + d;
       float zb = texture2D(tDepth, suv).x;
       float lin = uNear * uFar / (uFar - zb * (uFar - uNear));
+      float fm = 0.0, fr = 0.0;
       for (int i = 0; i < 8; i++) {
         if (i >= uFaceN) break;
         vec4 F = uFaces[i];
         vec2 q = suv - F.xy; q.x *= uAspect;
-        if (abs(q.x) < F.z * 0.95 && abs(q.y) < F.z && lin > uFaceD[i] - 0.3) {
-          vec2 g = (floor(q / F.w) + 0.5) * F.w; g.x /= uAspect;
-          d = F.xy + g - 0.5; ca = 0.0; break;
-        }
+        float L = max(length(F.zw), 1e-5); vec2 ax = F.zw / L;
+        float a = abs(dot(q, ax)) / L, b = abs(dot(q, vec2(-ax.y, ax.x))) / uFaceW[i];
+        if (a < 1.0 && b < 1.0 && lin > uFaceD[i] - 0.3) { fm = smoothstep(0.0, 0.18, 1.0 - max(a, b)); fr = uFaceW[i] * 0.55; ca = 0.0; break; }
       }
       vec3 col;
       col.r = texture2D(tDiffuse, 0.5 + d * (1.0 + ca)).r;
       col.g = texture2D(tDiffuse, 0.5 + d).g;
       col.b = texture2D(tDiffuse, 0.5 + d * (1.0 - ca)).b;
+      if (fm > 0.0) {
+        // coarse soft blocks + wide blur: reads clearly as a censor, not as a smooth face
+        vec2 qs = (suv - 0.5) * vec2(uAspect, 1.0), bs = vec2(fr * 0.6);
+        vec2 cen = (floor(qs / bs) + 0.5) * bs; cen.x /= uAspect;
+        vec3 bl = vec3(0.0);
+        for (int k = 0; k < 20; k++) {
+          float an = float(k) * 2.39996, rr = fr * sqrt((float(k) + 0.5) / 20.0);
+          bl += texture2D(tDiffuse, 0.5 + cen + vec2(cos(an) * rr / uAspect, sin(an) * rr)).rgb;
+        }
+        col = mix(col, bl / 20.0, fm);
+      }
       float vig = smoothstep(1.25, 0.2, length(cc) * 1.15);
       col *= mix(1.0, vig, 0.7 * uFx + 0.12);
       col *= 1.0 + uFlash * vec3(0.55, 0.38, 0.2);
@@ -2883,7 +2895,9 @@ function step(dt) {
   if (s !== clockShown) { clockShown = s; clockEl.textContent = s; recEl.classList.toggle("off", d.getSeconds() % 2 === 1); }
 }
 
-const _fc = new V3(), _fv = new V3(), _fl = [];
+const _fc = new V3(), _fv = new V3(), _fe = new V3(), _fn = new V3(), _fl = [];
+// eyes-to-nose band on the head (head-local metres): brow height, under-nose height, depth forward, half width, end margin
+const FACE_BAND = [0.04, -0.04, 0.08, 0.075, 0.012];
 function updateFaceCensor() {
   camera.updateMatrixWorld();
   const H = rt.height || 1, tanH = Math.tan(camera.fov * Math.PI / 360);
@@ -2891,18 +2905,26 @@ function updateFaceCensor() {
   for (const n of npcs) {
     const hd = n.parts && n.parts.head; if (!hd) continue;
     hd.updateWorldMatrix(true, false);
-    _fc.set(0, RV[P.N].distanceTo(RV[P.H]), 0.017); hd.localToWorld(_fc);
+    const h0 = RV[P.N].distanceTo(RV[P.H]), FC = window.__fc || FACE_BAND;
+    _fc.set(0, h0, 0.017); hd.localToWorld(_fc);
+    // only when the face is toward the camera (a side view still shows the eyes)
+    _fe.set(0, 0, 1).transformDirection(hd.matrixWorld); camera.getWorldPosition(_fn).sub(_fc);
+    if (_fe.dot(_fn) < -0.25 * _fn.length()) continue;
     _fv.copy(_fc).applyMatrix4(camera.matrixWorldInverse);
     const depth = -_fv.z; if (depth < 0.15) continue;
-    _fv.copy(_fc).project(camera); if (Math.abs(_fv.x) > 1.4 || Math.abs(_fv.y) > 1.4) continue;
-    const Hc = window.innerHeight || 1;
-    const half = Math.max((0.135 + 0.04 / Math.max(depth, 0.3)) / (depth * tanH) * 0.5, 7 / Hc);   // head half-height in uv (y) units, never under ~7 css px
-    const block = Math.max(half / 3.2, 3.2 / Hc);                  // ~6 blocks across, never under ~3 css px
-    _fl.push([depth, _fv.x * 0.5 + 0.5, _fv.y * 0.5 + 0.5, half * 1.05, block]);
+    _fe.set(0, h0 + FC[0], FC[2]); hd.localToWorld(_fe).project(camera);   // brow line
+    _fn.set(0, h0 + FC[1], FC[2]); hd.localToWorld(_fn).project(camera);   // under the nose
+    if (Math.abs(_fe.x) > 1.4 || Math.abs(_fe.y) > 1.4) continue;
+    const Hc = window.innerHeight || 1, asp = rt.width / H;
+    const cx = (_fe.x + _fn.x) * 0.25 + 0.5, cy = (_fe.y + _fn.y) * 0.25 + 0.5;
+    let ax = (_fe.x - _fn.x) * 0.25 * asp, ay = (_fe.y - _fn.y) * 0.25;     // half-axis, aspect-corrected uv-y units
+    const m2u = 1 / (2 * depth * tanH), L = Math.hypot(ax, ay), want = Math.max(L, 5 / Hc) + FC[4] * m2u;
+    if (L < 1e-6) { ax = 0; ay = want; } else { ax *= want / L; ay *= want / L; }
+    _fl.push([depth, cx, cy, ax, ay, Math.max(FC[3] * m2u, 6 / Hc)]);
   }
   _fl.sort((a, b) => a[0] - b[0]);
   const F = postMat.uniforms.uFaces.value, N = Math.min(8, _fl.length);
-  for (let i = 0; i < N; i++) { F[i].set(_fl[i][1], _fl[i][2], _fl[i][3], _fl[i][4]); postMat.uniforms.uFaceD.value[i] = _fl[i][0]; }
+  for (let i = 0; i < N; i++) { F[i].set(_fl[i][1], _fl[i][2], _fl[i][3], _fl[i][4]); postMat.uniforms.uFaceD.value[i] = _fl[i][0]; postMat.uniforms.uFaceW.value[i] = _fl[i][5]; }
   postMat.uniforms.uFaceN.value = N;
 }
 
