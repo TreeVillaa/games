@@ -1624,6 +1624,20 @@ class NPC {
       p[ra] -= ex * 0.15; p[ra + 1] -= ey * 0.15; p[ra + 2] -= ez * 0.15;
     }
   }
+    // elbows/knees only fold one way, whatever pose the body is in: the forearm swings toward the front of the
+    // upper arm, the shin toward the back of the thigh ("front" = torso forward, made perpendicular to the bone)
+  hinge2(top, mid, end, sgn) {
+      const p = this.p, f = this.bz;
+      const t = top * 3, m = mid * 3, e = end * 3;
+      let ux = p[m] - p[t], uy = p[m + 1] - p[t + 1], uz = p[m + 2] - p[t + 2]; const ul = Math.hypot(ux, uy, uz) || 1e-6; ux /= ul; uy /= ul; uz /= ul;
+      const ud = ux * f.x + uy * f.y + uz * f.z;
+      let fx = f.x - ux * ud, fy = f.y - uy * ud, fz = f.z - uz * ud; const fl = Math.hypot(fx, fy, fz) || 1e-6; fx /= fl; fy /= fl; fz /= fl;
+      let vx = p[e] - p[m], vy = p[e + 1] - p[m + 1], vz = p[e + 2] - p[m + 2];
+      const along = vx * ux + vy * uy + vz * uz, dev = (vx * fx + vy * fy + vz * fz) * sgn;
+      if (dev < -0.004) { const k = (-0.004 - dev) * sgn;   // wrong-way bend: straighten it back through
+        p[e] += fx * k * 0.75; p[e + 1] += fy * k * 0.75; p[e + 2] += fz * k * 0.75;
+        p[m] -= fx * k * 0.25; p[m + 1] -= fy * k * 0.25; p[m + 2] -= fz * k * 0.25; }
+    }
   selfCollide() { // limbs can't pass through the torso or each other
     const p = this.p, s = this.s, o = this.origin, n3 = P.N * 3;
     const ax = o.x, ay = o.y, az = o.z, bxv = p[n3] - ax, byv = p[n3 + 1] - ay, bzv = p[n3 + 2] - az, bl = bxv * bxv + byv * byv + bzv * bzv || 1e-6;
@@ -1677,7 +1691,8 @@ class NPC {
         p[a] += dx * k; p[a + 1] += dy * k; p[a + 2] += dz * k;
         p[b] -= dx * k; p[b + 1] -= dy * k; p[b + 2] -= dz * k;
       }
-      if (it % 3 === 1) { this.frame(); this.limits(); this.selfCollide(); }
+      if (it % 2 === 0 && it < 9) { this.frame(); this.limits(); this.selfCollide();
+        this.hinge2(P.LS, P.LE, P.LH, 1); this.hinge2(P.RS, P.RE, P.RH, 1); this.hinge2(P.LP, P.LK, P.LF, -1); this.hinge2(P.RP, P.RK, P.RF, -1); }
       for (let i = 0; i < NP; i++) { const r = PRAD[i] * s; if (p[i * 3 + 1] < r) p[i * 3 + 1] = r; }
     }
     // hinge joints: knees bend forward, elbows bend backward
@@ -1688,21 +1703,6 @@ class NPC {
       const d = ((p[m] - cx) * f.x + (p[m + 1] - cy) * f.y + (p[m + 2] - cz) * f.z) * sign;
       if (d < 0.01) { const k = (0.01 - d) * sign * 0.6; p[m] += f.x * k; p[m + 1] += f.y * k; p[m + 2] += f.z * k; p[t] -= f.x * k * 0.3; p[t + 1] -= f.y * k * 0.3; p[t + 2] -= f.z * k * 0.3; p[e] -= f.x * k * 0.3; p[e + 1] -= f.y * k * 0.3; p[e + 2] -= f.z * k * 0.3; }
     };
-    // elbows/knees only fold one way, whatever pose the body is in: the forearm swings toward the front of the
-    // upper arm, the shin toward the back of the thigh ("front" = torso forward, made perpendicular to the bone)
-    const hinge2 = (top, mid, end, sgn) => {
-      const t = top * 3, m = mid * 3, e = end * 3;
-      let ux = p[m] - p[t], uy = p[m + 1] - p[t + 1], uz = p[m + 2] - p[t + 2]; const ul = Math.hypot(ux, uy, uz) || 1e-6; ux /= ul; uy /= ul; uz /= ul;
-      const ud = ux * f.x + uy * f.y + uz * f.z;
-      let fx = f.x - ux * ud, fy = f.y - uy * ud, fz = f.z - uz * ud; const fl = Math.hypot(fx, fy, fz) || 1e-6; fx /= fl; fy /= fl; fz /= fl;
-      let vx = p[e] - p[m], vy = p[e + 1] - p[m + 1], vz = p[e + 2] - p[m + 2];
-      const along = vx * ux + vy * uy + vz * uz, dev = (vx * fx + vy * fy + vz * fz) * sgn;
-      if (dev < -0.004) { const k = (-0.004 - dev) * sgn;   // wrong-way bend: straighten it back through
-        p[e] += fx * k * 0.75; p[e + 1] += fy * k * 0.75; p[e + 2] += fz * k * 0.75;
-        p[m] -= fx * k * 0.25; p[m + 1] -= fy * k * 0.25; p[m + 2] -= fz * k * 0.25; }
-      if (along < 0 && dev < 0.02) { /* folded back on itself */ }
-    };
-    for (let h = 0; h < 2; h++) { hinge2(P.LS, P.LE, P.LH, 1); hinge2(P.RS, P.RE, P.RH, 1); hinge2(P.LP, P.LK, P.LF, -1); hinge2(P.RP, P.RK, P.RF, -1); }
     // ground friction + resting
     let motion = 0;
     for (let i = 0; i < NP; i++) {
