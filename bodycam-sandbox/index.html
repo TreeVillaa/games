@@ -1174,6 +1174,10 @@ const PROXY = (() => {
   return T;
 })();
 const proxyMat = new THREE.MeshBasicMaterial({ visible: false });
+// player's arms: tactical gloves and multicam sleeves
+handSkin.color.set(0x3b3933); handSkin.roughness = 0.78; handSkin.sheen = 0.05; handSkin.normalMap = weaveTex; handSkin.normalScale.set(0.45, 0.45); handSkin.needsUpdate = true;
+nailMat.color.set(0x3b3933); nailMat.roughness = 0.78; nailMat.clearcoat = 0; nailMat.needsUpdate = true;
+M.sleeve.color.set(0xffffff); M.sleeve.map = camoTex(CAMO.multicam.cols, CAMO.multicam.scale, CAMO.multicam.key); M.sleeve.sheen = 0.25; M.sleeve.sheenColor.set(0x9a8f78); M.sleeve.normalMap = weaveTex; M.sleeve.normalScale.set(0.8, 0.8); M.sleeve.needsUpdate = true;
 function buildProxies() {
   const parts = {}, root = new THREE.Group();
   for (const seg of ["torso", "head", "uaL", "uaR", "faL", "faR", "hdL", "hdR", "thL", "thR", "shL", "shR", "ftL", "ftR"]) {
@@ -1731,10 +1735,10 @@ function fire() {
   SFX.shot();
   const adsK = lerp(1, 0.55, W.aim) * (1 + 0.4 * (vmS.run || 0));
   if (W.sprinting) W.runShot = timeNow;
-  rec.vz += 0.75 * adsK; rec.vrx += rr(14, 17) * adsK; rec.vy += 0.55 * adsK; rec.vrz += rr(-2.2, 1.2); rec.vry += rr(-1.2, 1.2);
-  rec.vKick += rr(1.5, 1.9); rec.vRoll += (Math.random() < 0.5 ? -1 : 1) * rr(0.9, 1.6); rec.vYaw += rr(-1.1, 0.5); rec.vCamY -= 0.35;
+  rec.vz += 0.95 * adsK; rec.vrx += rr(19, 24) * adsK; rec.vy += 0.7 * adsK; rec.vrz += rr(-3.4, 2.0) * adsK; rec.vry += rr(-2.2, 2.2) * adsK;
+  rec.vKick += rr(2.0, 2.6); rec.vRoll += (Math.random() < 0.5 ? -1 : 1) * rr(1.2, 2.2); rec.vYaw += rr(-1.5, 0.8); rec.vCamY -= 0.45;
   rec.trauma = Math.min(1, rec.trauma + 0.9);
-  player.pitch += 0.012 + Math.random() * 0.006; player.yaw += rr(-0.006, 0.006);
+  { const up = (0.02 + Math.random() * 0.01) * adsK, side = rr(-0.009, 0.007) * adsK; player.pitch += up; player.yaw += side; rec.climb = (rec.climb || 0) + up; rec.climbY = (rec.climbY || 0) + side; }
   // muzzle flash + light
   flash.visible = true; flash.rotation.z = rr(0, TAU); flash.scale.set(rr(1.0, 1.35), rr(1.0, 1.35), rr(1.1, 1.6)); W.flashS = flash.scale.x; flash.userData.front.rotation.z = rr(0, TAU);
   // world-space effects
@@ -2100,14 +2104,16 @@ function step(dt) {
   const spring = (x, v, k, c) => { v += (-k * x - c * v) * dt; return [x + v * dt, v]; };
   [rec.z, rec.vz] = spring(rec.z, rec.vz, 260, 22);
   [rec.y, rec.vy] = spring(rec.y, rec.vy, 240, 19);
-  [rec.rx, rec.vrx] = spring(rec.rx, rec.vrx, 300, 21);
+  [rec.rx, rec.vrx] = spring(rec.rx, rec.vrx, 340, 19);
   [rec.rz, rec.vrz] = spring(rec.rz, rec.vrz, 200, 18);
   [rec.ry, rec.vry] = spring(rec.ry, rec.vry, 200, 18);
-  [rec.camKick, rec.vKick] = spring(rec.camKick, rec.vKick, 180, 15);
+  [rec.camKick, rec.vKick] = spring(rec.camKick, rec.vKick, 200, 14);
   [rec.camRoll, rec.vRoll] = spring(rec.camRoll, rec.vRoll, 160, 14);
   [rec.camYaw, rec.vYaw] = spring(rec.camYaw, rec.vYaw, 160, 14);
   [rec.camY, rec.vCamY] = spring(rec.camY, rec.vCamY, 200, 16);
   rec.trauma = Math.max(0, rec.trauma - dt * 3.2);
+  // recoil control: the shooter drags most of the muzzle climb back down after each shot
+  if (rec.climb) { const b = rec.climb * Math.min(1, dt * 7); player.pitch -= b * 0.7; rec.climb -= b; const by = rec.climbY * Math.min(1, dt * 5); player.yaw -= by * 0.5; rec.climbY -= by; }
   // lean (Q/E, LB/RB, touch toggles): body tips at the waist, weighty spring with a little overshoot
   let leanIn = 0;
   if (state === "play" && !W.sprinting) leanIn = clamp((keys.KeyE ? 1 : 0) - (keys.KeyQ ? 1 : 0) + gp.lean + touchLean, -1, 1);
@@ -2124,7 +2130,7 @@ function step(dt) {
   const rEnd = W.rEmpty ? 2.12 : 2.05, rEnv = W.reloading ? smooth(W.rT / 0.35) * smooth((rEnd - W.rT) / 0.4) : 0;
   const idle = Math.sin(timeNow * 0.37) * 0.0025 + Math.sin(timeNow * 1.35) * 0.0012;
   camera.rotation.set(player.pitch - rec.camKick * 0.45 + shx - rEnv * 0.07 + idle + vmS.stepPitch, player.yaw + shy + rec.camYaw * 0.3 + rEnv * 0.025 + Math.sin(timeNow * 0.29) * 0.002,
-    Math.sin(player.bob) * 0.009 * bobA + rec.camRoll * 0.35 - rEnv * 0.03);
+    Math.sin(player.bob) * 0.013 * bobA + rec.camRoll * 0.4 - rEnv * 0.03);
   camera.position.y += rec.camY * 0.9 + vmS.stepY;
   camera.position.x += Math.cos(player.yaw) * Math.sin(lth) * LL; camera.position.z -= Math.sin(player.yaw) * Math.sin(lth) * LL;
   camera.position.y -= (1 - Math.cos(lth)) * LL;
@@ -2139,7 +2145,7 @@ function step(dt) {
   // look inertia: the gun trails behind fast turns
   const ly = (player.yaw - vmS.lastYaw) / Math.max(dt, 1e-4), lp = (player.pitch - vmS.lastPitch) / Math.max(dt, 1e-4);
   vmS.lastYaw = player.yaw; vmS.lastPitch = player.pitch;
-  const lk = 1 - Math.exp(-dt * 10);
+  const lk = 1 - Math.exp(-dt * 7);
   vmS.ly = lerp(vmS.ly, clamp(ly, -8, 8), lk); vmS.lp = lerp(vmS.lp, clamp(lp, -8, 8), lk);
   // movement in camera space
   const cr = Math.cos(player.yaw), sr = Math.sin(player.yaw);
@@ -2152,27 +2158,27 @@ function step(dt) {
   const drift = 1 - a * 0.25;
   _hp.x += (Math.sin(timeNow * 0.53) + Math.sin(timeNow * 1.17 + 2) * 0.5 + Math.sin(timeNow * 7.3) * 0.08) * 0.0032 * drift;
   _hp.y += (Math.sin(timeNow * 0.61 + 1) + Math.sin(timeNow * 1.43) * 0.5 + Math.sin(timeNow * 8.1 + 3) * 0.08) * 0.0028 * drift + vmS.stepY * 0.35;
-  _hp.x += Math.sin(player.bob) * 0.016 * bw + clamp(vmS.ly * 0.006, -0.028, 0.028) * inert - vRight * 0.0035 * inert;
-  _hp.y += -Math.abs(Math.cos(player.bob)) * 0.014 * bw + breath * 0.0014 * (1 - a * 0.15) - clamp(vmS.lp * 0.006, -0.025, 0.025) * inert - 0.05 * sp_;
-  _hp.z += vFwd * 0.004 * inert + 0.02 * sp_;
+  _hp.x += Math.sin(player.bob) * 0.026 * bw + clamp(vmS.ly * 0.011, -0.05, 0.05) * inert - vRight * 0.008 * inert;
+  _hp.y += -Math.abs(Math.cos(player.bob)) * 0.024 * bw + breath * 0.0018 * (1 - a * 0.15) - clamp(vmS.lp * 0.011, -0.045, 0.045) * inert - 0.05 * sp_;
+  _hp.z += vFwd * 0.008 * inert + 0.02 * sp_;
   _hp.y -= 0.06 * sp_; _hp.z += 0.11 * sp_;   // low ready: pulled in to the chest
   // running: arms pump and the hands never settle
   const rk = vmS.run || 0, rt = timeNow;
   const shkX = (Math.sin(rt * 13.1) + Math.sin(rt * 21.7 + 1) * 0.6 + Math.sin(rt * 31.3 + 2) * 0.3) * 0.0035 * rk;
   const shkY = (Math.sin(rt * 11.3 + 3) + Math.sin(rt * 19.9) * 0.6 + Math.sin(rt * 29.1 + 1) * 0.3) * 0.0035 * rk;
   _hp.x += shkX + Math.sin(player.bob) * 0.012 * rk; _hp.y += shkY - Math.abs(Math.cos(player.bob)) * 0.016 * rk;
-  _w.set(rl.r.x + shkY * 6 - 0.3 * sp_ + breath2 * 0.006 * (1 - a * 0.1) + Math.sin(timeNow * 0.83 + 0.4) * 0.004 * a - clamp(vmS.lp * 0.035, -0.12, 0.12) * inert + Math.cos(player.bob * 2) * 0.012 * bw - 0.42 * sp_,
-    rl.r.y + shkX * 5 - clamp(vmS.ly * 0.035, -0.14, 0.14) * inert + 0.08 * sp_,
-    rl.r.z + Math.sin(player.bob) * 0.022 * bw - vRight * 0.022 * inert + clamp(vmS.ly * 0.02, -0.08, 0.08) * inert + 0.1 * sp_ + Math.sin(player.bob) * 0.05 * rk);
+  _w.set(rl.r.x + shkY * 6 - 0.3 * sp_ + breath2 * 0.006 * (1 - a * 0.1) + Math.sin(timeNow * 0.83 + 0.4) * 0.004 * a - clamp(vmS.lp * 0.06, -0.2, 0.2) * inert + Math.cos(player.bob * 2) * 0.02 * bw - 0.42 * sp_,
+    rl.r.y + shkX * 5 - clamp(vmS.ly * 0.06, -0.24, 0.24) * inert + Math.sin(player.bob) * 0.03 * bw + 0.08 * sp_,
+    rl.r.z + Math.sin(player.bob) * 0.04 * bw - vRight * 0.045 * inert + clamp(vmS.ly * 0.035, -0.14, 0.14) * inert + 0.1 * sp_ + Math.sin(player.bob) * 0.05 * rk);
   // second-order follow: a little overshoot and settle instead of rigid motion
-  const kp = W.reloading ? 420 : lerp(300, 190, a), cp = 2 * Math.sqrt(kp) * lerp(0.72, 0.6, a);
+  const kp = W.reloading ? 420 : lerp(150, 120, a), cp = 2 * Math.sqrt(kp) * lerp(0.56, 0.5, a);
   for (const [x, v, tgt] of [[vmS.p, vmS.pv, _hp], [vmS.r, vmS.rv, _w]]) {
     v.x += (kp * (tgt.x - x.x) - cp * v.x) * dt; v.y += (kp * (tgt.y - x.y) - cp * v.y) * dt; v.z += (kp * (tgt.z - x.z) - cp * v.z) * dt;
     x.addScaledVector(v, dt);
   }
   holder.position.copy(vmS.p);
   kick.position.set(KICK_PIVOT.x, KICK_PIVOT.y + rec.y * 1.4, KICK_PIVOT.z + rec.z * 1.5);
-  kick.rotation.set(rec.rx * 0.55, rec.ry * 0.35, rec.rz * 0.4);
+  kick.rotation.set(rec.rx * 0.62, rec.ry * 0.45, rec.rz * 0.5);
   holder.position.x += (Math.random() - 0.5) * 0.004 * tr; holder.position.y += (Math.random() - 0.5) * 0.004 * tr;
   holder.rotation.set(vmS.r.x, vmS.r.y, vmS.r.z + clamp(lean.v * 0.035, -0.08, 0.08));
   rIndex.position.z = Math.sin(W.trigT * Math.PI) * 0.0035;
