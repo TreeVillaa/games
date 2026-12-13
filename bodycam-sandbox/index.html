@@ -62,6 +62,8 @@
   .tb.lean { width: 54px; height: 54px; font-size: 20px; bottom: calc(max(26px, env(safe-area-inset-bottom)) + 92px); }
   #tLeanL { right: calc(max(22px, env(safe-area-inset-right)) + 182px); }
   #tLeanR { right: calc(max(22px, env(safe-area-inset-right)) + 118px); }
+  #tSprint { width: 74px; height: 50px; border-radius: 14px; font-size: 12px; left: max(16px, env(safe-area-inset-left)); bottom: calc(max(26px, env(safe-area-inset-bottom)) + 150px); }
+  #tSprint.on { background: rgba(80,200,255,.4); border-color: #7fd8ff; }
   .tb.lean.on { background: rgba(255,210,63,.42); border-color: #ffd23f; }
   #tAim.on { background: rgba(255,210,63,.42); border-color: #ffd23f; }
   #tReload { width: 62px; height: 62px; right: calc(max(22px, env(safe-area-inset-right)) + 18px); bottom: calc(max(34px, env(safe-area-inset-bottom)) + 112px); }
@@ -121,6 +123,7 @@
   <div class="tb" id="tCancel">✕</div>
   <div class="tb" id="tNpc">＋ NPC</div>
   <div class="tb" id="tClear">CLEAR</div>
+  <div class="tb" id="tSprint">SPRINT</div>
   <div class="tb lean" id="tLeanL">◣</div>
   <div class="tb lean" id="tLeanR">◢</div>
 </div>
@@ -130,9 +133,9 @@
   <div class="title">BODYCAM <span>SANDBOX</span></div>
   <div class="sub">A flat steel sandbox under a clear day sky. You carry a Glock 19 built from the real specs. Spawn people anywhere and test it out.</div>
   <button class="btn" id="playBtn">PLAY</button>
-  <div class="hint">👆 Touch: left side moves, drag right side to look, <b>FIRE</b>, <b>AIM</b>, <b>R</b> reload, <b>◣ ◢</b> lean, <b>＋ NPC</b> to place people</div>
-  <div class="hint">🎮 Controller: left stick move, right stick look, <b>A</b>/<b>RT</b> shoot, <b>LT</b> aim, <b>X</b> reload, <b>LB</b>/<b>RB</b> lean, <b>Y</b> place NPC, <b>View</b> clear, <b>Start</b> pause. Press <b>A</b> to start.</div>
-  <div class="hint">⌨️ Keyboard: WASD, mouse, click shoot, right-click aim, R reload, Q/E lean, F place NPC, C clear</div>
+  <div class="hint">👆 Touch: left side moves, drag right side to look, <b>FIRE</b>, <b>AIM</b>, <b>R</b> reload, <b>◣ ◢</b> lean, <b>SPRINT</b> (push the stick forward), <b>＋ NPC</b> to place people</div>
+  <div class="hint">🎮 Controller: left stick move, right stick look, <b>A</b>/<b>RT</b> shoot, <b>LT</b> aim, <b>X</b> reload, <b>LB</b>/<b>RB</b> lean, click <b>L3</b> sprint, <b>Y</b> place NPC, <b>View</b> clear, <b>Start</b> pause. Press <b>A</b> to start.</div>
+  <div class="hint">⌨️ Keyboard: WASD, mouse, click shoot, right-click aim, R reload, Shift sprint, Q/E lean, F place NPC, C clear</div>
 </div>
 
 <div class="overlay hidden" id="pause">
@@ -490,6 +493,7 @@ function initAudio() {
   const conv = AC.createConvolver(), len = AC.sampleRate * 2.2, ir = AC.createBuffer(2, len, AC.sampleRate);
   for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) { const t = i / AC.sampleRate; d[i] = (Math.random() * 2 - 1) * Math.exp(-t * 3.2) * (t < 0.012 ? t / 0.012 : 1); } }
   conv.buffer = ir; revIn = AC.createGain(); revIn.gain.value = 0.32; revIn.connect(conv); conv.connect(master);
+  setTimeout(() => { if (!shotBufs) shotBufs = [0, 1, 2, 3].map(makeShotBuffer); }, 0);
 }
 function nz(t, dur, type, f0, f1, vol, q = 0.7, rev = 0) {
   const s = AC.createBufferSource(); s.buffer = noiseBuf; s.playbackRate.value = rr(0.9, 1.1);
@@ -504,14 +508,52 @@ function tone(t, dur, f0, f1, vol, type = "sine") {
   const g = AC.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.05);
 }
+// ---- Glock 19 report, rendered offline from its physical parts:
+// a 3-5 ms muzzle-blast pressure pulse (energy peaking ~0.5-2 kHz, spread over the whole band), a low chest punch,
+// the slide unlocking/slamming home, a faint outdoor tail - then through a cheap body-cam mic that clips.
+function biq(type, f, Q, sr) {   // RBJ biquad, returns an in-place filter for Float32Arrays
+  const w = 2 * Math.PI * f / sr, c = Math.cos(w), sn = Math.sin(w), al = sn / (2 * Q);
+  let b0, b1, b2, a0, a1, a2;
+  if (type === "lp") { b0 = (1 - c) / 2; b1 = 1 - c; b2 = b0; }
+  else if (type === "hp") { b0 = (1 + c) / 2; b1 = -(1 + c); b2 = b0; }
+  else { b0 = al; b1 = 0; b2 = -al; }
+  a0 = 1 + al; a1 = -2 * c; a2 = 1 - al;
+  return x => { let x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (let i = 0; i < x.length; i++) { const x0 = x[i], y0 = (b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2) / a0; x2 = x1; x1 = x0; y2 = y1; y1 = y0; x[i] = y0; } return x; };
+}
+function makeShotBuffer(variant) {
+  const sr = AC.sampleRate, N = Math.floor(sr * 1.5), out = new Float32Array(N);
+  const rnd = (() => { let z = 1234567 + variant * 7919; return () => ((z = (z * 16807) % 2147483647) / 2147483647) * 2 - 1; })();
+  const layer = (dur, fn) => { const n = Math.min(N, Math.floor(sr * dur)), a = new Float32Array(N); for (let i = 0; i < n; i++) a[i] = fn(i / sr); return a; };
+  const add = (a, g, off = 0) => { const o = Math.floor(off * sr); for (let i = 0; i + o < N; i++) out[i + o] += a[i] * g; };
+  // 1) blast pressure wave (Friedlander-like): sharp positive spike, then a negative suction phase
+  const tau = 0.0011 + variant * 0.00008;
+  add(layer(0.012, t => (1 - t / tau) * Math.exp(-1.5 * t / tau)), 1.0);
+  // 2) broadband blast noise, strongest 0.5-2 kHz, ~4 ms
+  let bn = layer(0.03, t => rnd() * Math.exp(-t / 0.0042)); biq("bp", 1100, 0.6, sr)(bn); add(bn, 2.2);
+  let hn = layer(0.012, t => rnd() * Math.exp(-t / 0.0016)); biq("hp", 3500, 0.7, sr)(hn); add(hn, 0.9);
+  // 3) low punch of the expanding gas + body: falling 140 -> 55 Hz
+  let ph = 0; add(layer(0.2, t => { ph += 2 * Math.PI * (55 + 85 * Math.exp(-t / 0.02)) / sr; return Math.sin(ph) * Math.exp(-t / 0.05); }), 0.42);
+  let lb = layer(0.4, t => rnd() * Math.exp(-t / 0.055)); biq("lp", 700, 0.7, sr)(lb); add(lb, 1.1);
+  // 4) slide: unlock clack at ~12 ms, slam into battery at ~45 ms (metal resonances)
+  const clack = (amp, f1) => layer(0.06, t => (Math.sin(2 * Math.PI * f1 * t) * 0.6 + Math.sin(2 * Math.PI * f1 * 1.51 * t) * 0.3 + Math.sin(2 * Math.PI * f1 * 2.23 * t) * 0.2 + rnd() * 0.4) * Math.exp(-t / 0.011) * amp);
+  add(clack(0.12, 2650 + variant * 60), 1, 0.012); add(clack(0.2, 2150 + variant * 40), 1, 0.046);
+  // 5) outdoor tail: rolling low rumble, two far reflections off the horizon
+  let tl = layer(1.4, t => rnd() * Math.exp(-t / 0.33) * Math.min(1, t / 0.03)); biq("lp", 1100, 0.6, sr)(tl); add(tl, 0.22, 0.02);
+  for (const [d, g] of [[0.21 + variant * 0.01, 0.12], [0.5, 0.06]]) { let e = layer(0.25, t => rnd() * Math.exp(-t / 0.05)); biq("lp", 900, 0.7, sr)(e); add(e, g, d); }
+  // 6) body-cam mic: overdriven capsule (soft then hard clip), tiny diaphragm (no deep lows, rolled-off top)
+  for (let i = 0; i < N; i++) { const v = Math.tanh(out[i] * 3.2); out[i] = Math.max(-0.93, Math.min(0.93, v * 1.05)); }
+  biq("hp", 85, 0.7, sr)(out); biq("lp", 8500, 0.7, sr)(out);
+  let pk = 0; for (let i = 0; i < N; i++) pk = Math.max(pk, Math.abs(out[i])); for (let i = 0; i < N; i++) out[i] *= 0.98 / pk;
+  const buf = AC.createBuffer(1, N, sr); buf.copyToChannel(out, 0); return buf;
+}
+let shotBufs = null;
 const SFX = {
   shot() { if (!AC) return; const t = AC.currentTime;
-    nz(t, 0.05, "highpass", 2500, 2500, 1.4, 0.5, 0.6);           // supersonic crack
-    nz(t, 0.42, "lowpass", 7000, 380, 1.5, 0.8, 1.0);             // blast body
-    tone(t, 0.16, 160, 42, 1.3);                                  // chest thump
-    nz(t + 0.028, 0.035, "bandpass", 3200, 2600, 0.22, 3);        // slide cycling
-    nz(t + 0.055, 0.03, "bandpass", 2400, 2000, 0.16, 3);
-    nz(t + 0.33, 0.6, "lowpass", 1400, 300, 0.12, 0.7);           // distant slap-back
+    if (!shotBufs) shotBufs = [0, 1, 2, 3].map(makeShotBuffer);
+    const src = AC.createBufferSource(); src.buffer = shotBufs[(Math.random() * shotBufs.length) | 0]; src.playbackRate.value = rr(0.96, 1.04);
+    const g = AC.createGain(); g.gain.value = 1.15; src.connect(g); g.connect(master);
+    const r = AC.createGain(); r.gain.value = 0.18; g.connect(r); r.connect(revIn);
+    src.start(t);
   },
   dry() { if (!AC) return; const t = AC.currentTime; nz(t, 0.025, "bandpass", 3800, 3000, 0.35, 4); tone(t, 0.03, 2200, 1800, 0.05, "square"); },
   click(f = 2600, v = 0.3) { if (!AC) return; const t = AC.currentTime; nz(t, 0.03, "bandpass", f, f * 0.8, v, 4); tone(t, 0.025, f * 0.7, f * 0.6, v * 0.15, "triangle"); },
@@ -732,7 +774,7 @@ function buildGlock() {
   const ss = new THREE.Shape();
   ss.moveTo(-0.0118, -0.012); ss.lineTo(0.0118, -0.012); ss.lineTo(0.0118, 0.0095); ss.lineTo(0.0074, 0.0153);
   ss.lineTo(-0.0074, 0.0153); ss.lineTo(-0.0118, 0.0095); ss.closePath();
-  const sg = new THREE.ExtrudeGeometry(ss, { depth: 0.172, bevelEnabled: true, bevelThickness: 0.001, bevelSize: 0.0007, bevelSegments: 2, curveSegments: 4 });
+  const sg = new THREE.ExtrudeGeometry(ss, { depth: 0.172, bevelEnabled: true, bevelThickness: 0.0014, bevelSize: 0.0011, bevelSegments: 4, curveSegments: 6 });
   sg.translate(0, 0, -0.173);
   { // Gen5 front bevel: the lower slide flanks taper in toward the muzzle
     const p = sg.attributes.position;
@@ -778,19 +820,43 @@ function buildGlock() {
   const fs = new THREE.Shape();
   fs.moveTo(0.160, -0.0118); fs.lineTo(0.160, -0.0225); fs.quadraticCurveTo(0.159, -0.026, 0.155, -0.026);
   fs.lineTo(0.086, -0.026); fs.quadraticCurveTo(0.088, -0.052, 0.072, -0.0585); fs.lineTo(0.040, -0.0585);
-  fs.quadraticCurveTo(0.030, -0.058, 0.027, -0.050); fs.lineTo(0.004, -0.1035);
-  fs.quadraticCurveTo(0.004, -0.1075, -0.001, -0.108); fs.lineTo(-0.045, -0.108);
-  fs.quadraticCurveTo(-0.049, -0.1075, -0.048, -0.103); fs.lineTo(-0.012, -0.024);
+  fs.quadraticCurveTo(0.030, -0.058, 0.027, -0.050); fs.lineTo(uFront(-0.047), -0.047);
+  fs.lineTo(uRear(-0.047) + 0.004, -0.047); fs.lineTo(-0.012, -0.024);
   fs.quadraticCurveTo(-0.0135, -0.016, -0.0175, -0.0145); fs.quadraticCurveTo(-0.019, -0.013, -0.0125, -0.0118); fs.lineTo(0.160, -0.0118);
   const hole = new THREE.Path();
   hole.moveTo(0.078, -0.0285); hole.quadraticCurveTo(0.080, -0.050, 0.068, -0.0525); hole.lineTo(0.045, -0.0525);
   hole.quadraticCurveTo(0.036, -0.052, 0.036, -0.044); hole.lineTo(0.040, -0.0285); hole.lineTo(0.078, -0.0285);
   fs.holes.push(hole);
-  const fg = new THREE.ExtrudeGeometry(fs, { depth: 0.026, bevelEnabled: true, bevelThickness: 0.0018, bevelSize: 0.0012, bevelSegments: 2, curveSegments: 8 });
-  fg.translate(0, 0, -0.013); fg.rotateY(Math.PI / 2);
+  const fg = new THREE.ExtrudeGeometry(fs, { depth: 0.0255, bevelEnabled: true, bevelThickness: 0.0022, bevelSize: 0.0016, bevelSegments: 4, curveSegments: 10 });
+  fg.translate(0, 0, -0.01275); fg.rotateY(Math.PI / 2);
   // planar UVs for stippling
   { const p = fg.attributes.position, uv = fg.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getZ(i) * 30 + p.getX(i) * 30, p.getY(i) * 30); }
   gun.add(new THREE.Mesh(fg, M.frame));
+  // grip: horizontal slices of a rounded box (superellipse) following the raked front and back straps,
+  // slim at the top, palm swell mid-way, flared Gen5 mag well at the bottom
+  {
+    const rings = 26, segs = 40, pos = [], uv = [], idx = [];
+    for (let r = 0; r <= rings; r++) {
+      const k = r / rings, v = lerp(-0.027, -0.1085, k);
+      const uf = uFront(v) + 0.001, ub = uRear(v) - 0.0005, uc = (uf + ub) / 2, hd = (uf - ub) / 2;
+      const swell = Math.sin(Math.PI * clamp((k - 0.2) / 0.7, 0, 1)) * 0.0011 - (1 - smooth(k / 0.2)) * 0.0012;
+      const flare = smooth((k - 0.86) / 0.14) * 0.0022;
+      const hw = 0.0142 + swell + flare;
+      let per = 0, px = 0, pz = 0;
+      for (let i = 0; i <= segs; i++) {
+        const a = i / segs * TAU, ca = Math.cos(a), sa = Math.sin(a);
+        const n = sa > 0 ? 3.0 : 3.6;   // front strap rounder, back strap squarer
+        const x = Math.sign(ca) * Math.pow(Math.abs(ca), 2 / n) * hw, u = Math.sign(sa) * Math.pow(Math.abs(sa), 2 / n) * hd;
+        if (i) per += Math.hypot(x - px, u - pz); px = x; pz = u;
+        pos.push(x, v, -(uc + u)); uv.push(per * 32, v * 32);
+      }
+    }
+    for (let r = 0; r < rings; r++) for (let i = 0; i < segs; i++) { const a = r * (segs + 1) + i, b = a + segs + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+    const gg = new THREE.BufferGeometry(); gg.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); gg.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    gg.setIndex(idx); gg.computeVertexNormals();
+    gun.add(new THREE.Mesh(gg, M.frame));
+    // smooth backstrap + beavertail transition into the frame
+  }
   // rail grooves, pins, slide stop, takedown, mag release
   for (const sd of [-1, 1]) box(0.0008, 0.0012, 0.058, M.dark, sd * 0.0150, -0.0205, -0.128, gun);
   for (const [u, v] of [[0.050, -0.019], [0.085, -0.019], [-0.004, -0.017]]) {
@@ -805,7 +871,6 @@ function buildGlock() {
   box(0.031, 0.0022, 0.0042, M.dark, 0, -0.0264, -0.112, gun);
   for (const sd of [-1, 1]) box(0.0022, 0.0018, 0.066, M.poly, sd * 0.0148, -0.0254, -0.12, gun);
   // flared Gen5 mag well
-  for (const sd of [-1, 1]) { const f = box(0.0024, 0.006, 0.05, M.poly, sd * 0.0146, -0.1015, 0.017, gun); f.rotation.x = -0.09; f.rotation.z = sd * 0.25; }
   // frame logo + serial plate
   const logo = markTex([["GLOCK", 6, 66, 96, 900, "Arial Black, Arial, sans-serif"]]);
   markDecal(gun, logo, 0.026, 0.0065, -0.0161, -0.042, 0.004, -1, 0x2f3033, 1).rotation.z = 0.0;
@@ -1794,6 +1859,8 @@ const EYE = 1.68;
 const W = { cap: 12, mag: 12, slideLocked: false, reloading: false, rT: 0, rEmpty: false, magDropped: false, magShown: false, inserted: false, released: false,
   last: -1, aim: 0, aimHeld: false, aimToggle: false, slideT: 1, flashT: 1, wisp: 0, wispT: 0, trigT: 1 };
 const lean = { x: 0, v: 0, last: 0 }; let touchLean = 0;
+let sprintLatch = false, sprintIdle = 0, sprintArmed = 0, sprintRan = false;
+function setSprintLatch(v) { sprintLatch = v; sprintArmed = 0; sprintIdle = 0; sprintRan = false; const el = document.getElementById("tSprint"); if (el) el.classList.toggle("on", v); }
 const rec = { z: 0, vz: 0, y: 0, vy: 0, rx: 0, vrx: 0, rz: 0, vrz: 0, ry: 0, vry: 0, camKick: 0, vKick: 0, camRoll: 0, vRoll: 0, camYaw: 0, vYaw: 0, camY: 0, vCamY: 0, trauma: 0 };
 let state = "loading", placing = false, timeNow = 0, fx = true;
 const hitMarker = $("hit");
@@ -1824,7 +1891,8 @@ function fire() {
   if (W.mag === 0) W.slideLocked = true;
   updateAmmo();
   SFX.shot();
-  const adsK = lerp(1, 0.55, W.aim);
+  const adsK = lerp(1, 0.55, W.aim) * (1 + 0.4 * (vmS.run || 0));
+  if (W.sprinting) W.runShot = timeNow;
   rec.vz += 0.75 * adsK; rec.vrx += rr(14, 17) * adsK; rec.vy += 0.55 * adsK; rec.vrz += rr(-2.2, 1.2); rec.vry += rr(-1.2, 1.2);
   rec.vKick += rr(1.5, 1.9); rec.vRoll += (Math.random() < 0.5 ? -1 : 1) * rr(0.9, 1.6); rec.vYaw += rr(-1.1, 0.5); rec.vCamY -= 0.35;
   rec.trauma = Math.min(1, rec.trauma + 0.9);
@@ -1850,7 +1918,7 @@ function fire() {
   c.w.set(rr(-30, 30), rr(-10, 10), rr(15, 40));
   smoke.spawn(_ep, _w.set(0, 0.3, 0).add(player.vel), 0.02, 0.12, 0.8, 0.25, 0.3, 2);
   // the bullet
-  const spread = lerp(0.006, 0.0012, W.aim) + Math.min(player.vel.length() * 0.002, 0.01);
+  const spread = lerp(0.006, 0.0012, W.aim) + Math.min(player.vel.length() * 0.002, 0.01) + (vmS.run || 0) * 0.055;
   camera.getWorldPosition(_o);
   _d.add(_v.set(rr(-1, 1), rr(-1, 1), rr(-1, 1)).multiplyScalar(spread)).normalize();
   ray.set(_o, _d); ray.far = 300;
@@ -2022,6 +2090,7 @@ tbtn("tCancel", () => setPlacing(false));
 tbtn("tClear", () => clearNPCs());
 function setTouchLean(d) { touchLean = touchLean === d ? 0 : d; $("tLeanL").classList.toggle("on", touchLean < 0); $("tLeanR").classList.toggle("on", touchLean > 0); }
 tbtn("tLeanL", () => setTouchLean(-1));
+tbtn("tSprint", () => setSprintLatch(!sprintLatch));
 tbtn("tLeanR", () => setTouchLean(1));
 $("pauseBtn").addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); pauseGame(); });
 
@@ -2060,7 +2129,7 @@ function pollPad(dt) {
     if (pressed(8)) clearNPCs();
     out.lean = (b(5) ? 1 : 0) - (b(4) ? 1 : 0);
     if (pressed(9)) pauseGame();
-    input.sprint = b(10);
+    if (pressed(10)) setSprintLatch(!sprintLatch);
   }
   padPrev = gp.buttons.map((_, i) => b(i));
   return out;
@@ -2164,8 +2233,14 @@ function step(dt) {
     if (keys.KeyW || keys.ArrowUp) my -= 1; if (keys.KeyS || keys.ArrowDown) my += 1;
     if (keys.KeyA || keys.ArrowLeft) mx -= 1; if (keys.KeyD || keys.ArrowRight) mx += 1;
     const ml = Math.hypot(mx, my); if (ml > 1) { mx /= ml; my /= ml; }
-    const sprint = (keys.ShiftLeft || input.sprint) && W.aim < 0.3 && my < -0.3;
+    if (sprintLatch) {   // latch stays until you've run and then stop (or never start within 3 s)
+      sprintArmed += dt;
+      if (my > -0.3 || ml < 0.3) { sprintIdle += dt; if ((W.sprinting || sprintRan) && sprintIdle > 0.3 || sprintArmed > 3 && !sprintRan) setSprintLatch(false); }
+      else { sprintIdle = 0; sprintRan = true; }
+    }
+    const sprint = (keys.ShiftLeft || keys.ShiftRight || sprintLatch) && my < -0.3 && !W.reloading;
     W.sprinting = sprint && ml > 0.3;
+    vmS.run = lerp(vmS.run || 0, W.sprinting ? 1 : 0, 1 - Math.exp(-dt * 6));
     const speed = (sprint ? 5.6 : 3.3) * lerp(1, 0.75, W.aim) * (1 - 0.4 * Math.abs(lean.x));
     const fx_ = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
     const tvx = (rx * mx - fx_ * my) * speed, tvz = (rz * mx - fz * my) * speed;
@@ -2177,7 +2252,7 @@ function step(dt) {
     const sp = Math.hypot(player.vel.x, player.vel.z);
     player.bob += sp * dt * 2.1; player.bobAmt = lerp(player.bobAmt, clamp(sp / 3.3, 0, 1.4), Math.min(1, dt * 8));
     // aim
-    const wantAim = (W.aimHeld || W.aimToggle || gp.aim) && !W.reloading && !placing;
+    const wantAim = (W.aimHeld || W.aimToggle || gp.aim) && !W.reloading && !placing && !W.sprinting;   // can't aim on the run
     W.aim = clamp(W.aim + (wantAim ? 1 : -1) * dt * 4.8, 0, 1);
     document.body.classList.toggle("aiming", W.aim > 0.6);
   }
@@ -2229,19 +2304,26 @@ function step(dt) {
   // movement in camera space
   const cr = Math.cos(player.yaw), sr = Math.sin(player.yaw);
   const vRight = player.vel.x * cr - player.vel.z * sr, vFwd = -(player.vel.x * sr + player.vel.z * cr);
-  vmS.sprint = lerp(vmS.sprint, state === "play" && W.sprinting && !W.reloading ? 1 : 0, 1 - Math.exp(-dt * 7));
+  const shotOnRun = timeNow - (W.runShot ?? -9) < 0.55;
+  vmS.sprint = lerp(vmS.sprint, state === "play" && W.sprinting && !W.reloading ? (shotOnRun ? 0.15 : 1) : 0, 1 - Math.exp(-dt * (shotOnRun ? 16 : 6)));
   const sp_ = vmS.sprint * (1 - a), inert = 1 - a * 0.3;
   const breath = Math.sin(timeNow * 1.35), breath2 = Math.sin(timeNow * 0.71 + 1.3);
   _hp.lerpVectors(HIP, ADS, a).add(rl.p);
   const drift = 1 - a * 0.25;
   _hp.x += (Math.sin(timeNow * 0.53) + Math.sin(timeNow * 1.17 + 2) * 0.5 + Math.sin(timeNow * 7.3) * 0.08) * 0.0032 * drift;
   _hp.y += (Math.sin(timeNow * 0.61 + 1) + Math.sin(timeNow * 1.43) * 0.5 + Math.sin(timeNow * 8.1 + 3) * 0.08) * 0.0028 * drift + vmS.stepY * 0.35;
-  _hp.x += Math.sin(player.bob) * 0.016 * bw + clamp(vmS.ly * 0.006, -0.028, 0.028) * inert - vRight * 0.0035 * inert - 0.035 * sp_;
+  _hp.x += Math.sin(player.bob) * 0.016 * bw + clamp(vmS.ly * 0.006, -0.028, 0.028) * inert - vRight * 0.0035 * inert;
   _hp.y += -Math.abs(Math.cos(player.bob)) * 0.014 * bw + breath * 0.0014 * (1 - a * 0.15) - clamp(vmS.lp * 0.006, -0.025, 0.025) * inert - 0.05 * sp_;
   _hp.z += vFwd * 0.004 * inert + 0.02 * sp_;
-  _w.set(rl.r.x + breath2 * 0.006 * (1 - a * 0.1) + Math.sin(timeNow * 0.83 + 0.4) * 0.004 * a - clamp(vmS.lp * 0.035, -0.12, 0.12) * inert + Math.cos(player.bob * 2) * 0.012 * bw - 0.42 * sp_,
-    rl.r.y - clamp(vmS.ly * 0.035, -0.14, 0.14) * inert + 0.55 * sp_,
-    rl.r.z + Math.sin(player.bob) * 0.022 * bw - vRight * 0.022 * inert + clamp(vmS.ly * 0.02, -0.08, 0.08) * inert + 0.3 * sp_);
+  _hp.y -= 0.06 * sp_; _hp.z += 0.11 * sp_;   // low ready: pulled in to the chest
+  // running: arms pump and the hands never settle
+  const rk = vmS.run || 0, rt = timeNow;
+  const shkX = (Math.sin(rt * 13.1) + Math.sin(rt * 21.7 + 1) * 0.6 + Math.sin(rt * 31.3 + 2) * 0.3) * 0.0035 * rk;
+  const shkY = (Math.sin(rt * 11.3 + 3) + Math.sin(rt * 19.9) * 0.6 + Math.sin(rt * 29.1 + 1) * 0.3) * 0.0035 * rk;
+  _hp.x += shkX + Math.sin(player.bob) * 0.012 * rk; _hp.y += shkY - Math.abs(Math.cos(player.bob)) * 0.016 * rk;
+  _w.set(rl.r.x + shkY * 6 - 0.3 * sp_ + breath2 * 0.006 * (1 - a * 0.1) + Math.sin(timeNow * 0.83 + 0.4) * 0.004 * a - clamp(vmS.lp * 0.035, -0.12, 0.12) * inert + Math.cos(player.bob * 2) * 0.012 * bw - 0.42 * sp_,
+    rl.r.y + shkX * 5 - clamp(vmS.ly * 0.035, -0.14, 0.14) * inert + 0.08 * sp_,
+    rl.r.z + Math.sin(player.bob) * 0.022 * bw - vRight * 0.022 * inert + clamp(vmS.ly * 0.02, -0.08, 0.08) * inert + 0.1 * sp_ + Math.sin(player.bob) * 0.05 * rk);
   // second-order follow: a little overshoot and settle instead of rigid motion
   const kp = W.reloading ? 420 : lerp(300, 190, a), cp = 2 * Math.sqrt(kp) * lerp(0.72, 0.6, a);
   for (const [x, v, tgt] of [[vmS.p, vmS.pv, _hp], [vmS.r, vmS.rv, _w]]) {
@@ -2325,6 +2407,7 @@ function updateFaceCensor() {
 }
 
 function render() {
+  if (window.__bcRender) { window.__bcRender(renderer); return; }   // test hook: custom inspection renders
   updateFaceCensor();
   postMat.uniforms.uTime.value = timeNow; postMat.uniforms.uFx.value = fx ? 1 : 0;
   renderer.setRenderTarget(rt); renderer.render(scene, camera);
@@ -2366,7 +2449,7 @@ state = "menu"; setFocus(0);
 $("loading").classList.add("hidden");
 requestAnimationFrame(loop);
 
-window.__bc = { npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
+window.__bc = { buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
   setFx(v) { fx = v; } };
 </script>
 <script type="text/plain" id="three-lib">/**
