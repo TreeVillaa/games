@@ -1462,7 +1462,7 @@ class Muscle extends CANNON.Constraint {
     const qd = this.wq || cq(this.bodyA, _q2).multiply(this.rel);
     cq(this.bodyB, _q3).invert(); _q4.copy(qd).multiply(_q3); if (_q4.w < 0) { _q4.x = -_q4.x; _q4.y = -_q4.y; _q4.z = -_q4.z; _q4.w = -_q4.w; }
     const sn = Math.hypot(_q4.x, _q4.y, _q4.z); let k = 0;
-    if (sn > 1e-7) { k = 2 * Math.atan2(sn, _q4.w) / sn * this.gain; const m = sn * k; if (m > 14) k *= 14 / m; }
+    if (sn > 1e-7) { k = 2 * Math.atan2(sn, _q4.w) / sn * this.gain; const m = sn * k, mx = this.gain > 20 ? 25 : 14; if (m > mx) k *= mx / m; }
     const J = this.tmax * PHYS_DT;
     this.eqs[0].target = _q4.x * k; this.eqs[1].target = _q4.y * k; this.eqs[2].target = _q4.z * k;
     for (const e of this.eqs) { e.maxForce = J; e.minForce = -J; }
@@ -1572,7 +1572,7 @@ class Rag {
     this.wT = Array.from({ length: NJ }, () => null);                        // or a world-space target for the child
     this.str = new Float32Array(NJ);                                          // 0..1 per joint
     this.mus.forEach((m, j) => { m.rel = this.rel[j]; });
-    this.sup = 0; this.hT = 0.98 * s; this.supX = 0; this.supZ = 0; this.supK = 0; this.supD = 5; this.supA = 1.5; this.supW = 0.8; this.supZone = 0; this.upQ = new THREE.Quaternion(); this.chQ = new THREE.Quaternion();
+    this.sup = 0; this.hT = 0.98 * s; this.supX = 0; this.supZ = 0; this.supK = 0; this.supD = 5; this.supA = 1.5; this.supW = 0.8; this.supZone = 0; this.gainJ = new Float32Array(NJ); this.plant = [false, false]; this.footT = [null, null]; this.upQ = new THREE.Quaternion(); this.chQ = new THREE.Quaternion();
     this.upK = 1; this.balP.wq = this.upQ; this.balC.wq = this.chQ; this.balP.gain = 10; this.balC.gain = 8;
     this.mass = RMASS.reduce((a, b) => a + b, 0);
     this.contactV = 0;
@@ -1634,12 +1634,23 @@ class Rag {
   }
   // muscle settings for this frame
   setMuscles(gain = 12) {
-    for (let j = 0; j < NJ; j++) { const m = this.mus[j]; m.tmax = JOINTS[j][4] * this.str[j] * (window.__jm ? window.__jm[j] : 1); m.wq = this.wT[j]; m.gain = gain; }
+    for (let j = 0; j < NJ; j++) { const m = this.mus[j]; m.tmax = JOINTS[j][4] * this.str[j] * (window.__jm ? window.__jm[j] : 1); m.wq = this.wT[j]; m.gain = this.gainJ[j] || gain; }
     this.balP.tmax = 900 * this.sup * this.upK * (window.__upM ?? 1); this.balC.tmax = 350 * this.sup * this.upK * (window.__upM ?? 1);
   }
   // per physics sub-step: the balance "support" (weight, height spring, sway spring) under the pelvis and chest
   control(h) {
     if (this.sup <= 0) return;
+    // a planted foot grips the floor (static friction, which the solver only approximates)
+    for (let i = 0; i < 2; i++) if (this.plant[i]) {
+      const sh = this.bodies[i ? B.SHR : B.SHL];
+      if (sh.position.y < 0.4 * this.n.s) { const g = 0.6 * this.sup; sh.velocity.x *= 1 - g; sh.velocity.z *= 1 - g; }
+    }
+    // foot placement: the swinging foot is guided to where it should land
+    for (let i = 0; i < 2; i++) { const T = this.footT[i]; if (!T) continue;
+      const sh = this.bodies[i ? B.SHR : B.SHL], a = _r1.copy(this.off[i ? P.RF : P.LF]).applyQuaternion(cq(sh, _q1)).add(sh.position);
+      const k = 0.35 * this.sup, vx = (T.x - a.x) / 0.07, vy = (T.y - a.y) / 0.07, vz = (T.z - a.z) / 0.07;
+      sh.velocity.x += (vx - sh.velocity.x) * k; sh.velocity.y += (vy - sh.velocity.y) * k * 0.6; sh.velocity.z += (vz - sh.velocity.z) * k;
+    }
     const bd = this.bodies, pel = bd[B.PEL], ch = bd[B.CH], sup = this.sup, M = this.mass;
     let fy = M * GRAV * this.supW + M * (70 * (this.hT - pel.position.y) - 14 * pel.velocity.y);
     fy = clamp(fy * sup, 0, 2.4 * M * GRAV);
@@ -1889,7 +1900,7 @@ class NPC {
   // muscle targets, strengths and balance for this frame
   plan(dt) {
     const R = this.rag;
-    R.wT.fill(null); R.sup = 0;
+    R.wT.fill(null); R.gainJ.fill(0); R.sup = 0; R.plant[0] = R.plant[1] = false; R.footT[0] = R.footT[1] = null;
     if (this.alive) {
       R.targets(this.tp);
       if (this.fall) this.planFall(dt);
@@ -1964,15 +1975,25 @@ class NPC {
         continue;
       }
       const T = _b.set(F[i].x, 0.09 * s + b.lift, F[i].z);
+      (this.footT || (this.footT = new V3())).copy(T); R.footT[i] = this.footT;
       const K = _w.copy(hp), A = _v.copy(T), dl = T.distanceTo(hp), lr = LEG_REST * s;
       if (dl > lr) T.sub(hp).multiplyScalar(lr / dl).add(hp);   // never ask for a locked-straight knee (it would push against its stop)
       ik2(hp, T, BLEN.th * s, BLEN.sh * s, _pole.copy(fwd).add(_x.set(0, 0.15, 0)), K, A);
       basisQ(_x.subVectors(K, hp), fwd, this.legQ[i * 2]); basisQ(_x.subVectors(A, K), fwd, this.legQ[i * 2 + 1]);
     }
-    for (let i = 0; i < 2; i++) { const st = b.sw === i ? (window.__swK ?? 1) : (window.__stK ?? 0.6); R.str[i ? J_HIPR : J_HIPL] = st; R.str[i ? J_KNEER : J_KNEEL] = st; }
-    R.wT[J_HIPL] = this.legQ[0]; R.wT[J_KNEEL] = this.legQ[1]; R.wT[J_HIPR] = this.legQ[2]; R.wT[J_KNEER] = this.legQ[3];
-    R.supX = (F[0].x + F[1].x) / 2; R.supZ = (F[0].z + F[1].z) / 2; R.supK = 10; R.supD = window.__sD ?? 1.2; R.supA = 2.5; R.supW = window.__supW ?? 0.45; R.supZone = 0.07 * s;
-    R.upK = clamp(1 - (b.err - 0.15 * s) / 0.45, 0.12, 1);   // far off balance the trunk can't be held upright
+    for (let i = 0; i < 2; i++) { const st = b.sw === i ? 1 : 0.6; R.str[i ? J_HIPR : J_HIPL] = b.sw === i ? 1 : 0.25; R.str[i ? J_KNEER : J_KNEEL] = st; }
+    R.wT[J_HIPL] = this.legQ[0]; R.wT[J_HIPR] = this.legQ[2];
+    // swing knee follows the IK; a planted knee just holds its natural bend (aiming the shin would lever the foot)
+    R.wT[J_KNEEL] = b.sw === 0 ? this.legQ[1] : null; R.wT[J_KNEER] = b.sw === 1 ? this.legQ[3] : null;
+    const kb = -(0.2 + 0.4 * clamp(b.err / s, 0, 0.5));   // a soft, slightly bent standing knee
+    _q1.setFromAxisAngle(AXES[0], kb);
+    if (b.sw !== 0) R.rel[J_KNEEL].copy(_q1).multiply(R.q0[J_KNEEL]); if (b.sw !== 1) R.rel[J_KNEER].copy(_q1).multiply(R.q0[J_KNEER]);
+    R.plant[0] = b.sw !== 0; R.plant[1] = b.sw !== 1;
+    if (b.sw >= 0) { R.gainJ[b.sw ? J_HIPR : J_HIPL] = 30; R.gainJ[b.sw ? J_KNEER : J_KNEEL] = 30; }
+    if (b.sw !== 0) R.footT[0] = null; if (b.sw !== 1) R.footT[1] = null;
+    R.supX = (F[0].x + F[1].x) / 2; R.supZ = (F[0].z + F[1].z) / 2; R.supK = 16; R.supD = window.__sD ?? 3; R.supA = 2.5; R.supW = window.__supW ?? 0.65; R.supZone = 0.02 * s;
+    R.upK = clamp(1 - (b.err - 0.15 * s) / 0.45, 0.12, 1);
+    R.hT -= (0.035 + 0.1 * clamp(b.err / s, 0, 0.5)) * s;   // knees give a little while catching balance, so the feet can reach   // far off balance the trunk can't be held upright
     this.flail = lerp(this.flail || 0, clamp((b.err - 0.12) / 0.3, 0, 1), Math.min(1, dt * 8));
   }
   checkBalance(dt) {
