@@ -59,12 +59,17 @@
   .tb.down { background: rgba(255,255,255,.3); }
   #tFire { width: 96px; height: 96px; right: max(22px, env(safe-area-inset-right)); bottom: max(34px, env(safe-area-inset-bottom)); font-size: 15px; background: rgba(170,30,30,.42); border-color: rgba(255,150,150,.55); }
   #tAim { width: 66px; height: 66px; right: calc(max(22px, env(safe-area-inset-right)) + 112px); bottom: max(26px, env(safe-area-inset-bottom)); }
+  .tb.lean { width: 54px; height: 54px; font-size: 20px; bottom: calc(max(26px, env(safe-area-inset-bottom)) + 92px); }
+  #tLeanL { right: calc(max(22px, env(safe-area-inset-right)) + 182px); }
+  #tLeanR { right: calc(max(22px, env(safe-area-inset-right)) + 118px); }
+  .tb.lean.on { background: rgba(255,210,63,.42); border-color: #ffd23f; }
   #tAim.on { background: rgba(255,210,63,.42); border-color: #ffd23f; }
   #tReload { width: 62px; height: 62px; right: calc(max(22px, env(safe-area-inset-right)) + 18px); bottom: calc(max(34px, env(safe-area-inset-bottom)) + 112px); }
   #tNpc { width: auto; height: 44px; padding: 0 14px; border-radius: 12px; right: calc(max(12px, env(safe-area-inset-right)) + 58px); top: max(10px, env(safe-area-inset-top)); }
   #tClear { width: auto; height: 44px; padding: 0 12px; border-radius: 12px; right: calc(max(12px, env(safe-area-inset-right)) + 166px); top: max(10px, env(safe-area-inset-top)); }
   #tCancel { width: 62px; height: 62px; right: calc(max(22px, env(safe-area-inset-right)) + 112px); bottom: calc(max(26px, env(safe-area-inset-bottom)) + 84px); display: none; background: rgba(60,60,60,.5); }
   body.placing #tCancel { display: flex; }
+  body.placing .tb.lean { display: none; }
   body.placing #tNpc { background: rgba(20,140,70,.55); border-color: rgba(140,255,180,.7); }
   body.placing #tFire { background: rgba(20,140,70,.5); border-color: rgba(140,255,180,.7); }
   #stickBase { position: absolute; width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%; border: 2px solid rgba(255,255,255,.3);
@@ -116,6 +121,8 @@
   <div class="tb" id="tCancel">✕</div>
   <div class="tb" id="tNpc">＋ NPC</div>
   <div class="tb" id="tClear">CLEAR</div>
+  <div class="tb lean" id="tLeanL">◣</div>
+  <div class="tb lean" id="tLeanR">◢</div>
 </div>
 
 <div class="overlay" id="menu">
@@ -123,9 +130,9 @@
   <div class="title">BODYCAM <span>SANDBOX</span></div>
   <div class="sub">A flat steel sandbox under a clear day sky. You carry a Glock 19 built from the real specs. Spawn people anywhere and test it out.</div>
   <button class="btn" id="playBtn">PLAY</button>
-  <div class="hint">👆 Touch: left side moves, drag right side to look, <b>FIRE</b>, <b>AIM</b>, <b>R</b> reload, <b>＋ NPC</b> to place people</div>
-  <div class="hint">🎮 Controller: left stick move, right stick look, <b>A</b>/<b>RT</b> shoot, <b>LT</b> aim, <b>X</b> reload, <b>Y</b> place NPC, <b>LB</b> clear, <b>Start</b> pause. Press <b>A</b> to start.</div>
-  <div class="hint">⌨️ Keyboard: WASD, mouse, click shoot, right-click aim, R reload, E place NPC, C clear</div>
+  <div class="hint">👆 Touch: left side moves, drag right side to look, <b>FIRE</b>, <b>AIM</b>, <b>R</b> reload, <b>◣ ◢</b> lean, <b>＋ NPC</b> to place people</div>
+  <div class="hint">🎮 Controller: left stick move, right stick look, <b>A</b>/<b>RT</b> shoot, <b>LT</b> aim, <b>X</b> reload, <b>LB</b>/<b>RB</b> lean, <b>Y</b> place NPC, <b>View</b> clear, <b>Start</b> pause. Press <b>A</b> to start.</div>
+  <div class="hint">⌨️ Keyboard: WASD, mouse, click shoot, right-click aim, R reload, Q/E lean, F place NPC, C clear</div>
 </div>
 
 <div class="overlay hidden" id="pause">
@@ -190,10 +197,10 @@ scene.add(camera);
 const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
 rt.depthTexture = new THREE.DepthTexture(4, 4);
 const postMat = new THREE.ShaderMaterial({
-  uniforms: { tDiffuse: { value: rt.texture }, uTime: { value: 0 }, uFx: { value: 1 }, uAspect: { value: 1 }, uK: { value: 0.34 }, uFaces: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uFaceN: { value: 0 }, uFaceD: { value: new Array(8).fill(0) }, tDepth: { value: rt.depthTexture }, uNear: { value: 0.02 }, uFar: { value: 1600 } },
+  uniforms: { tDiffuse: { value: rt.texture }, uTime: { value: 0 }, uFx: { value: 1 }, uAspect: { value: 1 }, uK: { value: 0.34 }, uFaces: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uFaceN: { value: 0 }, uFaceD: { value: new Array(8).fill(0) }, tDepth: { value: rt.depthTexture }, uNear: { value: 0.02 }, uFar: { value: 1600 }, uFlash: { value: 0 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float uTime, uFx, uAspect, uK; uniform vec4 uFaces[8]; uniform int uFaceN; uniform float uFaceD[8]; uniform sampler2D tDepth; uniform float uNear, uFar; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float uTime, uFx, uAspect, uK; uniform vec4 uFaces[8]; uniform int uFaceN; uniform float uFaceD[8]; uniform sampler2D tDepth; uniform float uNear, uFar, uFlash; varying vec2 vUv;
     float rand(vec2 co){ return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }
     void main(){
       vec2 c = vUv - 0.5;
@@ -223,6 +230,7 @@ const postMat = new THREE.ShaderMaterial({
       col.b = texture2D(tDiffuse, 0.5 + d * (1.0 - ca)).b;
       float vig = smoothstep(1.25, 0.2, length(cc) * 1.15);
       col *= mix(1.0, vig, 0.7 * uFx + 0.12);
+      col *= 1.0 + uFlash * vec3(0.55, 0.38, 0.2);
       gl_FragColor = vec4(col, 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -631,8 +639,42 @@ let caseK = 0;
 const drops = []; // dropped mags
 
 // ---------------------------------------------------------------- the Glock 19 Gen5
+// slide finish: fine matte nitride grain, faint machining streaks along the bore, smudges and polished wear
+const slideRoughTex = canvasTex(256, (g, N) => {
+  g.fillStyle = "rgb(150,150,150)"; g.fillRect(0, 0, N, N);
+  const id = g.getImageData(0, 0, N, N), d = id.data;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = (y * N + x) * 4, streak = Math.sin(y * 1.7 + Math.sin(y * 0.13) * 3) * 6;
+    const v = 150 + (Math.random() - 0.5) * 46 + streak; d[i] = d[i + 1] = d[i + 2] = v;
+  }
+  g.putImageData(id, 0, 0);
+  for (let k = 0; k < 14; k++) { // oily fingerprint smudges = shinier
+    const x = rr(0, N), y = rr(0, N), r = rr(10, 34), gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, "rgba(60,60,60,.45)"); gr.addColorStop(1, "rgba(60,60,60,0)"); g.fillStyle = gr; g.fillRect(0, 0, N, N);
+  }
+}, false);
+slideRoughTex.wrapS = slideRoughTex.wrapT = THREE.RepeatWrapping; slideRoughTex.repeat.set(9, 9);
+const slideColTex = canvasTex(256, (g, N) => {
+  g.fillStyle = "#fff"; g.fillRect(0, 0, N, N);
+  const id = g.getImageData(0, 0, N, N), d = id.data;
+  for (let i = 0; i < d.length; i += 4) { const v = 235 + (Math.random() - 0.5) * 34; d[i] = v; d[i + 1] = v; d[i + 2] = v + 3; }
+  g.putImageData(id, 0, 0);
+  for (let k = 0; k < 40; k++) { g.strokeStyle = `rgba(255,255,255,${rr(0.05, 0.16)})`; g.lineWidth = rr(0.5, 1.4); const y = rr(0, N); g.beginPath(); g.moveTo(rr(0, N), y); g.lineTo(rr(0, N), y + rr(-2, 2)); g.stroke(); }
+});
+slideColTex.wrapS = slideColTex.wrapT = THREE.RepeatWrapping; slideColTex.repeat.set(9, 9);
+// laser-etched markings (drawn white on clear, tinted by the material)
+function markTex(lines, w = 512, h = 128) {
+  const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d");
+  g.fillStyle = "#fff"; g.textBaseline = "middle";
+  for (const [txt, x, y, size, weight, font] of lines) { g.font = `${weight || 700} ${size}px ${font || "Arial, Helvetica, sans-serif"}`; g.fillText(txt, x, y); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+function markDecal(parent, tex, w, h, x, y, z, side, color, opacity = 0.9) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, color, transparent: true, opacity, roughness: 0.85, metalness: 0.1, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  m.position.set(x, y, z); m.rotation.y = side * Math.PI / 2; parent.add(m); return m;
+}
 const M = {
-  slide: new THREE.MeshStandardMaterial({ color: 0x1d1e20, metalness: 0.78, roughness: 0.36 }),
+  slide: new THREE.MeshPhysicalMaterial({ color: 0x262626, metalness: 0.5, roughness: 0.5, roughnessMap: slideRoughTex, map: slideColTex, clearcoat: 0.18, clearcoatRoughness: 0.55 }),
   frame: new THREE.MeshStandardMaterial({ color: 0x171718, metalness: 0.0, roughness: 0.68, normalMap: stippleTex, normalScale: new THREE.Vector2(0.55, 0.55) }),
   poly: new THREE.MeshStandardMaterial({ color: 0x151516, metalness: 0.0, roughness: 0.55 }),
   barrel: new THREE.MeshStandardMaterial({ color: 0x45464a, metalness: 0.95, roughness: 0.26 }),
@@ -684,6 +726,14 @@ function buildGlock() {
   ss.lineTo(-0.0074, 0.0153); ss.lineTo(-0.0118, 0.0095); ss.closePath();
   const sg = new THREE.ExtrudeGeometry(ss, { depth: 0.172, bevelEnabled: true, bevelThickness: 0.001, bevelSize: 0.0007, bevelSegments: 2, curveSegments: 4 });
   sg.translate(0, 0, -0.173);
+  { // Gen5 front bevel: the lower slide flanks taper in toward the muzzle
+    const p = sg.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const z = p.getZ(i), y = p.getY(i), t = clamp((-z - 0.148) / 0.026, 0, 1);
+      if (t > 0 && y < 0.004) p.setX(i, p.getX(i) * (1 - 0.2 * t * smooth(clamp((0.004 - y) / 0.016, 0, 1))));
+    }
+    sg.computeVertexNormals();
+  }
   const slideMesh = new THREE.Mesh(sg, M.slide); slide.add(slideMesh);
   // serrations (rear and Gen5 front), both sides
   for (const sd of [-1, 1]) {
@@ -695,6 +745,15 @@ function buildGlock() {
   box(0.0102, 0.0009, 0.0335, M.barrel, 0.0026, 0.01575, -0.0485, slide);
   box(0.0009, 0.0032, 0.013, M.steel, 0.0124, 0.0085, -0.036, slide);
   box(0.0165, 0.0205, 0.0012, M.poly, 0, 0.0015, 0.0007, slide);  // slide cover plate
+  box(0.0042, 0.0042, 0.0004, M.dark, 0, 0.0035, 0.0015, slide);   // striker channel
+  // barrel hood: chamber top, locking block shoulder and the 9x19 marking
+  box(0.0108, 0.0016, 0.0036, M.barrel, 0.0026, 0.0153, -0.0315, slide);
+  markDecal(slide, markTex([["9x19", 130, 64, 92, 800]]), 0.0095, 0.0024, 0.0026, 0.01625, -0.042, 0, 0xb8bcc2, 0.7).rotation.set(-Math.PI / 2, 0, Math.PI / 2);
+  // slide markings: left "19 Gen5 AUSTRIA 9x19", right serial
+  markDecal(slide, markTex([["19", 0, 50, 70, 900], ["Gen5", 86, 54, 50, 800], ["AUSTRIA", 225, 54, 38, 700], ["9x19", 425, 54, 40, 700]]), 0.064, 0.016, -0.0125, 0.0008, -0.078, -1, 0x9a9ea4);
+  markDecal(slide, markTex([["BYKV 457", 10, 64, 58, 700, "Courier New, monospace"]]), 0.03, 0.0075, 0.0125, -0.0035, -0.044, 1, 0x9a9ea4);
+  // loaded-chamber gap & recoil spring cut under the muzzle end
+  box(0.0136, 0.0042, 0.006, M.dark, 0, -0.0092, -0.1705, slide);
   // rear sight (U-notch, white outline) + front sight (white dot)
   box(0.0098, 0.0038, 0.0062, M.poly, 0, 0.0172, -0.010, slide);
   for (const sd of [-1, 1]) box(0.0032, 0.0028, 0.0062, M.poly, sd * 0.0032, 0.0205, -0.010, slide);
@@ -734,6 +793,16 @@ function buildGlock() {
     box(0.0012, 0.0026, 0.007, M.steel, sd * 0.0152, -0.0152, -0.086, gun);
   }
   box(0.0022, 0.0062, 0.0075, M.poly, -0.0157, -0.034, -0.0305, gun);
+  // accessory rail cross slot + rail lips
+  box(0.031, 0.0022, 0.0042, M.dark, 0, -0.0264, -0.112, gun);
+  for (const sd of [-1, 1]) box(0.0022, 0.0018, 0.066, M.poly, sd * 0.0148, -0.0254, -0.12, gun);
+  // flared Gen5 mag well
+  for (const sd of [-1, 1]) { const f = box(0.0024, 0.006, 0.05, M.poly, sd * 0.0146, -0.1015, 0.017, gun); f.rotation.x = -0.09; f.rotation.z = sd * 0.25; }
+  // frame logo + serial plate
+  const logo = markTex([["GLOCK", 6, 66, 96, 900, "Arial Black, Arial, sans-serif"]]);
+  markDecal(gun, logo, 0.026, 0.0065, -0.0161, -0.042, 0.004, -1, 0x2f3033, 1).rotation.z = 0.0;
+  markDecal(gun, logo, 0.026, 0.0065, 0.0161, -0.042, 0.004, 1, 0x2f3033, 1);
+  markDecal(gun, markTex([["BYKV457", 20, 64, 70, 700, "Courier New, monospace"]]), 0.016, 0.004, 0.0, -0.0272, -0.093, 0, 0xc8ccd2, 0.75).rotation.set(Math.PI / 2, 0, -Math.PI / 2);
   // trigger with safety blade
   const trig = new THREE.Group(); trig.position.copy(G(0, -0.028, 0.060)); gun.add(trig);
   const ts = new THREE.Shape(); ts.moveTo(0, 0); ts.quadraticCurveTo(0.004, -0.010, -0.002, -0.021); ts.lineTo(-0.0068, -0.0205); ts.quadraticCurveTo(-0.0015, -0.010, -0.0052, 0); ts.closePath();
@@ -857,9 +926,11 @@ const flashMats = [];
   const p2 = new THREE.Mesh(side, p1.material); p2.rotation.z = Math.PI / 2; flash.add(p2);
   const front = new THREE.Mesh(new THREE.PlaneGeometry(0.075, 0.075), mk(starTex, new THREE.Color().setRGB(5, 3.4, 1.8))); front.position.z = -0.008; flash.add(front);
   flash.userData.front = front;
+  const p3 = new THREE.Mesh(side, p1.material); p3.rotation.z = Math.PI / 4; flash.add(p3);
+  const p4 = new THREE.Mesh(side, p1.material); p4.rotation.z = -Math.PI / 4; flash.add(p4);
 }
 flash.visible = false;
-const flashLight = new THREE.PointLight(0xffa860, 0, 9, 2); scene.add(flashLight);
+const flashLight = new THREE.PointLight(0xffa860, 0, 12, 2); scene.add(flashLight);
 
 // ---------------------------------------------------------------- NPCs: humans + ragdolls
 const P = { H: 0, N: 1, LS: 2, RS: 3, LE: 4, RE: 5, LH: 6, RH: 7, LP: 8, RP: 9, LK: 10, RK: 11, LF: 12, RF: 13 };
@@ -1389,6 +1460,7 @@ const player = { pos: new V3(0, 0, 6), yaw: 0, pitch: 0, vel: new V3(), bob: 0, 
 const EYE = 1.68;
 const W = { cap: 12, mag: 12, slideLocked: false, reloading: false, rT: 0, rEmpty: false, magDropped: false, magShown: false, inserted: false, released: false,
   last: -1, aim: 0, aimHeld: false, aimToggle: false, slideT: 1, flashT: 1, wisp: 0, wispT: 0, trigT: 1 };
+const lean = { x: 0, v: 0, last: 0 }; let touchLean = 0;
 const rec = { z: 0, vz: 0, y: 0, vy: 0, rx: 0, vrx: 0, rz: 0, vrz: 0, ry: 0, vry: 0, camKick: 0, vKick: 0, camRoll: 0, vRoll: 0, camYaw: 0, vYaw: 0, camY: 0, vCamY: 0, trauma: 0 };
 let state = "loading", placing = false, timeNow = 0, fx = true;
 const hitMarker = $("hit");
@@ -1421,17 +1493,17 @@ function fire() {
   SFX.shot();
   const adsK = lerp(1, 0.55, W.aim);
   rec.vz += 0.75 * adsK; rec.vrx += rr(14, 17) * adsK; rec.vy += 0.55 * adsK; rec.vrz += rr(-2.2, 1.2); rec.vry += rr(-1.2, 1.2);
-  rec.vKick += rr(1.0, 1.3); rec.vRoll += rr(-0.9, 0.9); rec.vYaw += rr(-0.7, 0.3); rec.vCamY -= 0.25;
-  rec.trauma = Math.min(1, rec.trauma + 0.7);
+  rec.vKick += rr(1.5, 1.9); rec.vRoll += (Math.random() < 0.5 ? -1 : 1) * rr(0.9, 1.6); rec.vYaw += rr(-1.1, 0.5); rec.vCamY -= 0.35;
+  rec.trauma = Math.min(1, rec.trauma + 0.9);
   player.pitch += 0.012 + Math.random() * 0.006; player.yaw += rr(-0.006, 0.006);
   // muzzle flash + light
-  flash.visible = true; flash.rotation.z = rr(0, TAU); flash.scale.setScalar(rr(0.55, 0.85)); flash.userData.front.rotation.z = rr(0, TAU);
+  flash.visible = true; flash.rotation.z = rr(0, TAU); flash.scale.set(rr(1.0, 1.35), rr(1.0, 1.35), rr(1.1, 1.6)); W.flashS = flash.scale.x; flash.userData.front.rotation.z = rr(0, TAU);
   // world-space effects
   camera.updateMatrixWorld(true);
   muzzleWorld(_mz);
   camera.getWorldDirection(_d);
-  flashLight.position.copy(_mz).addScaledVector(_d, 0.25); flashLight.intensity = 3;
-  fireballs.spawn(_v.copy(_mz).addScaledVector(_d, 0.04), _w.copy(_d).multiplyScalar(1.5), 0.06, 0.11, 0.035, 0.8, 0, 10);
+  flashLight.position.copy(_mz).addScaledVector(_d, 0.25); flashLight.intensity = 9;
+  fireballs.spawn(_v.copy(_mz).addScaledVector(_d, 0.05), _w.copy(_d).multiplyScalar(1.8), 0.09, 0.17, 0.045, 0.95, 0, 10);
   for (let i = 0; i < 3; i++) {
     _w.copy(_d).multiplyScalar(rr(1.0, 2.6)).add(_v.set(rr(-0.25, 0.25), rr(0, 0.35), rr(-0.25, 0.25))).add(player.vel);
     smoke.spawn(_v.copy(_mz).addScaledVector(_d, rr(0.02, 0.1)), _w, rr(0.04, 0.06), rr(0.35, 0.6), rr(0.9, 1.6), rr(0.1, 0.18), 0.25, 2.8);
@@ -1554,8 +1626,7 @@ window.addEventListener("keydown", e => {
   if (state === "menu" && (e.code === "Enter" || e.code === "Space")) startGame();
   if (state !== "play") return;
   if (e.code === "KeyR") startReload();
-  if (e.code === "KeyE") { if (placing) placeNPC(); else setPlacing(true); }
-  if (e.code === "KeyQ") setPlacing(false);
+  if (e.code === "KeyF") { if (placing) placeNPC(); else setPlacing(true); }
   if (e.code === "KeyC") clearNPCs();
   if (e.code === "KeyP") pauseGame();
   if (e.code === "Escape" && placing) setPlacing(false);
@@ -1606,7 +1677,7 @@ const endPtr = e => {
 window.addEventListener("pointerup", endPtr); window.addEventListener("pointercancel", endPtr);
 function tbtn(id, down, up) {
   const el = $(id);
-  el.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); initAudio(); el.classList.add("down"); el.setPointerCapture?.(e.pointerId); down && down(); });
+  el.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); initAudio(); el.classList.add("down"); try { el.setPointerCapture?.(e.pointerId); } catch (_) {} down && down(); });
   const u = e => { el.classList.remove("down"); up && up(); };
   el.addEventListener("pointerup", u); el.addEventListener("pointercancel", u);
 }
@@ -1616,6 +1687,9 @@ tbtn("tReload", () => startReload());
 tbtn("tNpc", () => { if (placing) placeNPC(); else setPlacing(true); });
 tbtn("tCancel", () => setPlacing(false));
 tbtn("tClear", () => clearNPCs());
+function setTouchLean(d) { touchLean = touchLean === d ? 0 : d; $("tLeanL").classList.toggle("on", touchLean < 0); $("tLeanR").classList.toggle("on", touchLean > 0); }
+tbtn("tLeanL", () => setTouchLean(-1));
+tbtn("tLeanR", () => setTouchLean(1));
 $("pauseBtn").addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); pauseGame(); });
 
 // gamepad
@@ -1634,10 +1708,10 @@ let menuFocus = 0;
 function menuButtons() { const ov = state === "menu" ? $("menu") : state === "pause" ? $("pause") : null; return ov ? [...ov.querySelectorAll(".btn")] : []; }
 function setFocus(i) { const b = menuButtons(); if (!b.length) return; menuFocus = (i + b.length) % b.length; b.forEach((x, j) => x.classList.toggle("focus", j === menuFocus)); }
 function pollPad(dt) {
-  const gp = getPad(); if (!gp) { padPrev = []; return { mx: 0, my: 0, lx: 0, ly: 0, aim: false }; }
+  const gp = getPad(); if (!gp) { padPrev = []; return { mx: 0, my: 0, lx: 0, ly: 0, aim: false, lean: 0 }; }
   const b = i => !!(gp.buttons[i] && (gp.buttons[i].pressed || gp.buttons[i].value > 0.5));
   const pressed = i => b(i) && !padPrev[i];
-  const out = { mx: dz(gp.axes[0] || 0), my: dz(gp.axes[1] || 0), lx: dz(gp.axes[2] || 0), ly: dz(gp.axes[3] || 0), aim: b(6) };
+  const out = { mx: dz(gp.axes[0] || 0), my: dz(gp.axes[1] || 0), lx: dz(gp.axes[2] || 0), ly: dz(gp.axes[3] || 0), aim: b(6), lean: 0 };
   if (b(14)) out.mx = -1; if (b(15)) out.mx = 1; if (b(12)) out.my = -1; if (b(13)) out.my = 1;
   if (state === "menu" || state === "pause") {
     if (pressed(12)) setFocus(menuFocus - 1);
@@ -1650,7 +1724,8 @@ function pollPad(dt) {
     if (pressed(2)) startReload();
     if (pressed(3)) { if (placing) placeNPC(); else setPlacing(true); }
     if (pressed(1) && placing) setPlacing(false);
-    if (pressed(4)) clearNPCs();
+    if (pressed(8)) clearNPCs();
+    out.lean = (b(5) ? 1 : 0) - (b(4) ? 1 : 0);
     if (pressed(9)) pauseGame();
     input.sprint = b(10);
   }
@@ -1758,7 +1833,7 @@ function step(dt) {
     const ml = Math.hypot(mx, my); if (ml > 1) { mx /= ml; my /= ml; }
     const sprint = (keys.ShiftLeft || input.sprint) && W.aim < 0.3 && my < -0.3;
     W.sprinting = sprint && ml > 0.3;
-    const speed = (sprint ? 5.6 : 3.3) * lerp(1, 0.55, W.aim);
+    const speed = (sprint ? 5.6 : 3.3) * lerp(1, 0.55, W.aim) * (1 - 0.4 * Math.abs(lean.x));
     const fx_ = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
     const tvx = (rx * mx - fx_ * my) * speed, tvz = (rz * mx - fz * my) * speed;
     const acc = 1 - Math.exp(-dt * 10);
@@ -1785,17 +1860,27 @@ function step(dt) {
   [rec.camYaw, rec.vYaw] = spring(rec.camYaw, rec.vYaw, 160, 14);
   [rec.camY, rec.vCamY] = spring(rec.camY, rec.vCamY, 200, 16);
   rec.trauma = Math.max(0, rec.trauma - dt * 3.2);
+  // lean (Q/E, LB/RB, touch toggles): body tips at the waist, weighty spring with a little overshoot
+  let leanIn = 0;
+  if (state === "play" && !W.sprinting) leanIn = clamp((keys.KeyE ? 1 : 0) - (keys.KeyQ ? 1 : 0) + gp.lean + touchLean, -1, 1);
+  const lv0 = lean.v;
+  lean.v += ((leanIn - lean.x) * 70 - lean.v * 13) * dt; lean.x += lean.v * dt;
+  if (leanIn !== lean.last) { if (leanIn !== 0 || Math.abs(lean.x) > 0.3) SFX.step(0.35); lean.last = leanIn; }
+  const lth = lean.x * 0.40, LL = 0.78;   // ~23 deg about a pivot 78 cm below the eyes
   const tr = rec.trauma * rec.trauma;
 
   // camera
   const bobA = player.bobAmt * (1 - W.aim * 0.7);
   camera.position.set(player.pos.x + Math.cos(player.yaw) * Math.sin(player.bob) * 0.022 * bobA, EYE + Math.abs(Math.sin(player.bob)) * 0.045 * bobA - 0.02 * bobA, player.pos.z - Math.sin(player.yaw) * Math.sin(player.bob) * 0.022 * bobA);
-  const shx = (Math.sin(timeNow * 71) + Math.sin(timeNow * 43.7)) * 0.5 * tr * 0.012, shy = (Math.sin(timeNow * 63.3) + Math.sin(timeNow * 37.1)) * 0.5 * tr * 0.012;
+  const shx = (Math.sin(timeNow * 71) + Math.sin(timeNow * 43.7)) * 0.5 * tr * 0.026, shy = (Math.sin(timeNow * 63.3) + Math.sin(timeNow * 37.1)) * 0.5 * tr * 0.026;
   const rEnd = W.rEmpty ? 2.12 : 2.05, rEnv = W.reloading ? smooth(W.rT / 0.35) * smooth((rEnd - W.rT) / 0.4) : 0;
   const idle = Math.sin(timeNow * 0.37) * 0.0025 + Math.sin(timeNow * 1.35) * 0.0012;
   camera.rotation.set(player.pitch - rec.camKick * 0.45 + shx - rEnv * 0.07 + idle + vmS.stepPitch, player.yaw + shy + rec.camYaw * 0.3 + rEnv * 0.025 + Math.sin(timeNow * 0.29) * 0.002,
     Math.sin(player.bob) * 0.009 * bobA + rec.camRoll * 0.35 - rEnv * 0.03);
   camera.position.y += rec.camY * 0.9 + vmS.stepY;
+  camera.position.x += Math.cos(player.yaw) * Math.sin(lth) * LL; camera.position.z -= Math.sin(player.yaw) * Math.sin(lth) * LL;
+  camera.position.y -= (1 - Math.cos(lth)) * LL;
+  camera.rotation.z -= lth * 0.6;
   const fov = window.__bcFov || lerp(fx ? 92 : 75, fx ? 66 : 56, smooth(W.aim));
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
 
@@ -1834,7 +1919,7 @@ function step(dt) {
   kick.position.set(KICK_PIVOT.x, KICK_PIVOT.y + rec.y * 1.4, KICK_PIVOT.z + rec.z * 1.5);
   kick.rotation.set(rec.rx * 0.55, rec.ry * 0.35, rec.rz * 0.4);
   holder.position.x += (Math.random() - 0.5) * 0.004 * tr; holder.position.y += (Math.random() - 0.5) * 0.004 * tr;
-  holder.rotation.set(vmS.r.x, vmS.r.y, vmS.r.z);
+  holder.rotation.set(vmS.r.x, vmS.r.y, vmS.r.z + clamp(lean.v * 0.035, -0.08, 0.08));
   rIndex.position.z = Math.sin(W.trigT * Math.PI) * 0.0035;
   // footsteps on the steel
   const sb = Math.sin(player.bob);
@@ -1854,8 +1939,10 @@ function step(dt) {
   glock.trig.rotation.x = -Math.sin(W.trigT * Math.PI) * 0.18;
   // flash
   W.flashT += dt;
-  flash.visible = W.flashT < 0.018;
-  flashLight.intensity = W.flashT < 0.05 ? 3 * Math.exp(-W.flashT * 70) : 0;
+  flash.visible = W.flashT < 0.034;
+  if (flash.visible) { const f2 = W.flashT > 0.017; flashMats.forEach(m => m.opacity = f2 ? 0.45 : 1); if (f2) flash.scale.setScalar((W.flashS || 1) * 1.25); }
+  flashLight.intensity = W.flashT < 0.09 ? 9 * Math.exp(-W.flashT * 45) : 0;
+  postMat.uniforms.uFlash.value = W.flashT < 0.1 ? Math.exp(-W.flashT * 55) : 0;
   // lingering barrel smoke
   if (W.wisp > 0) {
     W.wisp -= dt; W.wispT -= dt;
