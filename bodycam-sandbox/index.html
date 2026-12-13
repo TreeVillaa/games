@@ -1634,8 +1634,8 @@ class Rag {
   }
   // muscle settings for this frame
   setMuscles(gain = 12) {
-    for (let j = 0; j < NJ; j++) { const m = this.mus[j]; m.tmax = JOINTS[j][4] * this.str[j] * (window.__jm ? window.__jm[j] : 1); m.wq = this.wT[j]; m.gain = this.gainJ[j] || gain; }
-    this.balP.tmax = 900 * this.sup * this.upK * (window.__upM ?? 1); this.balC.tmax = 350 * this.sup * this.upK * (window.__upM ?? 1);
+    for (let j = 0; j < NJ; j++) { const m = this.mus[j]; m.tmax = JOINTS[j][4] * this.str[j]; m.wq = this.wT[j]; m.gain = this.gainJ[j] || gain; }
+    this.balP.tmax = 900 * this.sup * this.upK; this.balC.tmax = 350 * this.sup * this.upK;
   }
   // per physics sub-step: the balance "support" (weight, height spring, sway spring) under the pelvis and chest
   control(h) {
@@ -1890,7 +1890,10 @@ class NPC {
       // a body at rest goes to sleep (costs nothing until something touches it)
       if (!R.asleep && !this.alive && !this.hurt && this.deadT > 1) {
         let m = 0; for (const b of R.bodies) m = Math.max(m, b.velocity.length() + b.angularVelocity.length() * 0.15);
-        if (m < 0.09) { R.still += dt; if (R.still > 0.6) R.sleep(); } else R.still = 0;
+        // settle faster the longer it has lain there, so piles of bodies stop costing CPU
+        const lim = this.deadT > 6 ? 0.35 : this.deadT > 3 ? 0.18 : 0.09;
+        if (this.deadT > 2.5 && m < 0.6) for (const b of R.bodies) { b.velocity.scale(0.97, b.velocity); b.angularVelocity.scale(0.95, b.angularVelocity); }
+        if (m < lim) { R.still += dt; if (R.still > 0.4) R.sleep(); } else R.still = 0;
       }
     }
     this.place();
@@ -1935,7 +1938,7 @@ class NPC {
   // capture-point balance: step where the body is heading, legs placed by IK, arms out while off balance
   balance(dt) {
     const R = this.rag, b = this.bal, s = this.s, p = this.p;
-    const com = R.com(_c1, _c2), w0 = (window.__cpK ?? 0.7) * Math.sqrt(R.hT / GRAV);   // capture point (a little short: the feet also brake)
+    const com = R.com(_c1, _c2), w0 = 0.7 * Math.sqrt(R.hT / GRAV);   // capture point (a little short: the feet also brake)
     const cpx = com.x + _c2.x * w0, cpz = com.z + _c2.z * w0;
     const F = b.feet;
     for (let i = 0; i < 2; i++) if (b.sw !== i) { const k = (i ? P.RF : P.LF) * 3; F[i].set(p[k], 0, p[k + 2]); }   // a planted foot is wherever it really is
@@ -1991,7 +1994,7 @@ class NPC {
     R.plant[0] = b.sw !== 0; R.plant[1] = b.sw !== 1;
     if (b.sw >= 0) { R.gainJ[b.sw ? J_HIPR : J_HIPL] = 30; R.gainJ[b.sw ? J_KNEER : J_KNEEL] = 30; }
     if (b.sw !== 0) R.footT[0] = null; if (b.sw !== 1) R.footT[1] = null;
-    R.supX = (F[0].x + F[1].x) / 2; R.supZ = (F[0].z + F[1].z) / 2; R.supK = 16; R.supD = window.__sD ?? 3; R.supA = 2.5; R.supW = window.__supW ?? 0.65; R.supZone = 0.02 * s;
+    R.supX = (F[0].x + F[1].x) / 2; R.supZ = (F[0].z + F[1].z) / 2; R.supK = 16; R.supD = 3; R.supA = 2.5; R.supW = 0.65; R.supZone = 0.02 * s;
     R.upK = clamp(1 - (b.err - 0.15 * s) / 0.45, 0.12, 1);
     R.hT -= (0.035 + 0.1 * clamp(b.err / s, 0, 0.5)) * s;   // knees give a little while catching balance, so the feet can reach   // far off balance the trunk can't be held upright
     this.flail = lerp(this.flail || 0, clamp((b.err - 0.12) / 0.3, 0, 1), Math.min(1, dt * 8));
@@ -2010,7 +2013,9 @@ class NPC {
     const tilt = Math.acos(clamp(up.dot(tUp), -1, 1)), pelY = R.bodies[B.PEL].position.y, b = this.bal;
     if (tilt > 0.7 || pelY < 0.6 * R.hT || (b.steps > 9 && b.err > 0.2 * this.s) || b.err > 0.8 * this.s) { this.startFall(); return; }
     R.com(_c3, _c4);
-    if (b.sw < 0 && Math.hypot(_c4.x, _c4.z) < 0.25 && b.err < 0.12 * s && tilt < 0.25) { b.stable += dt; if (b.stable > 0.35) this.toAnim(0.45); }
+    // the longer it has been wobbling on its feet, the readier it is to take back control
+    b.age = (b.age || 0) + dt; const k = b.age > 3 ? 2 : 1;
+    if (b.sw < 0 && Math.hypot(_c4.x, _c4.z) < 0.25 * k && b.err < 0.12 * s * k && tilt < 0.25 * k) { b.stable += dt; if (b.stable > 0.35) this.toAnim(0.45); }
     else b.stable = 0;
   }
   startFall() {
