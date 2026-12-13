@@ -1951,7 +1951,7 @@ class NPC {
       if (dl < 0.16 * s) { out.x = o.x + side.x * w * 1.8; out.z = o.z + side.z * w * 1.8; }
       return out;
     };
-    if (b.sw < 0 && b.err > 0.1 * s && b.cool <= 0) {
+    if (b.sw < 0 && b.err > 0.14 * s && b.cool <= 0) {
       const dL = Math.hypot(F[0].x - cpx, F[0].z - cpz), dR = Math.hypot(F[1].x - cpx, F[1].z - cpz), i = dL > dR ? 0 : 1;
       aim(i, b.to); b.from.copy(F[i]); b.sw = i; b.t = 0; b.dur = clamp(0.2 + Math.hypot(b.to.x - b.from.x, b.to.z - b.from.z) * 0.25, 0.22, 0.34); b.steps++; b.stable = 0;
     } else if (b.sw >= 0 && b.t < b.dur * 0.7) b.to.lerp(aim(b.sw, _r3), Math.min(1, dt * 10));   // keep adjusting the step mid-swing
@@ -2008,9 +2008,9 @@ class NPC {
     if (!this.legsFree()) return;
     const up = _c1.set(0, 1, 0).applyQuaternion(cq(R.bodies[B.CH], _cq)), tUp = _c2.set(0, 1, 0).applyQuaternion(R.tQ[B.CH]);
     const tilt = Math.acos(clamp(up.dot(tUp), -1, 1)), pelY = R.bodies[B.PEL].position.y, b = this.bal;
-    if (tilt > 0.7 || pelY < 0.6 * R.hT || b.steps > 9 || b.err > 0.8 * this.s) { this.startFall(); return; }
+    if (tilt > 0.7 || pelY < 0.6 * R.hT || (b.steps > 9 && b.err > 0.2 * this.s) || b.err > 0.8 * this.s) { this.startFall(); return; }
     R.com(_c3, _c4);
-    if (b.sw < 0 && Math.hypot(_c4.x, _c4.z) < 0.18 && b.err < 0.07 * s && tilt < 0.2) { b.stable += dt; if (b.stable > 0.45) this.toAnim(0.4); }
+    if (b.sw < 0 && Math.hypot(_c4.x, _c4.z) < 0.25 && b.err < 0.12 * s && tilt < 0.25) { b.stable += dt; if (b.stable > 0.35) this.toAnim(0.45); }
     else b.stable = 0;
   }
   startFall() {
@@ -2031,9 +2031,10 @@ class NPC {
       ik2(L[S], T, BLEN.ua, BLEN.fa, _pole.set(x * 0.5, -0.4, -0.7), L[E], L[H]);
     }
     if (lz < 0) L[P.H].z += 0.08;
-    for (const k of [P.LK, P.RK]) { L[k].z += 0.07; L[k].y -= 0.01; }
+    const kn = smooth(f.t / 0.35);   // knees give way as the fall starts
+    for (const [hp, k, ft] of [[P.LP, P.LK, P.LF], [P.RP, P.RK, P.RF]]) ik2(L[hp], _pw.set(L[ft].x, 0.09 + 0.25 * kn, L[ft].z - 0.08 * kn), BLEN.th, BLEN.sh, _pole.set(0, 0, 1), L[k], L[ft]);
     poseRel(flatL(L, this._fl), R.rel);
-    R.str.fill(0.5); for (const j of LEGJ) R.str[j] = 0.25; R.str[J_NECK] = 0.8;
+    R.str.fill(0.4); for (const j of LEGJ) R.str[j] = 0.18; R.str[J_NECK] = 0.8;
   }
   toAnim(dur) {
     this.syncRoot(0, 1);
