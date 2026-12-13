@@ -501,7 +501,8 @@ const SFX = {
   flesh(v = 1) { if (!AC) return; const t = AC.currentTime; nz(t, 0.09, "lowpass", 1100, 200, 0.5 * v, 1); tone(t, 0.07, 120, 60, 0.4 * v); },
   thud(v) { if (!AC) return; const t = AC.currentTime; nz(t, 0.18, "lowpass", 380, 90, 0.5 * v, 1); tone(t, 0.12, 90, 45, 0.35 * v); },
   ping(v) { if (!AC) return; const t = AC.currentTime; nz(t, 0.05, "highpass", 3000, 3000, 0.2 * v, 1); tone(t, 0.18, rr(2000, 2800), 1500, 0.05 * v, "triangle"); },
-  place() { if (!AC) return; const t = AC.currentTime; tone(t, 0.08, 660, 660, 0.08); tone(t + 0.07, 0.1, 990, 990, 0.07); }
+  place() { if (!AC) return; const t = AC.currentTime; tone(t, 0.08, 660, 660, 0.08); tone(t + 0.07, 0.1, 990, 990, 0.07); },
+  step(v) { if (!AC) return; const t = AC.currentTime; nz(t, 0.09, "lowpass", 420, 120, 0.22 * v, 0.8); nz(t + 0.005, 0.05, "bandpass", rr(1500, 2300), 1200, 0.05 * v, 2); tone(t, 0.07, rr(120, 150), 70, 0.12 * v); }
 };
 
 // ---------------------------------------------------------------- effects pools
@@ -734,47 +735,95 @@ function buildGlock() {
 const vm = new THREE.Group(); camera.add(vm);
 const holder = new THREE.Group(); vm.add(holder);
 const glock = buildGlock(); holder.add(glock.gun);
-// right (firing) hand
+// ---- first-person hands: bare skin, jointed fingers with knuckles and nails, shaped palms, forearms
+const fpPore = (() => {
+  const N = 128, H = new Float32Array(N * N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) H[y * N + x] = (hash2(x, y + 77) - 0.5) * 0.6 + fbm(x / 5, y / 5, 2, N / 5) * 0.6;
+  return texFromData(heightToNormal(H, N, 0.8), N, false, 3);
+})();
+const handSkin = new THREE.MeshPhysicalMaterial({ color: 0xb97a58, roughness: 0.6, sheen: 0.12, sheenRoughness: 0.6, sheenColor: new THREE.Color(0.55, 0.2, 0.15),
+  normalMap: fpPore, normalScale: new THREE.Vector2(0.35, 0.35) });
+const nailMat = new THREE.MeshPhysicalMaterial({ color: 0xc99a86, roughness: 0.38, clearcoat: 0.3, clearcoatRoughness: 0.4, envMapIntensity: 0.5 });
+// tapered round segment from a (radius r0) to b (radius r1), as a lathe with rounded ends
+function taperSeg(a, b, r0, r1) {
+  const d = new V3().subVectors(b, a), L = d.length(), pts = [];
+  for (let i = 0; i <= 5; i++) { const t = -Math.PI / 2 + i / 5 * Math.PI / 2; pts.push(new THREE.Vector2(Math.cos(t) * r0, Math.sin(t) * r0)); }
+  for (let i = 0; i <= 5; i++) { const t = i / 5 * Math.PI / 2; pts.push(new THREE.Vector2(Math.cos(t) * r1, L + Math.sin(t) * r1)); }
+  const g = new THREE.LatheGeometry(pts, 14);
+  const m = new THREE.Matrix4().compose(a, new THREE.Quaternion().setFromUnitVectors(new V3(0, 1, 0), d.normalize()), new V3(1, 1, 1));
+  return { geo: g, matrix: m };
+}
+function blobAt(pos, scl, rotX = 0, rotY = 0, rotZ = 0) {
+  return { geo: new THREE.SphereGeometry(1, 20, 14), matrix: new THREE.Matrix4().compose(pos, new THREE.Quaternion().setFromEuler(new THREE.Euler(rotX, rotY, rotZ)), scl) };
+}
+const gripMid = v => G(0, v, (uFront(v) + uRear(v)) / 2);
+// finger = chain of joints; knuckle bumps at the joints, a nail on the back of the last segment
+function finger(skin, nails, pts, radii, out) {
+  for (let i = 0; i < pts.length - 1; i++) skin.push(taperSeg(pts[i], pts[i + 1], radii[i], radii[i + 1]));
+  for (let i = 1; i < pts.length - 1; i++) skin.push(blobAt(pts[i], new V3(1, 1, 1).multiplyScalar(radii[i] * 1.02)));
+  const n = pts.length, tip = pts[n - 1], prev = pts[n - 2], dir = new V3().subVectors(tip, prev).normalize();
+  const dors = (out ? out.clone() : new V3().subVectors(tip, gripMid(tip.y))).addScaledVector(dir, -0).normalize();
+  dors.addScaledVector(dir, -dors.dot(dir)).normalize();
+  const side = new V3().crossVectors(dir, dors);
+  const r = radii[n - 1], pos = tip.clone().addScaledVector(dir, -0.0045).addScaledVector(dors, r * 0.78);
+  const m = new THREE.Matrix4().makeBasis(side, dors, dir); const q = new THREE.Quaternion().setFromRotationMatrix(m);
+  nails.push({ geo: new THREE.SphereGeometry(1, 12, 8), matrix: new THREE.Matrix4().compose(pos, q, new V3(r * 0.78, r * 0.3, 0.0062)) });
+}
+function forearm(skin, sleeve, wrist, dir, side) {
+  const d = dir.clone().normalize(), L = 0.34, pts = [];
+  for (const [t, r] of [[0, 0], [0.0, 0.023], [0.03, 0.024], [0.12, 0.029], [0.22, 0.034], [0.3, 0.035], [L, 0.034], [L + 0.01, 0]]) pts.push(new THREE.Vector2(r, t));
+  const g = new THREE.LatheGeometry(pts, 18); g.scale(1, 1, 0.82);
+  const q = new THREE.Quaternion().setFromUnitVectors(new V3(0, 1, 0), d);
+  skin.push({ geo: g, matrix: new THREE.Matrix4().compose(wrist, q, new V3(1, 1, 1)) });
+  const sl = new THREE.CylinderGeometry(0.042, 0.046, 0.2, 18, 1, true); sl.translate(0, 0.1, 0);
+  sleeve.push({ geo: sl, matrix: new THREE.Matrix4().compose(wrist.clone().addScaledVector(d, 0.26), new THREE.Quaternion().setFromUnitVectors(new V3(0, 1, 0), d), new V3(1, 1, 1)) });
+}
+function handMeshes(parent, skin, nails, sleeve) {
+  const add = (list, mat) => { if (!list.length) return null; const m = new THREE.Mesh(mergeGeos(list), mat); parent.add(m); return m; };
+  return [add(skin, handSkin), add(nails, nailMat), add(sleeve, M.sleeve)];
+}
 const rh = new THREE.Group(); glock.gun.add(rh);
+const rIndex = new THREE.Group(); rh.add(rIndex);   // trigger finger, moved on each shot
 {
-  const gm = M.glove;
-  for (const [v, r] of [[-0.058, 0.0088], [-0.0745, 0.0084], [-0.0905, 0.0074]]) {
+  const skin = [], nails = [], sleeve = [], ix = [], ixN = [];
+  // palm: high in the beavertail, wrapped round the back and right side of the grip
+  skin.push(blobAt(G(0.009, -0.068, uRear(-0.068) - 0.007), new V3(0.015, 0.042, 0.013), -GRIP_RAKE));                       // palm heel on the backstrap
+  skin.push(blobAt(G(0.0215, -0.064, (uFront(-0.064) + uRear(-0.064)) / 2 - 0.006), new V3(0.0105, 0.044, 0.03), -GRIP_RAKE)); // back of the hand
+  skin.push(blobAt(G(-0.002, -0.031, uRear(-0.031) - 0.007), new V3(0.012, 0.009, 0.011)));                                   // web under the beavertail
+  // fingers wrap the front strap (middle, ring, little)
+  [[-0.057, 1], [-0.0735, 0.95], [-0.0895, 0.82]].forEach(([v, k]) => {
     const uf = uFront(v);
-    const a = G(0.0175, v, uf - 0.006), b = G(0.002, v - 0.001, uf + 0.0095), c = G(-0.0165, v - 0.002, uf - 0.002);
-    capsuleBetween(rh, gm, r, a, b); capsuleBetween(rh, gm, r * 0.95, b, c);
-    const k = new THREE.Mesh(new THREE.SphereGeometry(r * 1.08, 10, 8), M.gloveKnuckle); k.position.copy(a); rh.add(k);
-  }
-  capsuleBetween(rh, gm, 0.019, G(0.0105, -0.032, uRear(-0.032) - 0.013), G(0.0125, -0.094, uRear(-0.094) - 0.012));
-  capsuleBetween(rh, gm, 0.0145, G(0.0205, -0.04, (uFront(-0.04) + uRear(-0.04)) / 2 - 0.006), G(0.0205, -0.088, (uFront(-0.088) + uRear(-0.088)) / 2 - 0.004));
-  capsuleBetween(rh, gm, 0.0125, G(0.010, -0.027, uRear(-0.027) - 0.011), G(-0.012, -0.0205, -0.006));
-  capsuleBetween(rh, gm, 0.0085, G(-0.012, -0.0205, -0.006), G(-0.0195, -0.0215, 0.040));
-  capsuleBetween(rh, gm, 0.0078, G(0.017, -0.033, 0.018), G(0.0125, -0.039, 0.047));
-  capsuleBetween(rh, gm, 0.0072, G(0.0125, -0.039, 0.047), G(0.002, -0.044, 0.0565));
-  const wrist = G(0.013, -0.086, uRear(-0.086) - 0.026);
-  const dir = new V3(0.2, -0.42, 0.88).normalize();
-  capsuleBetween(rh, gm, 0.026, G(0.0125, -0.075, uRear(-0.075) - 0.012), wrist);
-  capsuleBetween(rh, gm, 0.029, wrist, wrist.clone().addScaledVector(dir, 0.05));
-  capsuleBetween(rh, M.sleeve, 0.043, wrist.clone().addScaledVector(dir, 0.07), wrist.clone().addScaledVector(dir, 0.45));
+    finger(skin, nails, [G(0.026, v + 0.003, uf - 0.013), G(0.0185, v, uf + 0.0085), G(-0.0015, v - 0.001, uf + 0.0125), G(-0.0138, v - 0.002, uf + 0.0015)],
+      [0.0102 * k, 0.0094 * k, 0.0086 * k, 0.0076 * k]);
+  });
+  // thumb rides forward along the left side, above the support thumb
+  finger(skin, nails, [G(-0.011, -0.033, -0.012), G(-0.0185, -0.0215, 0.012), G(-0.0205, -0.0205, 0.035), G(-0.021, -0.021, 0.049)], [0.0115, 0.0102, 0.0092, 0.0084], new V3(-0.4, 1, 0));
+  // trigger finger (separate so it can press)
+  finger(ix, ixN, [G(0.023, -0.031, 0.012), G(0.0195, -0.035, 0.037), G(0.011, -0.040, 0.0515), G(0.003, -0.0435, 0.0575)], [0.0098, 0.0089, 0.008, 0.0072], new V3(1, 0.3, 0));
+  const wrist = G(0.016, -0.1, uRear(-0.1) - 0.016);
+  skin.push(taperSeg(G(0.015, -0.075, uRear(-0.075) - 0.008), wrist, 0.024, 0.026));
+  forearm(skin, sleeve, wrist, new V3(0.32, -0.72, 0.62), 1);
+  handMeshes(rh, skin, nails, sleeve);
+  handMeshes(rIndex, ix, ixN, []);
 }
 // left (support) hand: lh rotates about the palm; lhInner holds gun-space geometry
 const LH_PIVOT = G(-0.026, -0.07, (uFront(-0.07) + uRear(-0.07)) / 2);
 const lh = new THREE.Group(); lh.position.copy(LH_PIVOT); glock.gun.add(lh);
 const lhInner = new THREE.Group(); lhInner.position.copy(LH_PIVOT).multiplyScalar(-1); lh.add(lhInner);
 {
-  const gm = M.glove, mid = v => (uFront(v) + uRear(v)) / 2 - 0.004;
-  capsuleBetween(lhInner, gm, 0.0185, G(-0.0255, -0.046, mid(-0.046)), G(-0.0265, -0.096, mid(-0.096)));
-  for (const [v, r] of [[-0.064, 0.0089], [-0.0795, 0.0086], [-0.0945, 0.0078]]) {
+  const skin = [], nails = [], sleeve = [], mid = v => (uFront(v) + uRear(v)) / 2;
+  skin.push(blobAt(G(-0.0275, -0.072, mid(-0.072) - 0.002), new V3(0.0115, 0.046, 0.034), -GRIP_RAKE));      // palm on the left panel
+  skin.push(blobAt(G(-0.0265, -0.047, mid(-0.047) + 0.01), new V3(0.012, 0.018, 0.018), -GRIP_RAKE));        // thenar mound
+  [[-0.06, 1], [-0.0755, 1.02], [-0.0905, 0.95], [-0.1035, 0.82]].forEach(([v, k]) => {
     const uf = uFront(v);
-    const a = G(-0.021, v, uf + 0.006), b = G(0.004, v - 0.001, uf + 0.0255), c = G(0.0215, v - 0.002, uf + 0.010);
-    capsuleBetween(lhInner, gm, r, a, b); capsuleBetween(lhInner, gm, r * 0.95, b, c);
-    const k = new THREE.Mesh(new THREE.SphereGeometry(r * 1.08, 10, 8), M.gloveKnuckle); k.position.copy(a); lhInner.add(k);
-  }
-  capsuleBetween(lhInner, gm, 0.015, G(-0.0265, -0.047, mid(-0.047)), G(-0.0235, -0.031, 0.008));
-  capsuleBetween(lhInner, gm, 0.0088, G(-0.0235, -0.031, 0.008), G(-0.0218, -0.0285, 0.064));
-  const wrist = G(-0.033, -0.09, -0.036), dir = new V3(-0.52, -0.42, 0.74).normalize();
-  capsuleBetween(lhInner, gm, 0.026, G(-0.028, -0.082, mid(-0.082) - 0.004), wrist);
-  capsuleBetween(lhInner, gm, 0.029, wrist, wrist.clone().addScaledVector(dir, 0.05));
-  capsuleBetween(lhInner, M.sleeve, 0.043, wrist.clone().addScaledVector(dir, 0.07), wrist.clone().addScaledVector(dir, 0.45));
+    finger(skin, nails, [G(-0.03, v, uf - 0.003), G(-0.0215, v, uf + 0.0205), G(-0.001, v - 0.001, uf + 0.0275), G(0.0165, v - 0.002, uf + 0.0195)],
+      [0.0103 * k, 0.0095 * k, 0.0087 * k, 0.0077 * k]);
+  });
+  finger(skin, nails, [G(-0.026, -0.043, 0.012), G(-0.0238, -0.0325, 0.036), G(-0.0222, -0.0295, 0.058), G(-0.0216, -0.0288, 0.071)], [0.0125, 0.0108, 0.0095, 0.0087], new V3(-1, 0.35, 0));
+  const wrist = G(-0.031, -0.103, mid(-0.103) - 0.014);
+  skin.push(taperSeg(G(-0.029, -0.08, mid(-0.08) - 0.004), wrist, 0.023, 0.026));
+  forearm(skin, sleeve, wrist, new V3(-0.55, -0.66, 0.52), -1);
+  handMeshes(lhInner, skin, nails, sleeve);
 }
 const handMag = buildMagazine(true); handMag.position.copy(MAG_TOP); handMag.visible = false; lhInner.add(handMag);
 
@@ -1434,14 +1483,19 @@ const R_KEYS_GUN = [[0, [0, 0, 0], [0, 0, 0]], [0.16, ...RA], [0.45, ...RA], [1.
 const R_KEYS_GUN_EMPTY = [[0, [0, 0, 0], [0, 0, 0]], [0.16, ...RA], [0.45, ...RA], [1.1, ...RB], [1.5, ...RC], [1.57, ...RJ],
   [1.72, ...RC], [1.78, [-0.108, 0.06, 0.08], [1.08, 0.25, -0.98]], [2.12, [0, 0, 0], [0, 0, 0]]];
 function sampleKeys(keys, t, outP, outR) {
+  const n = keys.length;
   if (t <= keys[0][0]) { outP.fromArray(keys[0][1]); outR.fromArray(keys[0][2]); return; }
-  for (let i = 0; i < keys.length - 1; i++) {
-    const a = keys[i], b = keys[i + 1];
-    if (t <= b[0]) { const k = smooth((t - a[0]) / (b[0] - a[0]));
-      outP.set(lerp(a[1][0], b[1][0], k), lerp(a[1][1], b[1][1], k), lerp(a[1][2], b[1][2], k));
-      outR.set(lerp(a[2][0], b[2][0], k), lerp(a[2][1], b[2][1], k), lerp(a[2][2], b[2][2], k)); return; }
+  if (t >= keys[n - 1][0]) { outP.fromArray(keys[n - 1][1]); outR.fromArray(keys[n - 1][2]); return; }
+  let i = 0; while (t > keys[i + 1][0]) i++;
+  const k0 = keys[Math.max(0, i - 1)], k1 = keys[i], k2 = keys[i + 1], k3 = keys[Math.min(n - 1, i + 2)];
+  const h = k2[0] - k1[0], u = (t - k1[0]) / h, u2 = u * u, u3 = u2 * u;
+  const h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
+  for (const [idx, out] of [[1, outP], [2, outR]]) for (let c = 0; c < 3; c++) {
+    const p1 = k1[idx][c], p2 = k2[idx][c];
+    const m1 = i === 0 ? 0 : (k2[idx][c] - k0[idx][c]) / (k2[0] - k0[0]) * h * 0.85;
+    const m2 = i + 1 === n - 1 ? 0 : (k3[idx][c] - k1[idx][c]) / (k3[0] - k1[0]) * h * 0.85;
+    out.setComponent(c, h00 * p1 + h10 * m1 + h01 * p2 + h11 * m2);
   }
-  const l = keys[keys.length - 1]; outP.fromArray(l[1]); outR.fromArray(l[2]);
 }
 const magDropGeo = buildMagazine(false);
 function dropMagazine() {
@@ -1656,6 +1710,7 @@ function updateBits(dt) {
 
 // ---------------------------------------------------------------- main loop
 const HIP = new V3(0.105, -0.112, -0.34), ADS = new V3(0, -0.0193, -0.40);
+const vmS = { p: HIP.clone(), pv: new V3(), r: new V3(), rv: new V3(), lastYaw: 0, lastPitch: 0, ly: 0, lp: 0, sprint: 0, lastStep: 0 };
 const _hp = new V3();
 let last = performance.now(), fpsAcc = 0, fpsN = 0;
 const clockEl = $("clock"), recEl = $("recDot");
@@ -1676,7 +1731,8 @@ function step(dt) {
     if (keys.KeyW || keys.ArrowUp) my -= 1; if (keys.KeyS || keys.ArrowDown) my += 1;
     if (keys.KeyA || keys.ArrowLeft) mx -= 1; if (keys.KeyD || keys.ArrowRight) mx += 1;
     const ml = Math.hypot(mx, my); if (ml > 1) { mx /= ml; my /= ml; }
-    const sprint = (keys.ShiftLeft || input.sprint || (ml > 0.95 && isTouch && false)) && W.aim < 0.3;
+    const sprint = (keys.ShiftLeft || input.sprint) && W.aim < 0.3 && my < -0.3;
+    W.sprinting = sprint && ml > 0.3;
     const speed = (sprint ? 5.6 : 3.3) * lerp(1, 0.55, W.aim);
     const fx_ = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
     const tvx = (rx * mx - fx_ * my) * speed, tvz = (rz * mx - fz * my) * speed;
@@ -1705,20 +1761,49 @@ function step(dt) {
   const bobA = player.bobAmt * (1 - W.aim * 0.7);
   camera.position.set(player.pos.x + Math.cos(player.yaw) * Math.sin(player.bob) * 0.022 * bobA, EYE + Math.abs(Math.sin(player.bob)) * 0.045 * bobA - 0.02 * bobA, player.pos.z - Math.sin(player.yaw) * Math.sin(player.bob) * 0.022 * bobA);
   const shx = (Math.sin(timeNow * 71) + Math.sin(timeNow * 43.7)) * 0.5 * tr * 0.012, shy = (Math.sin(timeNow * 63.3) + Math.sin(timeNow * 37.1)) * 0.5 * tr * 0.012;
-  camera.rotation.set(player.pitch + rec.camKick * 0.035 + shx, player.yaw + shy, Math.sin(player.bob) * 0.006 * bobA + rec.rz * 0.01);
+  const rEnd = W.rEmpty ? 2.12 : 2.05, rEnv = W.reloading ? smooth(W.rT / 0.35) * smooth((rEnd - W.rT) / 0.4) : 0;
+  const idle = Math.sin(timeNow * 0.37) * 0.0025 + Math.sin(timeNow * 1.35) * 0.0012;
+  camera.rotation.set(player.pitch + rec.camKick * 0.035 + shx - rEnv * 0.07 + idle, player.yaw + shy + rEnv * 0.025 + Math.sin(timeNow * 0.29) * 0.002,
+    Math.sin(player.bob) * 0.006 * bobA + rec.rz * 0.01 - rEnv * 0.03);
   const fov = window.__bcFov || lerp(72, 56, smooth(W.aim));
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
 
   // viewmodel
   const rl = updateReload(dt);
   const a = smooth(W.aim);
-  _hp.lerpVectors(HIP, ADS, a);
   const bw = bobA * (1 - a * 0.85);
-  _hp.x += Math.sin(player.bob) * 0.008 * bw + (Math.random() - 0.5) * 0.004 * tr;
-  _hp.y += -Math.abs(Math.cos(player.bob)) * 0.007 * bw + Math.sin(timeNow * 1.6) * 0.0012 * (1 - a) + (Math.random() - 0.5) * 0.004 * tr;
-  _hp.z += rec.z * 0.06 / 0.06;
-  holder.position.copy(_hp).add(rl.p);
-  holder.rotation.set(rec.rx * 0.35 + rl.r.x, lerp(0.09, 0, a) + rl.r.y, rec.rz * 0.05 + rl.r.z + Math.sin(player.bob) * 0.01 * bw);
+  // look inertia: the gun trails behind fast turns
+  const ly = (player.yaw - vmS.lastYaw) / Math.max(dt, 1e-4), lp = (player.pitch - vmS.lastPitch) / Math.max(dt, 1e-4);
+  vmS.lastYaw = player.yaw; vmS.lastPitch = player.pitch;
+  const lk = 1 - Math.exp(-dt * 10);
+  vmS.ly = lerp(vmS.ly, clamp(ly, -8, 8), lk); vmS.lp = lerp(vmS.lp, clamp(lp, -8, 8), lk);
+  // movement in camera space
+  const cr = Math.cos(player.yaw), sr = Math.sin(player.yaw);
+  const vRight = player.vel.x * cr - player.vel.z * sr, vFwd = -(player.vel.x * sr + player.vel.z * cr);
+  vmS.sprint = lerp(vmS.sprint, state === "play" && W.sprinting && !W.reloading ? 1 : 0, 1 - Math.exp(-dt * 7));
+  const sp_ = vmS.sprint * (1 - a), inert = 1 - a * 0.75;
+  const breath = Math.sin(timeNow * 1.35), breath2 = Math.sin(timeNow * 0.71 + 1.3);
+  _hp.lerpVectors(HIP, ADS, a).add(rl.p);
+  _hp.x += Math.sin(player.bob) * 0.011 * bw + clamp(vmS.ly * 0.006, -0.028, 0.028) * inert - vRight * 0.0035 * inert - 0.035 * sp_;
+  _hp.y += -Math.abs(Math.cos(player.bob)) * 0.009 * bw + breath * 0.0014 * (1 - a * 0.6) - clamp(vmS.lp * 0.006, -0.025, 0.025) * inert - 0.05 * sp_;
+  _hp.z += vFwd * 0.004 * inert + 0.02 * sp_;
+  _w.set(rl.r.x + breath2 * 0.006 * (1 - a * 0.6) - clamp(vmS.lp * 0.035, -0.12, 0.12) * inert + Math.cos(player.bob * 2) * 0.012 * bw - 0.42 * sp_,
+    lerp(0.09, 0, a) + rl.r.y - clamp(vmS.ly * 0.035, -0.14, 0.14) * inert + 0.55 * sp_,
+    rl.r.z + Math.sin(player.bob) * 0.022 * bw - vRight * 0.022 * inert + clamp(vmS.ly * 0.02, -0.08, 0.08) * inert + 0.3 * sp_);
+  // second-order follow: a little overshoot and settle instead of rigid motion
+  const kp = W.reloading ? 420 : 300, cp = 2 * Math.sqrt(kp) * 0.72;
+  for (const [x, v, tgt] of [[vmS.p, vmS.pv, _hp], [vmS.r, vmS.rv, _w]]) {
+    v.x += (kp * (tgt.x - x.x) - cp * v.x) * dt; v.y += (kp * (tgt.y - x.y) - cp * v.y) * dt; v.z += (kp * (tgt.z - x.z) - cp * v.z) * dt;
+    x.addScaledVector(v, dt);
+  }
+  holder.position.copy(vmS.p); holder.position.z += rec.z;
+  holder.position.x += (Math.random() - 0.5) * 0.004 * tr; holder.position.y += (Math.random() - 0.5) * 0.004 * tr;
+  holder.rotation.set(vmS.r.x + rec.rx * 0.35, vmS.r.y, vmS.r.z + rec.rz * 0.05);
+  rIndex.position.z = Math.sin(W.trigT * Math.PI) * 0.0035;
+  // footsteps on the steel
+  const sb = Math.sin(player.bob);
+  if (state === "play" && (sb > 0) !== (vmS.lastStep > 0) && player.bobAmt > 0.25) SFX.step(clamp(player.bobAmt, 0.3, 1.2));
+  vmS.lastStep = sb;
   // slide cycle (travel 0.028 m) and lock-back
   W.slideT = Math.min(1, W.slideT + dt / 0.075);
   let sl = W.slideT < 1 ? Math.sin(W.slideT * Math.PI) : 0;
