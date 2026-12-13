@@ -219,7 +219,7 @@ const postMat = new THREE.ShaderMaterial({
         if (i >= uFaceN) break;
         vec4 F = uFaces[i];
         vec2 q = suv - F.xy; q.x *= uAspect;
-        if (abs(q.x) < F.z * 0.9 && abs(q.y) < F.z && lin > uFaceD[i] - 0.3) {
+        if (abs(q.x) < F.z * 0.95 && abs(q.y) < F.z && lin > uFaceD[i] - 0.3) {
           vec2 g = (floor(q / F.w) + 0.5) * F.w; g.x /= uAspect;
           d = F.xy + g - 0.5; ca = 0.0; break;
         }
@@ -1329,6 +1329,21 @@ function hitZone(n, part, hp) {
   return { kind: "foot", side, a, b, wt: 1 };
 }
 
+// ragdoll anatomy: joint cones (in torso frame) and body-part collision
+// [root, child, side(+1 left / -1 right / 0 centre), yMin, yMax, zMin, zMax, outMin, outMax]
+const JLIM = [
+  [P.N, P.H, 0, 0.45, 1, -0.5, 0.7, -0.5, 0.5],
+  [P.LP, P.LK, 1, -1, 0.35, -0.3, 1, -0.3, 0.75], [P.RP, P.RK, -1, -1, 0.35, -0.3, 1, -0.3, 0.75],
+  [P.LS, P.LE, 1, -1, 0.9, -0.7, 1, -0.55, 1], [P.RS, P.RE, -1, -1, 0.9, -0.7, 1, -0.55, 1]
+];
+const LIMBPTS = [P.H, P.LE, P.RE, P.LH, P.RH, P.LK, P.RK, P.LF, P.RF];
+const SELF_PAIRS = [];
+{ const adj = new Set(); for (const c of CONS) if (c[3] === 0) { adj.add(c[0] + "," + c[1]); adj.add(c[1] + "," + c[0]); }
+  for (let i = 0; i < LIMBPTS.length; i++) for (let j = i + 1; j < LIMBPTS.length; j++) { const a = LIMBPTS[i], b = LIMBPTS[j]; if (!adj.has(a + "," + b)) SELF_PAIRS.push([a, b, (PRAD[a] + PRAD[b]) * 0.9]); } }
+// segments used for body-vs-body contact: [a, b, radius]
+const SEGS = [[P.LS, P.LE, 0.05], [P.LE, P.LH, 0.045], [P.RS, P.RE, 0.05], [P.RE, P.RH, 0.045], [P.LP, P.LK, 0.075], [P.LK, P.LF, 0.06], [P.RP, P.RK, 0.075], [P.RK, P.RF, 0.06], [-1, P.N, 0.14], [P.N, P.H, 0.1]];
+const TORSO_R = 0.13;
+
 const npcs = [];
 const MAX_NPC = 24;
 const GRAV = 9.81, SIM_DT = 1 / 120;
@@ -1452,6 +1467,7 @@ class NPC {
     }
   }
   voice(v = 1) {
+    return;   // pain voices removed
     const d = this.pos.distanceTo(player.pos);
     SFX.groan(clamp(4 / (d + 1), 0.06, 1) * v, this.look.female ? 1.75 : rr(0.9, 1.1), rr(0.8, 1.3));
   }
@@ -1510,29 +1526,16 @@ class NPC {
     const wave = 0.5 + 0.5 * Math.sin(h.t * 2.2 + h.ph), wave2 = 0.5 + 0.5 * Math.sin(h.t * 1.3 + h.ph * 2);
     // wound target on the body
     let W = null;
-    if (kind === "stomach") W = _pw.copy(this.origin).addScaledVector(this.by, 0.13).addScaledVector(this.bz, 0.09);
+    if (kind === "stomach") W = _pw.copy(this.origin).addScaledVector(this.by, 0.13).addScaledVector(this.bz, 0.17);
     else if (h.a !== undefined) { this.get(h.a, _pv); this.get(h.b, _pw); W = _pw.lerp(_pv, 1 - h.wt); }
     if (W) {
       const hands = kind === "stomach" || kind === "foot" ? [P.LH, P.RH] : [sx > 0 ? P.LH : P.RH];
       for (const hi of hands) {
         const off = hands.length > 1 ? (hi === P.LH ? 0.04 : -0.04) : 0;
-        _x.copy(W).addScaledVector(this.bx, off).addScaledVector(this.bz, 0.04);
-        pull(hi, _x, 0.1 * act);
+        _x.copy(W).addScaledVector(this.bx, off).addScaledVector(this.bz, kind === "stomach" ? 0 : 0.06);
+        pull(hi, _x, 0.025 * act * smooth((h.t - 0.6) / 0.8));
       }
     }
-    // curl: wounded knee (or both, gut shot) toward the chest, rhythmically
-    const knees = kind === "stomach" ? [P.LK, P.RK] : [sx > 0 ? P.LK : P.RK];
-    for (const ki of knees) {
-      _x.copy(this.origin).addScaledVector(this.by, 0.12).addScaledVector(this.bz, 0.3).addScaledVector(this.bx, ki === P.LK ? 0.08 : -0.08);
-      pull(ki, _x, (0.004 + 0.012 * wave) * act * smooth((h.t - 0.8) / 1.2) * (kind === "stomach" ? 0.7 : 1));
-    }
-    if (kind === "foot") { const fi = sx > 0 ? P.LF : P.RF; _x.copy(this.origin).addScaledVector(this.bz, 0.15).addScaledVector(this.by, -0.25); pull(fi, _x, 0.02 * act); }
-    // head comes up to look at the wound, then drops back
-    _x.copy(this.get(P.N, _y)).addScaledVector(this.by, 0.1).addScaledVector(this.bz, 0.1 * wave2);
-    pull(P.H, _x, 0.03 * act * wave2);
-    // rocking side to side
-    const rock = Math.sin(h.t * 1.6 + h.ph) * 0.0011 * act;
-    for (const i of [P.LS, P.RS, P.N]) { p[i * 3] += this.bx.x * rock; p[i * 3 + 2] += this.bx.z * rock; }
     this.still = 0;
     h.groanT -= dt; if (h.groanT <= 0) { h.groanT = rr(1.4, 3.2) / Math.max(act, 0.3); this.voice(act * rr(0.6, 1)); }
   }
@@ -1605,6 +1608,38 @@ class NPC {
       this.q[i * 3] -= dir.x * w * SIM_DT; this.q[i * 3 + 1] -= dir.y * w * SIM_DT; this.q[i * 3 + 2] -= dir.z * w * SIM_DT;
     }
   }
+  limits() { // keep joints inside human ranges (no legs over the head, no head folded into the chest)
+    const p = this.p, bx = this.bx, by = this.by, bz = this.bz, s = this.s;
+    for (const [r, c, side, y0, y1, z0, z1, o0, o1] of JLIM) {
+      const ra = r * 3, ca = c * 3;
+      const dx = p[ca] - p[ra], dy = p[ca + 1] - p[ra + 1], dz = p[ca + 2] - p[ra + 2], L = Math.hypot(dx, dy, dz) || 1e-6;
+      let u = (dx * bx.x + dy * bx.y + dz * bx.z) / L, v = (dx * by.x + dy * by.y + dz * by.z) / L, w = (dx * bz.x + dy * bz.y + dz * bz.z) / L;
+      const sg = side || 1; let o = u * sg;
+      const o2 = clamp(o, o0, o1), v2 = clamp(v, y0, y1), w2 = clamp(w, z0, z1);
+      if (o2 === o && v2 === v && w2 === w) continue;
+      u = o2 * sg; v = v2; w = w2; const n = Math.hypot(u, v, w) || 1; u /= n; v /= n; w /= n;
+      const tx = p[ra] + (bx.x * u + by.x * v + bz.x * w) * L, ty = p[ra + 1] + (bx.y * u + by.y * v + bz.y * w) * L, tz = p[ra + 2] + (bx.z * u + by.z * v + bz.z * w) * L;
+      const ex = tx - p[ca], ey = ty - p[ca + 1], ez = tz - p[ca + 2];
+      p[ca] += ex * 0.7; p[ca + 1] += ey * 0.7; p[ca + 2] += ez * 0.7;
+      p[ra] -= ex * 0.15; p[ra + 1] -= ey * 0.15; p[ra + 2] -= ez * 0.15;
+    }
+  }
+  selfCollide() { // limbs can't pass through the torso or each other
+    const p = this.p, s = this.s, o = this.origin, n3 = P.N * 3;
+    const ax = o.x, ay = o.y, az = o.z, bxv = p[n3] - ax, byv = p[n3 + 1] - ay, bzv = p[n3 + 2] - az, bl = bxv * bxv + byv * byv + bzv * bzv || 1e-6;
+    for (const i of LIMBPTS) {
+      if (i === P.H) continue;
+      const k = i * 3; let t = ((p[k] - ax) * bxv + (p[k + 1] - ay) * byv + (p[k + 2] - az) * bzv) / bl; t = clamp(t, 0, 1);
+      const cx = ax + bxv * t, cy = ay + byv * t, cz = az + bzv * t;
+      let dx = p[k] - cx, dy = p[k + 1] - cy, dz = p[k + 2] - cz; const d = Math.hypot(dx, dy, dz), m = (TORSO_R + PRAD[i] * 0.8) * s;
+      if (d < m && d > 1e-5) { const f = (m - d) / d; p[k] += dx * f * 0.8; p[k + 1] += dy * f * 0.8; p[k + 2] += dz * f * 0.8;
+        for (const j of TORSO) { p[j * 3] -= dx * f * 0.04; p[j * 3 + 1] -= dy * f * 0.04; p[j * 3 + 2] -= dz * f * 0.04; } }
+    }
+    for (const [a, b, r] of SELF_PAIRS) {
+      const A = a * 3, B = b * 3, dx = p[B] - p[A], dy = p[B + 1] - p[A + 1], dz = p[B + 2] - p[A + 2], d = Math.hypot(dx, dy, dz), m = r * s;
+      if (d < m && d > 1e-5) { const f = (m - d) / d * 0.5; p[A] -= dx * f; p[A + 1] -= dy * f; p[A + 2] -= dz * f; p[B] += dx * f; p[B + 1] += dy * f; p[B + 2] += dz * f; }
+    }
+  }
   simulate(dt) {
     const p = this.p, q = this.q;
     this.deadT += dt;
@@ -1622,11 +1657,11 @@ class NPC {
         if (TORSO.includes(i)) continue;
         const c = this.crumple[i];
         _v.copy(this.origin).addScaledVector(this.bx, c.x).addScaledVector(this.by, c.y).addScaledVector(this.bz, c.z);
-        const k = 0.06 * tone;
+        const k = 0.025 * tone;
         p[i * 3] += (_v.x - p[i * 3]) * k; p[i * 3 + 1] += (_v.y - p[i * 3 + 1]) * k; p[i * 3 + 2] += (_v.z - p[i * 3 + 2]) * k;
       }
       if (this.wound && this.deadT < 2.2) {
-        const w = this.wound, i = this.woundHand, k = 0.09 * (1 - this.deadT / 2.2);
+        const w = this.wound, i = this.woundHand, k = 0.035 * (1 - this.deadT / 2.2);
         _v.copy(this.origin).addScaledVector(this.bx, w.x * 0.8).addScaledVector(this.by, w.y).addScaledVector(this.bz, w.z + 0.06);
         p[i * 3] += (_v.x - p[i * 3]) * k; p[i * 3 + 1] += (_v.y - p[i * 3 + 1]) * k; p[i * 3 + 2] += (_v.z - p[i * 3 + 2]) * k;
       }
@@ -1642,6 +1677,7 @@ class NPC {
         p[a] += dx * k; p[a + 1] += dy * k; p[a + 2] += dz * k;
         p[b] -= dx * k; p[b + 1] -= dy * k; p[b + 2] -= dz * k;
       }
+      if (it % 3 === 1) { this.frame(); this.limits(); this.selfCollide(); }
       for (let i = 0; i < NP; i++) { const r = PRAD[i] * s; if (p[i * 3 + 1] < r) p[i * 3 + 1] = r; }
     }
     // hinge joints: knees bend forward, elbows bend backward
@@ -1670,6 +1706,44 @@ class NPC {
     if (!this.pool && this.deadT > 1.2) { this.frame(); this.pool = bloodPools.spawn(this.origin.x + this.by.x * 0.2, this.origin.z + this.by.z * 0.2, rr(0.8, 1.25), 0.12); }
   }
   dispose() { scene.remove(this.root); this.look.mats.face.map.dispose(); this.look.mats.face.dispose(); }
+}
+
+// bodies collide with each other (ragdoll particles vs every limb capsule of nearby people)
+function collideNPCs() {
+  for (const A of npcs) {
+    if (A.alive) continue;
+    const pa = A.p;
+    for (const B of npcs) {
+      if (A === B || (A.sleep && B.sleep) || (A.sleep && B.alive)) continue;
+      const pb = B.p;
+      if (Math.abs(pa[3] - pb[3]) > 2.2 || Math.abs(pa[5] - pb[5]) > 2.2) continue;
+      const ox = (pb[24] + pb[27]) / 2, oy = (pb[25] + pb[28]) / 2, oz = (pb[26] + pb[29]) / 2;
+      let moved = 0;
+      for (let k = 0; k < NP; k++) {
+        const K = k * 3, rk = PRAD[k] * A.s * 0.75;
+        for (const [a, b, r] of SEGS) {
+          const ax = a < 0 ? ox : pb[a * 3], ay = a < 0 ? oy : pb[a * 3 + 1], az = a < 0 ? oz : pb[a * 3 + 2];
+          const ex = pb[b * 3] - ax, ey = pb[b * 3 + 1] - ay, ez = pb[b * 3 + 2] - az, el = ex * ex + ey * ey + ez * ez || 1e-6;
+          let t = ((pa[K] - ax) * ex + (pa[K + 1] - ay) * ey + (pa[K + 2] - az) * ez) / el; t = t < 0 ? 0 : t > 1 ? 1 : t;
+          const dx = pa[K] - (ax + ex * t), dy = pa[K + 1] - (ay + ey * t), dz = pa[K + 2] - (az + ez * t);
+          const d2 = dx * dx + dy * dy + dz * dz, m = r * B.s + rk;
+          if (d2 >= m * m || d2 < 1e-10) continue;
+          const d = Math.sqrt(d2), f = (m - d) / d * (B.alive ? 1 : 0.5);
+          // move the particle out; keep most of the correction out of its velocity (bodies don't bounce)
+          pa[K] += dx * f; pa[K + 1] += dy * f; pa[K + 2] += dz * f;
+          A.q[K] += dx * f * 0.85; A.q[K + 1] += dy * f * 0.85; A.q[K + 2] += dz * f * 0.85;
+          if (!B.alive) for (const [idx, wgt] of [[a, 1 - t], [b, t]]) {
+            if (idx < 0) continue; const I = idx * 3;
+            pb[I] -= dx * f * wgt; pb[I + 1] -= dy * f * wgt; pb[I + 2] -= dz * f * wgt;
+            B.q[I] -= dx * f * wgt * 0.85; B.q[I + 1] -= dy * f * wgt * 0.85; B.q[I + 2] -= dz * f * wgt * 0.85;
+          }
+          moved += m - d;
+        }
+        if (pa[K + 1] < PRAD[k] * A.s) { pa[K + 1] = PRAD[k] * A.s; if (A.q[K + 1] < pa[K + 1]) A.q[K + 1] = pa[K + 1]; }
+      }
+      if (moved > 0.004) { A.sleep = false; A.still = 0; if (!B.alive) { B.sleep = false; B.still = 0; } }
+    }
+  }
 }
 
 // placement ghost
@@ -2188,6 +2262,7 @@ function step(dt) {
 
   updatePlacement();
   for (const n of npcs) n.update(dt);
+  collideNPCs();
   for (const e of effects) e.update(dt);
   updateSparks(dt); updateBits(dt);
   bloodPools.update(dt); bloodSplats.update(dt);
@@ -2217,7 +2292,7 @@ function updateFaceCensor() {
     const depth = -_fv.z; if (depth < 0.15) continue;
     _fv.copy(_fc).project(camera); if (Math.abs(_fv.x) > 1.4 || Math.abs(_fv.y) > 1.4) continue;
     const Hc = window.innerHeight || 1;
-    const half = Math.max(0.135 / (depth * tanH) * 0.5, 7 / Hc);   // head half-height in uv (y) units, never under ~7 css px
+    const half = Math.max((0.135 + 0.04 / Math.max(depth, 0.3)) / (depth * tanH) * 0.5, 7 / Hc);   // head half-height in uv (y) units, never under ~7 css px
     const block = Math.max(half / 3.2, 3.2 / Hc);                  // ~6 blocks across, never under ~3 css px
     _fl.push([depth, _fv.x * 0.5 + 0.5, _fv.y * 0.5 + 0.5, half * 1.05, block]);
   }
