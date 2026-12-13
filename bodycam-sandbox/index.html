@@ -188,11 +188,12 @@ scene.add(camera);
 
 // HDR render target -> bodycam lens pass (distortion, CA, vignette, grain, tone mapping)
 const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
+rt.depthTexture = new THREE.DepthTexture(4, 4);
 const postMat = new THREE.ShaderMaterial({
-  uniforms: { tDiffuse: { value: rt.texture }, uTime: { value: 0 }, uFx: { value: 1 }, uAspect: { value: 1 }, uK: { value: 0.34 } },
+  uniforms: { tDiffuse: { value: rt.texture }, uTime: { value: 0 }, uFx: { value: 1 }, uAspect: { value: 1 }, uK: { value: 0.34 }, uFaces: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uFaceN: { value: 0 }, uFaceD: { value: new Array(8).fill(0) }, tDepth: { value: rt.depthTexture }, uNear: { value: 0.02 }, uFar: { value: 1600 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float uTime, uFx, uAspect, uK; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float uTime, uFx, uAspect, uK; uniform vec4 uFaces[8]; uniform int uFaceN; uniform float uFaceD[8]; uniform sampler2D tDepth; uniform float uNear, uFar; varying vec2 vUv;
     float rand(vec2 co){ return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }
     void main(){
       vec2 c = vUv - 0.5;
@@ -203,6 +204,19 @@ const postMat = new THREE.ShaderMaterial({
       float f = (1.0 - 0.35 * k + k * r2) / (1.0 - 0.35 * k + k * r2c);
       vec2 d = c * f;
       float ca = 0.0035 * uFx * r2 * 3.0;
+      // bodycam face censor: hard-edged mosaic over each face (x,y = centre uv, z = half size, w = block size; y units)
+      vec2 suv = 0.5 + d;
+      float zb = texture2D(tDepth, suv).x;
+      float lin = uNear * uFar / (uFar - zb * (uFar - uNear));
+      for (int i = 0; i < 8; i++) {
+        if (i >= uFaceN) break;
+        vec4 F = uFaces[i];
+        vec2 q = suv - F.xy; q.x *= uAspect;
+        if (abs(q.x) < F.z * 0.9 && abs(q.y) < F.z && lin > uFaceD[i] - 0.3) {
+          vec2 g = (floor(q / F.w) + 0.5) * F.w; g.x /= uAspect;
+          d = F.xy + g - 0.5; ca = 0.0; break;
+        }
+      }
       vec3 col;
       col.r = texture2D(tDiffuse, 0.5 + d * (1.0 + ca)).r;
       col.g = texture2D(tDiffuse, 0.5 + d).g;
@@ -1866,7 +1880,31 @@ function step(dt) {
   if (s !== clockShown) { clockShown = s; clockEl.textContent = s; recEl.classList.toggle("off", d.getSeconds() % 2 === 1); }
 }
 
+const _fc = new V3(), _fv = new V3(), _fl = [];
+function updateFaceCensor() {
+  camera.updateMatrixWorld();
+  const H = rt.height || 1, tanH = Math.tan(camera.fov * Math.PI / 360);
+  _fl.length = 0;
+  for (const n of npcs) {
+    const hd = n.parts && n.parts.head; if (!hd) continue;
+    hd.updateWorldMatrix(true, false);
+    _fc.copy(HEAD_C); _fc.z += 0.012; hd.localToWorld(_fc);
+    _fv.copy(_fc).applyMatrix4(camera.matrixWorldInverse);
+    const depth = -_fv.z; if (depth < 0.15) continue;
+    _fv.copy(_fc).project(camera); if (Math.abs(_fv.x) > 1.4 || Math.abs(_fv.y) > 1.4) continue;
+    const Hc = window.innerHeight || 1;
+    const half = Math.max(0.135 / (depth * tanH) * 0.5, 7 / Hc);   // head half-height in uv (y) units, never under ~7 css px
+    const block = Math.max(half / 3.2, 3.2 / Hc);                  // ~6 blocks across, never under ~3 css px
+    _fl.push([depth, _fv.x * 0.5 + 0.5, _fv.y * 0.5 + 0.5, half * 1.05, block]);
+  }
+  _fl.sort((a, b) => a[0] - b[0]);
+  const F = postMat.uniforms.uFaces.value, N = Math.min(8, _fl.length);
+  for (let i = 0; i < N; i++) { F[i].set(_fl[i][1], _fl[i][2], _fl[i][3], _fl[i][4]); postMat.uniforms.uFaceD.value[i] = _fl[i][0]; }
+  postMat.uniforms.uFaceN.value = N;
+}
+
 function render() {
+  updateFaceCensor();
   postMat.uniforms.uTime.value = timeNow; postMat.uniforms.uFx.value = fx ? 1 : 0;
   renderer.setRenderTarget(rt); renderer.render(scene, camera);
   renderer.setRenderTarget(null); renderer.render(postScene, postCam);
