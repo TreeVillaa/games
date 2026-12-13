@@ -1929,7 +1929,8 @@ class NPC {
       if (tone > 0 && this.crumple) { for (let j = 0; j < NJ; j++) R.rel[j].copy(this.crumple[j]); R.str.fill(0.55 * tone); }
       else R.str.fill(0);
       if (this.stagger > 0 && this.deadT < this.stagger) {   // a moment on the feet before the legs go
-        R.sup = 0.7 * (1 - this.deadT / this.stagger); R.upQ.copy(this.dieQ[0]); R.chQ.copy(this.dieQ[1]); R.hT = this.dieH; R.supK = 0; R.supD = 1; R.supA = 2; R.upK = 1; R.supW = 0.8;
+        const k = this.deadT / this.stagger;
+        R.sup = 0.6 * (1 - k); R.upQ.copy(this.dieQ[0]); R.chQ.copy(this.dieQ[1]); R.hT = lerp(this.dieH0, this.dieH, smooth(k * 1.4)); R.supK = 0; R.supD = 1; R.supA = 2; R.upK = 1; R.supW = 0.8;
       }
       R.setMuscles(10);
     }
@@ -2096,7 +2097,7 @@ class NPC {
   }
   impulse(hp, dir, part) {   // the round's push, at the point it hit
     const bi = this.partBody(part, hp), body = this.rag.bodies[bi];
-    const J = (bi === B.HD ? 9 : bi === B.CH || bi === B.PEL ? 16 : 5) * (cur && cur.id === "ak" ? 1.25 : 1);
+    const J = (bi === B.HD ? 7 : bi === B.CH || bi === B.PEL ? 9 : 4) * (cur && cur.id === "ak" ? 1.15 : 1);   // real rounds barely shove a body
     body.applyImpulse(new CANNON.Vec3(dir.x * J, dir.y * J, dir.z * J), new CANNON.Vec3(hp.x - body.position.x, hp.y - body.position.y, hp.z - body.position.z));
   }
   frame() { // torso basis from particles
@@ -2143,18 +2144,25 @@ class NPC {
       this.activate();
       this.alive = false; this.deadT = 0; this.react = null; this.fall = null; this.flail = 0; this.hurt = null;
       const head = part === "head";
-      this.limp = head ? 0.06 : rr(0.7, 1.2); this.stagger = head ? 0 : rr(0.12, 0.32);
+      this.limp = head ? 0.06 : rr(0.8, 1.3); this.stagger = head ? 0 : rr(0.3, 0.5);
       const R = this.rag;
-      this.dieQ = [cq(R.bodies[B.PEL], new THREE.Quaternion()), cq(R.bodies[B.CH], new THREE.Quaternion())]; this.dieH = R.bodies[B.PEL].position.y;
-      // dying muscles: knees buckle, arms loosen, one hand goes to the wound
       this.frame();
+      // no rigid stand: the legs give way while the upper body slumps forward over them (mostly forward / to a side)
+      const fw = rr(0.35, 0.75), sd = rr(-0.3, 0.3);
+      const qf = new THREE.Quaternion().setFromAxisAngle(this.bx, fw), qs = new THREE.Quaternion().setFromAxisAngle(this.bz, sd);
+      this.dieQ = [cq(R.bodies[B.PEL], new THREE.Quaternion()), cq(R.bodies[B.CH], new THREE.Quaternion())];
+      this.dieQ[0].premultiply(_q2.copy(qf).slerp(_q3.identity(), 0.6)); this.dieQ[1].premultiply(qf).premultiply(qs);
+      this.dieH0 = R.bodies[B.PEL].position.y; this.dieH = this.dieH0 * rr(0.55, 0.7);
+      // dying muscles: knees buckle forward, hips fold, spine and neck slump, arms loosen, one hand goes to the wound
       const L = REST.map(r => new V3(...r));
-      for (const k of [P.LK, P.RK]) { L[k].z += 0.14; L[k].y += 0.02; }
-      for (const f of [P.LF, P.RF]) L[f].z -= 0.04;
-      for (const h of [P.LH, P.RH]) { L[h].z += 0.1; L[h].y += 0.1; L[h].x *= 0.85; }
+      if (!head) for (const i of UPPER) bendPt(L[i], fw * 0.9, sd * 0.5);
+      for (const k of [P.LK, P.RK]) { L[k].z += head ? 0.14 : 0.32; L[k].y += head ? 0.02 : 0.08; }
+      for (const f of [P.LF, P.RF]) L[f].z -= head ? 0.04 : 0.12;
+      for (const h of [P.LH, P.RH]) { L[h].z += 0.1; L[h].y += 0.05; L[h].x *= 0.85; }
+      L[P.H].z += 0.05; L[P.H].y -= 0.03;   // chin drops
       if (!head && part !== "thL" && part !== "thR" && part !== "shL" && part !== "shR") {
         _v.subVectors(hitPoint, this.origin);
-        const W = new V3(_v.dot(this.bx) / this.s, 0.95 + _v.dot(this.by) / this.s, _v.dot(this.bz) / this.s + 0.06);
+        const W = bendPt(new V3(_v.dot(this.bx) / this.s, 0.95 + _v.dot(this.by) / this.s, _v.dot(this.bz) / this.s + 0.06), fw * 0.9, sd * 0.5);
         let rt = W.x > 0; if (Math.random() < 0.5) rt = !rt;   // usually the opposite hand reaches across
         const [S, E, H, x] = rt ? [P.RS, P.RE, P.RH, -1] : [P.LS, P.LE, P.LH, 1];
         ik2(L[S], W, BLEN.ua, BLEN.fa, _pole.set(x * 0.6, -0.6, -0.5), L[E], L[H]);
@@ -2263,7 +2271,7 @@ function fire(auto) {
   camera.getWorldPosition(_o);
   _d.add(_v.set(rr(-1, 1), rr(-1, 1), rr(-1, 1)).multiplyScalar(spread)).normalize();
   ray.set(_o, _d); ray.far = 300;
-  const meshes = []; for (const n of npcs) n.root.traverse(o => { if (o.isMesh) meshes.push(o); });
+  const meshes = []; for (const n of npcs) n.root.traverse(o => { if (o.isMesh && o.userData.npc && !o.userData.decal) meshes.push(o); });
   const hits = ray.intersectObjects(meshes, false);
   let tg = _d.y < -1e-4 ? -_o.y / _d.y : Infinity;
   if (hits.length && hits[0].distance < tg) {
@@ -2272,7 +2280,7 @@ function fire(auto) {
     const sh = npc.wounds < 10 ? solSurface(npc, _o, _d) : null;
     if (sh && sh.face) { // blood soaking through where the round hit the clothes / skin
       npc.wounds++;
-      const par = h.object.parent, dm = new THREE.Mesh(woundGeo, NM.wound);
+      const par = h.object.parent, dm = new THREE.Mesh(woundGeo, NM.wound); dm.userData.decal = true;
       par.worldToLocal(dm.position.copy(sh.point));
       _v.copy(sh.face.normal).normalize(); par.getWorldQuaternion(_gq); _v.applyQuaternion(_gq.invert());
       dm.quaternion.setFromUnitVectors(_zAxis, _v); dm.position.addScaledVector(_v, 0.0015 / npc.s); dm.scale.setScalar(1 / npc.s);
@@ -2909,8 +2917,9 @@ function render() {
 function loop(now) {
   let dt = window.__bcFreeze ? 0 : Math.min(0.05, (now - last) / 1000); last = now;
   if (window.__bcStep) { dt = window.__bcStep; window.__bcStep = 0; window.__bcFreeze = true; }
-  if (state !== "pause") step(dt); else pollPad(dt);
-  render();
+  // one bad frame must never stop the game loop (that would freeze the game)
+  try { if (state !== "pause") step(dt); else pollPad(dt); render(); }
+  catch (e) { if (!loop.err) { loop.err = 1; console.warn("frame error", e); } }
   // adaptive resolution for slower phones
   fpsAcc += dt; fpsN++;
   if (fpsAcc > 2.5) { const avg = fpsAcc / fpsN; fpsAcc = 0; fpsN = 0;
