@@ -1410,21 +1410,29 @@ function startReload() {
   if (W.mag === W.cap) { toast("Magazine full"); return; }
   W.reloading = true; W.rT = 0; W.rEmpty = W.mag === 0; W.magDropped = false; W.magShown = false; W.inserted = false; W.released = false;
 }
-// reload choreography (seconds): drop mag, reach to belt, bring new mag, seat it, slide release if empty
+// reload choreography (seconds), timed from a real reload video: snap the gun ~70 deg onto its side
+// (slide to the right, magwell toward the support hand), muzzle up and in toward the chest; mag drops;
+// support hand fetches a fresh mag, seats it from below-left; thumb drops the slide; gun rolls upright.
+const MD = MAG_AXIS_DOWN;
 const R_KEYS_LH = [ // [t, pos offset (gun space), rot euler]
   [0.0, [0, 0, 0], [0, 0, 0]],
-  [0.2, [-0.05, -0.025, 0.03], [0, 0, 0.35]],
-  [0.55, [-0.09, -0.32, 0.17], [0.7, 0.2, 0.7]],
-  [0.92, [-0.09, -0.32, 0.17], [0.7, 0.2, 0.7]],
-  [1.22, [MAG_AXIS_DOWN.x * 0.085 - 0.006, MAG_AXIS_DOWN.y * 0.085, MAG_AXIS_DOWN.z * 0.085], [0, 0, 0.1]],
-  [1.4, [0, 0.002, 0], [0, 0, 0]],
-  [1.5, [0, -0.004, 0], [0, 0, 0]],
-  [1.62, [0, 0, 0], [0, 0, 0]]
+  [0.12, [-0.045, -0.02, 0.03], [0, 0, -0.25]],
+  [0.45, [-0.13, -0.34, 0.18], [0.6, 0.2, -0.7]],
+  [1.02, [-0.13, -0.34, 0.18], [0.6, 0.2, -0.7]],
+  [1.3, [MD.x * 0.1 - 0.012, MD.y * 0.1, MD.z * 0.1], [0, 0, -0.15]],
+  [1.5, [0, 0.002, 0], [0, 0, 0]],
+  [1.56, [0, -0.004, 0], [0, 0, 0]],
+  [1.68, [-0.055, -0.05, 0.02], [0, 0, -0.35]],
+  [1.9, [-0.02, -0.012, 0.01], [0, 0, -0.1]],
+  [2.05, [0, 0, 0], [0, 0, 0]]
 ];
-const RG = [-0.06, 0.075, 0.07], RGR = [0.42, 0.12, 0.55];
-const R_KEYS_GUN = [[0, [0, 0, 0], [0, 0, 0]], [0.2, RG, RGR], [1.45, RG, RGR], [1.62, [-0.05, 0.065, 0.06], [0.36, 0.1, 0.45]], [1.95, [0, 0, 0], [0, 0, 0]]];
-const R_KEYS_GUN_EMPTY = [[0, [0, 0, 0], [0, 0, 0]], [0.2, RG, RGR], [1.45, RG, RGR], [1.72, [-0.04, 0.07, 0.06], [0.4, 0.1, 0.25]], [1.82, [-0.04, 0.065, 0.065], [0.36, 0.1, 0.25]], [2.15, [0, 0, 0], [0, 0, 0]]];
-const R_KEYS_LH_EMPTY_TAIL = [[1.62, [0, 0, 0], [0, 0, 0]], [1.74, [0.004, 0.012, -0.012], [0, 0, 0]], [1.78, [0.004, 0.006, -0.01], [0, 0, 0]], [1.9, [0, 0, 0], [0, 0, 0]]];
+const RA = [[-0.115, 0.055, 0.075], [1.06, 0.36, -1.3]];   // snapped onto its side, muzzle up-left, close in
+const RB = [[-0.112, 0.05, 0.075], [1.08, 0.3, -1.21]];   // settling while the new mag comes
+const RC = [[-0.11, 0.048, 0.075], [0.97, 0.25, -1.02]];   // presenting the magwell
+const RJ = [[-0.11, 0.056, 0.075], [1.02, 0.25, -1.02]];    // seat bump
+const R_KEYS_GUN = [[0, [0, 0, 0], [0, 0, 0]], [0.16, ...RA], [0.45, ...RA], [1.1, ...RB], [1.5, ...RC], [1.57, ...RJ], [2.0, [0, 0, 0], [0, 0, 0]]];
+const R_KEYS_GUN_EMPTY = [[0, [0, 0, 0], [0, 0, 0]], [0.16, ...RA], [0.45, ...RA], [1.1, ...RB], [1.5, ...RC], [1.57, ...RJ],
+  [1.72, ...RC], [1.78, [-0.108, 0.06, 0.08], [1.08, 0.25, -0.98]], [2.12, [0, 0, 0], [0, 0, 0]]];
 function sampleKeys(keys, t, outP, outR) {
   if (t <= keys[0][0]) { outP.fromArray(keys[0][1]); outR.fromArray(keys[0][2]); return; }
   for (let i = 0; i < keys.length - 1; i++) {
@@ -1448,13 +1456,12 @@ function dropMagazine() {
 const _kp = new V3(), _kr = new V3();
 function updateReload(dt) {
   if (!W.reloading) { lh.position.copy(LH_PIVOT); lh.rotation.set(0, 0, 0); return { p: _kp.set(0, 0, 0), r: _kr.set(0, 0, 0) }; }
-  W.rT += dt; const t = W.rT, end = W.rEmpty ? 2.15 : 1.95;
-  if (!W.magDropped && t >= 0.2) { W.magDropped = true; SFX.magOut(); dropMagazine(); glock.mag.visible = false; }
-  if (!W.magShown && t >= 0.74) { W.magShown = true; handMag.visible = true; }
-  if (!W.inserted && t >= 1.4) { W.inserted = true; handMag.visible = false; glock.mag.visible = true; SFX.magIn(); W.mag = W.cap; updateAmmo(); }
-  if (W.rEmpty && !W.released && t >= 1.75) { W.released = true; W.slideLocked = false; W.slideT = 0.5; SFX.slideRelease(); rec.vz += 0.15; rec.vrx += 0.6; }
-  const lhKeys = (W.rEmpty && t > 1.62) ? R_KEYS_LH_EMPTY_TAIL : R_KEYS_LH;
-  sampleKeys(lhKeys, t, _v, _w);
+  W.rT += dt; const t = W.rT, end = W.rEmpty ? 2.12 : 2.05;
+  if (!W.magDropped && t >= 0.18) { W.magDropped = true; SFX.magOut(); dropMagazine(); glock.mag.visible = false; }
+  if (!W.magShown && t >= 0.9) { W.magShown = true; handMag.visible = true; }
+  if (!W.inserted && t >= 1.5) { W.inserted = true; handMag.visible = false; glock.mag.visible = true; SFX.magIn(); W.mag = W.cap; updateAmmo(); }
+  if (W.rEmpty && !W.released && t >= 1.76) { W.released = true; W.slideLocked = false; W.slideT = 0.5; SFX.slideRelease(); rec.vz += 0.15; rec.vrx += 0.6; }
+  sampleKeys(R_KEYS_LH, t, _v, _w);
   lh.position.copy(LH_PIVOT).add(_v); lh.rotation.set(_w.x, _w.y, _w.z);
   sampleKeys(W.rEmpty ? R_KEYS_GUN_EMPTY : R_KEYS_GUN, t, _kp, _kr);
   if (t >= end) { W.reloading = false; }
