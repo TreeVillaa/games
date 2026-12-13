@@ -524,6 +524,14 @@ const SFX = {
   thud(v) { if (!AC) return; const t = AC.currentTime; nz(t, 0.18, "lowpass", 380, 90, 0.5 * v, 1); tone(t, 0.12, 90, 45, 0.35 * v); },
   ping(v) { if (!AC) return; const t = AC.currentTime; nz(t, 0.05, "highpass", 3000, 3000, 0.2 * v, 1); tone(t, 0.18, rr(2000, 2800), 1500, 0.05 * v, "triangle"); },
   place() { if (!AC) return; const t = AC.currentTime; tone(t, 0.08, 660, 660, 0.08); tone(t + 0.07, 0.1, 990, 990, 0.07); },
+  groan(v = 1, pitch = 1, long = 1) { if (!AC) return; const t = AC.currentTime, d = rr(0.45, 0.85) * long, f = rr(100, 145) * pitch;
+    const o = AC.createOscillator(); o.type = "sawtooth"; o.frequency.setValueAtTime(f * 1.2, t); o.frequency.linearRampToValueAtTime(f, t + 0.1); o.frequency.exponentialRampToValueAtTime(f * 0.78, t + d);
+    const lp = AC.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 1700; const g = AC.createGain();
+    for (const [ff, qq, gg] of [[rr(520, 720), 5, 1], [rr(1000, 1250), 6, 0.5], [2600, 8, 0.15]]) { const b = AC.createBiquadFilter(); b.type = "bandpass"; b.frequency.value = ff * (pitch > 1.3 ? 1.15 : 1); b.Q.value = qq; const bg = AC.createGain(); bg.gain.value = gg; o.connect(b); b.connect(bg); bg.connect(lp); }
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5 * v, t + 0.05); g.gain.setValueAtTime(0.5 * v, t + d * 0.55); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    lp.connect(g); g.connect(master); const r = AC.createGain(); r.gain.value = 0.25; g.connect(r); r.connect(revIn);
+    o.start(t); o.stop(t + d + 0.05); nz(t, d * 0.9, "bandpass", 1300, 800, 0.05 * v, 1.2);
+  },
   step(v) { if (!AC) return; const t = AC.currentTime; nz(t, 0.09, "lowpass", 420, 120, 0.22 * v, 0.8); nz(t + 0.005, 0.05, "bandpass", rr(1500, 2300), 1200, 0.05 * v, 2); tone(t, 0.07, rr(120, 150), 70, 0.12 * v); }
 };
 
@@ -1276,6 +1284,51 @@ function orient(obj, a, b, ref) {
   _m4.makeBasis(_x, _y, _z); obj.quaternion.setFromRotationMatrix(_m4); obj.position.copy(a);
 }
 
+// ---- hit reactions: limb lengths, two-bone IK, hit-zone classification
+const RV = REST.map(r => new V3(r[0], r[1], r[2]));
+const BLEN = { ua: RV[P.LS].distanceTo(RV[P.LE]), fa: RV[P.LE].distanceTo(RV[P.LH]), th: RV[P.LP].distanceTo(RV[P.LK]), sh: RV[P.LK].distanceTo(RV[P.LF]) };
+const LIMB = { uaL: [P.LS, P.LE], uaR: [P.RS, P.RE], faL: [P.LE, P.LH], faR: [P.RE, P.RH], hdL: [P.LH, P.LH], hdR: [P.RH, P.RH],
+  thL: [P.LP, P.LK], thR: [P.RP, P.RK], shL: [P.LK, P.LF], shR: [P.RK, P.RF], ftL: [P.LF, P.LF], ftR: [P.RF, P.RF] };
+const _ik1 = new V3(), _ik2 = new V3(), _ik3 = new V3();
+// shoulder/hip S, wrist/ankle target T -> writes elbow/knee E and end H (blend w toward the solution)
+function ik2(S, T, l1, l2, pole, E, H, w = 1) {
+  const d = _ik1.subVectors(T, S); let L = d.length(); if (L < 1e-5) return; d.multiplyScalar(1 / L);
+  L = clamp(L, Math.abs(l1 - l2) + 0.01, l1 + l2 - 0.002);
+  const a = (l1 * l1 - l2 * l2 + L * L) / (2 * L), h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+  const pd = _ik2.copy(pole).addScaledVector(d, -pole.dot(d)); if (pd.lengthSq() < 1e-6) pd.set(0, -1, 0); pd.normalize();
+  _ik3.copy(S).addScaledVector(d, a).addScaledVector(pd, h); E.lerp(_ik3, w);
+  _ik3.copy(S).addScaledVector(d, L); H.lerp(_ik3, w);
+}
+const UPPER = [P.H, P.N, P.LS, P.RS, P.LE, P.RE, P.LH, P.RH];
+// bend the upper body about the hips: forward (rad), sideways toward +x (rad)
+function bendPt(v, fwd, side, py = 0.95) {
+  let dy = v.y - py, z = v.z, x = v.x;
+  const cz = Math.cos(fwd), sz = Math.sin(fwd); [z, dy] = [z * cz + dy * sz, dy * cz - z * sz];
+  const cs = Math.cos(side), ss = Math.sin(side); [x, dy] = [x * cs + dy * ss, dy * cs - x * ss];
+  return v.set(x, dy + py, z);
+}
+const _pv = new V3(), _pw = new V3(), _pole = new V3();
+function hitZone(n, part, hp) {
+  if (part === "head") return { kind: "head" };
+  if (part === "torso") {
+    const c = Math.cos(n.yaw), s = Math.sin(n.yaw), dx = hp.x - n.pos.x, dz = hp.z - n.pos.z;
+    const lx = (dx * c - dz * s) / n.s, ly = hp.y / n.s;
+    if (n.alive && n.react && n.react.kind === "stomach") return { kind: "chest" };
+    if (ly > 1.3 && Math.abs(lx) > 0.095) return { kind: "shoulder", side: Math.sign(lx) || 1, a: lx > 0 ? P.LS : P.RS, b: lx > 0 ? P.LS : P.RS, wt: 0 };
+    if (ly < 1.14) return { kind: "stomach", side: Math.sign(lx) || 1 };
+    return { kind: "chest" };
+  }
+  const lm = LIMB[part]; if (!lm) return { kind: "chest" };
+  const side = part.endsWith("L") ? 1 : -1, [a, b] = lm;
+  let wt = 1;
+  if (a !== b) { n.get(a, _pv); n.get(b, _pw); const ab = _pw.sub(_pv); wt = clamp(_pv.subVectors(hp, n.get(a, _pv)).dot(ab) / Math.max(ab.lengthSq(), 1e-6), 0.05, 0.95); }
+  const k = part.slice(0, 2);
+  if (k === "ua" && wt < 0.3) return { kind: "shoulder", side, a: side > 0 ? P.LS : P.RS, b: side > 0 ? P.LS : P.RS, wt: 0 };
+  if (k === "ua" || k === "fa" || k === "hd") return { kind: "arm", side, a, b, wt };
+  if (k === "th" || k === "sh") return { kind: "leg", side, a, b, wt };
+  return { kind: "foot", side, a, b, wt: 1 };
+}
+
 const npcs = [];
 const MAX_NPC = 24;
 const GRAV = 9.81, SIM_DT = 1 / 120;
@@ -1291,25 +1344,197 @@ class NPC {
     this.p = new Float32Array(NP * 3); this.q = new Float32Array(NP * 3);
     this.alive = true; this.deadT = 0; this.sleep = false; this.still = 0; this.headYaw = 0;
     this.crumple = null; this.wound = null; this.woundHand = -1; this.limp = 0; this.pool = null; this.thudded = false;
+    this.L = REST.map(() => new V3()); this.lastP = new Float32Array(NP * 3); this.lastDt = 0; this.react = null; this.hurt = null; this.slideV = new V3(); this.pendingDown = null; this.groanT = 0;
+    this.handAim = [new V3(), new V3()]; this.handW = [0, 0];
     this.fwd = new V3(); this.origin = new V3(); this.bx = new V3(); this.by = new V3(); this.bz = new V3();
     this.pose(0); this.q.set(this.p); this.place();
   }
   get(i, out) { return out.set(this.p[i * 3], this.p[i * 3 + 1], this.p[i * 3 + 2]); }
-  pose(dt) { // living idle: breathing, weight shift, look at the player
+  pose(dt) { // living idle: breathing, weight shift, look at the player (+ hit reactions)
     this.t += dt;
-    const br = Math.sin(this.t * 1.7) * 0.004, sw = Math.sin(this.t * 0.45) * 0.012;
+    this.lastP.set(this.p); this.lastDt = dt;
+    const hurtK = this.react ? 1 : 0;
+    const brF = 1.7 + hurtK * 2.6, br = Math.sin(this.t * brF) * (0.004 + hurtK * 0.004), sw = Math.sin(this.t * 0.45) * 0.012 * (1 - hurtK);
     const toP = Math.atan2(player.pos.x - this.pos.x, player.pos.z - this.pos.z);
     let rel = toP - this.yaw; rel = Math.atan2(Math.sin(rel), Math.cos(rel));
-    this.headYaw = lerp(this.headYaw, clamp(rel, -1.0, 1.0), Math.min(1, dt * 2.5));
-    const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+    const hy = this.react ? this.react.headYaw || 0 : clamp(rel, -1.0, 1.0);
+    this.headYaw = lerp(this.headYaw, hy, Math.min(1, dt * (this.react ? 6 : 2.5)));
+    const L = this.L;
     for (let i = 0; i < NP; i++) {
       let [x, y, z] = REST[i];
       if (y > 0.9) { y += br * (y - 0.9) * 1.6; x += sw * (y - 0.6); }
       if (i === P.LH || i === P.RH) { z += Math.sin(this.t * 0.9 + i) * 0.008; y += br; }
       if (i === P.LE || i === P.RE) z += Math.sin(this.t * 0.9 + i) * 0.004;
-      x *= this.s; y *= this.s; z *= this.s;
+      L[i].set(x, y, z);
+    }
+    this.handW[0] = this.handW[1] = 0;
+    if (this.react) this.reactPose(dt);
+    // stagger from the impact
+    this.pos.addScaledVector(this.slideV, dt); this.slideV.multiplyScalar(Math.exp(-dt * 5));
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+    for (let i = 0; i < NP; i++) {
+      const x = L[i].x * this.s, y = L[i].y * this.s, z = L[i].z * this.s;
       this.p[i * 3] = this.pos.x + x * c + z * s; this.p[i * 3 + 1] = y; this.p[i * 3 + 2] = this.pos.z - x * s + z * c;
     }
+    if (this.pendingDown) { const k = this.pendingDown; this.pendingDown = null; this.goDown(k, null, null); }
+  }
+  reactPose(dt) {
+    const r = this.react, L = this.L; r.t += dt; const t = r.t, sx = r.side || 1;
+    const fl = t < 0.32 ? Math.sin(t / 0.32 * Math.PI) : 0;          // flinch pulse
+    const inA = smooth(t / 0.22), tr = Math.sin(this.t * 31) * 0.003 + Math.sin(this.t * 23) * 0.002;   // pain tremble
+    const hS = sx > 0 ? P.LS : P.RS, hE = sx > 0 ? P.LE : P.RE, hH = sx > 0 ? P.LH : P.RH;   // hurt side arm
+    const cS = sx > 0 ? P.RS : P.LS, cE = sx > 0 ? P.RE : P.LE, cH = sx > 0 ? P.RH : P.LH;   // the other arm
+    const bendAll = (fwd, side) => { for (const i of UPPER) bendPt(L[i], fwd, side); };
+    const clutch = (S, E, H, W, w, poleX) => {   // wrist just above/before W, fingers folded down over it
+      _pv.subVectors(L[S], W).normalize(); _pw.copy(W).addScaledVector(_pv, 0.035); _pw.z += 0.045; _pw.y += 0.045; _pw.x += tr; _pw.y += tr;
+      const hi = H === P.LH ? 0 : 1; this.handAim[hi].copy(W).add(_ik3.set(0, -0.07, -0.015)); this.handW[hi] = Math.max(this.handW[hi], w);
+      ik2(L[S], _pw, BLEN.ua, BLEN.fa, _pole.set(poleX, -0.7, -0.45), L[E], L[H], w);
+    };
+    if (r.groan && t > r.groan) { r.groan = r.kind === "foot" ? t + rr(0.7, 1.3) : 0; this.voice(r.kind === "foot" ? 0.8 : 1); }
+    if (r.kind === "arm" || r.kind === "shoulder") {
+      const sh = r.kind === "shoulder";
+      bendAll(0.1 * inA + 0.16 * fl + (sh ? 0.06 : 0), sx * (sh ? 0.1 : 0.05) * inA - r.fx * 0.12 * fl);
+      if (sh) { L[hS].y -= 0.035 * inA; L[hS].z += 0.02 * inA; }
+      // wounded arm: drawn in (arm) or hanging (shoulder)
+      const T1 = bendPt(_pw.set(sx * (sh ? 0.2 : 0.08), sh ? 0.9 : 1.07, sh ? 0.07 : 0.17), 0.1 * inA, 0);
+      ik2(L[hS], T1.clone(), BLEN.ua, BLEN.fa, _pole.set(sx * 0.7, -0.6, -0.5), L[hE], L[hH], inA);
+      const W = new V3().lerpVectors(L[r.a], L[r.b], r.wt); if (sh) W.add(_pv.set(-sx * 0.02, -0.035, 0.05));
+      clutch(cS, cE, cH, W, smooth((t - 0.06) / 0.28), -sx * 0.5);
+      L[P.H].z += 0.03 * inA; L[P.H].y -= 0.012 * inA; L[P.H].x += sx * 0.015 * inA;
+      r.headYaw = sx * 0.55;
+    } else if (r.kind === "stomach") {
+      const K = smooth((t - 0.14) / 0.42), k1 = smooth(t / 0.18);
+      bendAll(0.3 * k1 + 0.32 * K + 0.12 * fl, sx * 0.04 * k1);
+      const drop = 0.5 * K;
+      for (const i of UPPER) L[i].y -= drop;
+      for (const i of [P.LP, P.RP]) { L[i].y -= drop; L[i].z -= 0.03 * K; }
+      for (const [k, f, x] of [[P.LK, P.LF, 0.1], [P.RK, P.RF, -0.1]]) { L[k].lerp(_pv.set(x * 1.05, 0.07, 0.24), K); L[f].lerp(_pv.set(x * 1.05, 0.06, -0.18), K); }
+      for (const [S, E, H, x] of [[P.LS, P.LE, P.LH, 1], [P.RS, P.RE, P.RH, -1]]) {
+        const W = bendPt(_pw.set(x * 0.07, 1.02, 0.13), 0.3 * k1 + 0.32 * K, 0); W.y -= drop;
+        clutch(S, E, H, W.clone(), k1, x * 0.6);
+      }
+      L[P.H].z += 0.05 * k1; L[P.H].y -= 0.03 * k1; r.headYaw = 0;
+      if (t > 0.95) { this.downInfo = r; this.react = null; this.pendingDown = "stomach"; }
+    } else if (r.kind === "leg") {
+      // the leg gives out: hurt knee folds toward the floor, body sags and twists to that side, hand goes to the wound
+      const K = smooth(t / 0.5), hipH = sx > 0 ? P.LP : P.RP, kH = sx > 0 ? P.LK : P.RK, fH = sx > 0 ? P.LF : P.RF;
+      const kG = sx > 0 ? P.RK : P.LK, fG = sx > 0 ? P.RF : P.LF, hipG = sx > 0 ? P.RP : P.LP;
+      const drop = 0.3 * K;
+      for (const i of UPPER) L[i].y -= drop; L[hipH].y -= drop * 1.1; L[hipG].y -= drop * 0.9;
+      ik2(L[hipH], _pw.set(sx * 0.13, 0.08, -0.1 * K), BLEN.th, BLEN.sh, _pole.set(0, 0, 1), L[kH], L[fH], K);
+      ik2(L[hipG], _pw.set(L[fG].x, 0.09, L[fG].z), BLEN.th, BLEN.sh, _pole.set(0, 0, 1), L[kG], L[fG], K);
+      bendAll(0.35 * K + 0.1 * fl, sx * 0.22 * K);
+      const W = new V3().lerpVectors(L[r.a], L[r.b], r.wt);
+      const hS = sx > 0 ? P.LS : P.RS, hE2 = sx > 0 ? P.LE : P.RE, hH2 = sx > 0 ? P.LH : P.RH;
+      clutch(hS, hE2, hH2, W, smooth((t - 0.05) / 0.35), sx * 0.7);
+      L[P.H].z += 0.04 * K; r.headYaw = sx * 0.3;
+      if (t > 0.5) { this.downInfo = r; this.react = null; this.pendingDown = "leg"; }
+    } else if (r.kind === "foot") {
+      // hop on the good leg, wounded foot pulled up in front, both hands on it
+      const ph = t * TAU * 2.3, hop = Math.max(0, Math.sin(ph)) * 0.075 * inA, crouch = 0.05 * inA * (1 - Math.abs(Math.sin(ph)));
+      const wob = Math.sin(t * 4.1) * 0.07 + Math.sin(t * 7.3) * 0.03;
+      for (const i of UPPER) L[i].y += hop - crouch;
+      const hipH = sx > 0 ? P.LP : P.RP, kH = sx > 0 ? P.LK : P.RK, fH = sx > 0 ? P.LF : P.RF;
+      const hipG = sx > 0 ? P.RP : P.LP, kG = sx > 0 ? P.RK : P.LK, fG = sx > 0 ? P.RF : P.LF;
+      L[hipH].y += hop - crouch; L[hipG].y += hop - crouch;
+      ik2(L[hipG], _pw.set(L[fG].x - sx * 0.02, 0.09 + hop * 0.9, L[fG].z), BLEN.th, BLEN.sh, _pole.set(0, 0, 1), L[kG], L[fG], inA);
+      ik2(L[hipH], _pw.set(sx * 0.1, 0.5 + hop - crouch, 0.22), BLEN.th, BLEN.sh, _pole.set(sx * 0.2, 0.3, 1), L[kH], L[fH], inA);
+      bendAll(0.5 * inA + 0.1 * fl, (-sx * 0.06 + wob) * inA);
+      const W = new V3().lerpVectors(L[kH], L[fH], 0.72);
+      for (const [S, E, H, x] of [[P.LS, P.LE, P.LH, 1], [P.RS, P.RE, P.RH, -1]]) clutch(S, E, H, _pw.copy(W).add(_pv.set(x * 0.04, 0.02, 0.02)).clone(), smooth((t - 0.05) / 0.3), x * 0.7);
+      L[P.H].z += 0.06 * inA; L[P.H].y -= 0.03 * inA; r.headYaw = 0;
+      // stumbling about while hopping
+      if (Math.sin(ph) > 0 !== r.up) { r.up = !r.up; if (!r.up) { r.wa += rr(-0.9, 0.9); const d = this.pos.distanceTo(player.pos); SFX.step(clamp(2 / (d + 1), 0.05, 0.6)); } }
+      const c = Math.cos(this.yaw + r.wa), s = Math.sin(this.yaw + r.wa);
+      this.pos.x += s * 0.15 * dt * inA; this.pos.z += c * 0.15 * dt * inA;
+      this.yaw += Math.sin(t * 1.3) * 0.4 * dt;
+      if (t > 3) { this.downInfo = r; this.react = null; this.pendingDown = "foot"; }
+    }
+  }
+  voice(v = 1) {
+    const d = this.pos.distanceTo(player.pos);
+    SFX.groan(clamp(4 / (d + 1), 0.06, 1) * v, this.look.female ? 1.75 : rr(0.9, 1.1), rr(0.8, 1.3));
+  }
+  carryVel() { // ragdoll starts with the animated body's velocity
+    const p = this.p, q = this.q, k = this.lastDt > 1e-4 ? SIM_DT / this.lastDt : 0;
+    for (let i = 0; i < NP * 3; i++) q[i] = p[i] - (p[i] - this.lastP[i]) * k;
+  }
+  hit(hp, dir, part) {
+    const z = hitZone(this, part, hp);
+    if (!this.alive) {
+      if (this.hurt && (z.kind === "head" || z.kind === "chest" || z.kind === "stomach")) { this.hurt = null; this.deadT = 0; }
+      else if (this.hurt) { this.hurt.t = Math.min(this.hurt.t, 1); this.voice(1.1); }
+      this.kill(hp, dir, part, true); return;
+    }
+    if (z.kind === "head" || z.kind === "chest") { this.react = null; this.kill(hp, dir, part); return; }
+    this.slideV.set(dir.x, 0, dir.z).normalize().multiplyScalar(z.kind === "foot" ? 0.25 : 0.55);
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+    const fx = clamp(dir.x * c - dir.z * s, -1, 1);
+    if (z.kind === "leg" && this.react && this.react.kind === "leg") return;
+    const cur = this.react;
+    if (cur && (cur.kind === "stomach" || cur.kind === "foot") && (z.kind === "arm" || z.kind === "shoulder")) { cur.t = Math.min(cur.t, cur.kind === "foot" ? cur.t : cur.t); this.voice(); return; }
+    this.react = { ...z, t: 0, fx, headYaw: 0, groan: 0.05, up: false, wa: rr(-1, 1) };
+  }
+  goDown(kind, dir, hp) {
+    const z = null;
+    const prev = this.lastReact || {};
+    this.carryVel();
+    this.alive = false; this.deadT = 0; this.limp = 0; this.crumple = null; this.wound = null; this.sleep = false; this.still = 0; this.thudded = false;
+    const info = z || this.downInfo || {};
+    this.hurt = { kind, side: info.side || 1, a: info.a, b: info.b, wt: info.wt ?? 1, t: 0, ph: rr(0, TAU), groanT: 0.4 };
+    this.frame();
+    const q = this.q, sx = this.hurt.side;
+    // tip the body: leg/foot -> toward the hurt side and a little back, stomach -> forward onto the face
+    const push = _pv.set(0, 0, 0);
+    if (kind === "stomach") push.copy(this.bz).multiplyScalar(0.9);
+    else push.copy(this.bx).multiplyScalar(sx * 0.7).addScaledVector(this.bz, -0.35);
+    if (dir) push.addScaledVector(_pw.set(dir.x, 0, dir.z).normalize(), 0.5);
+    for (const i of UPPER) { const w = REST[i][1] > 1.3 ? 1 : 0.6; q[i * 3] -= push.x * w * SIM_DT; q[i * 3 + 2] -= push.z * w * SIM_DT; }
+    updateNpcCount(); this.voice(1.1);
+  }
+  hurtCtrl(dt) { // conscious ragdoll: clutch the wound, curl the hurt leg, rock in pain
+    const h = this.hurt, p = this.p; h.t += dt;
+    const act = h.t < 14 ? 1 : Math.max(0, 1 - (h.t - 14) / 5);
+    if (act <= 0) { this.hurt = null; return; }
+    this.frame();
+    const pull = (i, v, k) => { p[i * 3] += (v.x - p[i * 3]) * k; p[i * 3 + 1] += (v.y - p[i * 3 + 1]) * k; p[i * 3 + 2] += (v.z - p[i * 3 + 2]) * k; };
+    const sx = h.side, kind = h.kind;
+    // legs give way gradually instead of folding like a puppet
+    if (kind === "leg" && h.t < 0.4) {
+      const sup = 0.5 * (1 - h.t / 0.4);
+      for (const i of TORSO) p[i * 3 + 1] += GRAV * SIM_DT * SIM_DT * sup;
+      p[P.H * 3 + 1] += GRAV * SIM_DT * SIM_DT * sup;
+
+    }
+    if (kind === "stomach" && h.t < 0.25) for (const i of [P.LK, P.RK]) p[i * 3 + 1] -= 0.002;
+    const wave = 0.5 + 0.5 * Math.sin(h.t * 2.2 + h.ph), wave2 = 0.5 + 0.5 * Math.sin(h.t * 1.3 + h.ph * 2);
+    // wound target on the body
+    let W = null;
+    if (kind === "stomach") W = _pw.copy(this.origin).addScaledVector(this.by, 0.13).addScaledVector(this.bz, 0.09);
+    else if (h.a !== undefined) { this.get(h.a, _pv); this.get(h.b, _pw); W = _pw.lerp(_pv, 1 - h.wt); }
+    if (W) {
+      const hands = kind === "stomach" || kind === "foot" ? [P.LH, P.RH] : [sx > 0 ? P.LH : P.RH];
+      for (const hi of hands) {
+        const off = hands.length > 1 ? (hi === P.LH ? 0.04 : -0.04) : 0;
+        _x.copy(W).addScaledVector(this.bx, off).addScaledVector(this.bz, 0.04);
+        pull(hi, _x, 0.1 * act);
+      }
+    }
+    // curl: wounded knee (or both, gut shot) toward the chest, rhythmically
+    const knees = kind === "stomach" ? [P.LK, P.RK] : [sx > 0 ? P.LK : P.RK];
+    for (const ki of knees) {
+      _x.copy(this.origin).addScaledVector(this.by, 0.12).addScaledVector(this.bz, 0.3).addScaledVector(this.bx, ki === P.LK ? 0.08 : -0.08);
+      pull(ki, _x, (0.004 + 0.012 * wave) * act * smooth((h.t - 0.8) / 1.2) * (kind === "stomach" ? 0.7 : 1));
+    }
+    if (kind === "foot") { const fi = sx > 0 ? P.LF : P.RF; _x.copy(this.origin).addScaledVector(this.bz, 0.15).addScaledVector(this.by, -0.25); pull(fi, _x, 0.02 * act); }
+    // head comes up to look at the wound, then drops back
+    _x.copy(this.get(P.N, _y)).addScaledVector(this.by, 0.1).addScaledVector(this.bz, 0.1 * wave2);
+    pull(P.H, _x, 0.03 * act * wave2);
+    // rocking side to side
+    const rock = Math.sin(h.t * 1.6 + h.ph) * 0.0011 * act;
+    for (const i of [P.LS, P.RS, P.N]) { p[i * 3] += this.bx.x * rock; p[i * 3 + 2] += this.bx.z * rock; }
+    this.still = 0;
+    h.groanT -= dt; if (h.groanT <= 0) { h.groanT = rr(1.4, 3.2) / Math.max(act, 0.3); this.voice(act * rr(0.6, 1)); }
   }
   frame() { // torso basis from particles
     const p = this.p;
@@ -1330,7 +1555,16 @@ class NPC {
     limb("uaL", P.LS, P.LE, f); limb("uaR", P.RS, P.RE, f);
     limb("faL", P.LE, P.LH, f); limb("faR", P.RE, P.RH, f);
     // hands continue the forearm
-    for (const [nm, e, hnd] of [["hdL", P.LE, P.LH], ["hdR", P.RE, P.RH]]) { this.get(e, _a); this.get(hnd, _b); _v.subVectors(_b, _a).add(_b); orient(pt[nm], _b, _v, f); }
+    for (const [nm, e, hnd, hi] of [["hdL", P.LE, P.LH, 0], ["hdR", P.RE, P.RH, 1]]) {
+      this.get(e, _a); this.get(hnd, _b); _v.subVectors(_b, _a).normalize();
+      const hw = this.alive && this.handW ? this.handW[hi] : 0;
+      if (hw > 0) { // clutching: bend the wrist toward the wound
+        const A = this.handAim[hi], c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+        _x.set(this.pos.x + (A.x * c + A.z * s) * this.s, A.y * this.s, this.pos.z + (-A.x * s + A.z * c) * this.s).sub(_b).normalize();
+        _v.lerp(_x, hw * 0.85).normalize();
+      }
+      _v.add(_b); orient(pt[nm], _b, _v, f);
+    }
     limb("thL", P.LP, P.LK, f); limb("thR", P.RP, P.RK, f);
     limb("shL", P.LK, P.LF, f); limb("shR", P.RK, P.RF, f);
     for (const [nm, k, ft] of [["ftL", P.LK, P.LF], ["ftR", P.RK, P.RF]]) {
@@ -1339,9 +1573,10 @@ class NPC {
       _m4.makeBasis(_x, _v, _z); pt[nm].quaternion.setFromRotationMatrix(_m4); pt[nm].position.copy(_a);
     }
   }
-  kill(hitPoint, dir, part) {
-    if (this.alive) {
-      this.alive = false; this.deadT = 0; this.q.set(this.p);
+  kill(hitPoint, dir, part, again) {
+    if (this.alive || (this.limp === 0 && !this.hurt && again && this.deadT < 0.01)) {
+      if (this.alive) this.carryVel();
+      this.alive = false; this.deadT = 0; this.react = null;
       const head = part === "head";
       this.limp = head ? 0.05 : rr(0.7, 1.2);
       this.frame();
@@ -1366,7 +1601,7 @@ class NPC {
     const head = part === "head";
     for (let i = 0; i < NP; i++) {
       this.get(i, _a); const d2 = _a.distanceToSquared(hitPoint);
-      const w = Math.exp(-d2 / 0.025) * (head ? 1.9 : 1.3) + 0.12;
+      const w = Math.exp(-d2 / 0.025) * (head ? 1.6 : 1.0) + 0.08;
       this.q[i * 3] -= dir.x * w * SIM_DT; this.q[i * 3 + 1] -= dir.y * w * SIM_DT; this.q[i * 3 + 2] -= dir.z * w * SIM_DT;
     }
   }
@@ -1378,6 +1613,7 @@ class NPC {
       q[i] = p[i]; q[i + 1] = p[i + 1]; q[i + 2] = p[i + 2];
       p[i] += vx; p[i + 1] += vy - GRAV * dt * dt; p[i + 2] += vz;
     }
+    if (this.hurt) this.hurtCtrl(dt);
     // "muscles": hold a buckling pose for a moment, clutch the wound, then go limp
     const tone = this.deadT < this.limp ? Math.pow(1 - this.deadT / this.limp, 1.5) : 0;
     if (tone > 0 || (this.wound && this.deadT < 2.2)) {
@@ -1425,7 +1661,8 @@ class NPC {
       motion += Math.abs(p[o] - q[o]) + Math.abs(p[o + 1] - q[o + 1]) + Math.abs(p[o + 2] - q[o + 2]);
     }
     if (!this.thudded && p[P.N * 3 + 1] < 0.2 * s) { this.thudded = true; const d = this.origin.distanceTo(player.pos); SFX.thud(clamp(3 / (d + 1), 0.1, 1)); }
-    if (motion < 0.0012 && this.deadT > 1.5) { this.still += dt; if (this.still > 0.6) this.sleep = true; } else this.still = 0;
+    if (this.hurt) this.still = 0;
+    else if (motion < 0.0012 && this.deadT > 1.5) { this.still += dt; if (this.still > 0.6) this.sleep = true; } else this.still = 0;
   }
   update(dt) {
     if (this.alive) { this.pose(dt); this.place(); return; }
@@ -1526,7 +1763,7 @@ function fire() {
   let tg = _d.y < -1e-4 ? -_o.y / _d.y : Infinity;
   if (hits.length && hits[0].distance < tg) {
     const h = hits[0], npc = h.object.userData.npc, part = h.object.userData.part, wasAlive = npc.alive;
-    npc.kill(h.point, _d, part);
+    npc.hit(h.point, _d, part);
     if (npc.wounds < 10 && h.face) { // blood soaking through where the round hit
       npc.wounds++;
       const par = h.object.parent, dm = new THREE.Mesh(woundGeo, NM.wound);
@@ -1643,7 +1880,7 @@ window.addEventListener("mouseup", e => { if (e.button === 2) W.aimHeld = false;
 canvas.addEventListener("contextmenu", e => e.preventDefault());
 document.addEventListener("mousemove", e => {
   if (document.pointerLockElement !== canvas || state !== "play") return;
-  const s = 0.0021 * lerp(1, 0.6, W.aim);
+  const s = 0.0021 * lerp(1, 0.8, W.aim);
   player.yaw -= e.movementX * s; player.pitch -= e.movementY * s;
 });
 document.addEventListener("pointerlockchange", () => { if (document.pointerLockElement !== canvas && state === "play" && !isTouch) pauseGame(); });
@@ -1665,7 +1902,7 @@ window.addEventListener("pointermove", e => {
     if (l > R) { dx *= R / l; dy *= R / l; }
     input.mx = dx / R; input.my = dy / R; stickKnob.style.transform = `translate(${dx}px,${dy}px)`;
   } else if (e.pointerId === lookId) {
-    const s = 0.0058 * lerp(1, 0.55, W.aim);
+    const s = 0.0058 * lerp(1, 0.8, W.aim);
     player.yaw -= (e.clientX - lookLast.x) * s; player.pitch -= (e.clientY - lookLast.y) * s;
     lookLast = { x: e.clientX, y: e.clientY };
   }
@@ -1822,7 +2059,7 @@ function step(dt) {
   const gp = pollPad(dt);
   if (state === "play") {
     // look
-    const aimMul = lerp(1, 0.55, W.aim);
+    const aimMul = lerp(1, 0.8, W.aim);
     player.yaw -= Math.sign(gp.lx) * Math.pow(Math.abs(gp.lx), 1.6) * 2.9 * aimMul * dt;
     player.pitch -= Math.sign(gp.ly) * Math.pow(Math.abs(gp.ly), 1.6) * 2.1 * aimMul * dt;
     player.pitch = clamp(player.pitch, -1.45, 1.45);
@@ -1833,7 +2070,7 @@ function step(dt) {
     const ml = Math.hypot(mx, my); if (ml > 1) { mx /= ml; my /= ml; }
     const sprint = (keys.ShiftLeft || input.sprint) && W.aim < 0.3 && my < -0.3;
     W.sprinting = sprint && ml > 0.3;
-    const speed = (sprint ? 5.6 : 3.3) * lerp(1, 0.55, W.aim) * (1 - 0.4 * Math.abs(lean.x));
+    const speed = (sprint ? 5.6 : 3.3) * lerp(1, 0.75, W.aim) * (1 - 0.4 * Math.abs(lean.x));
     const fx_ = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
     const tvx = (rx * mx - fx_ * my) * speed, tvz = (rz * mx - fz * my) * speed;
     const acc = 1 - Math.exp(-dt * 10);
@@ -1845,7 +2082,7 @@ function step(dt) {
     player.bob += sp * dt * 2.1; player.bobAmt = lerp(player.bobAmt, clamp(sp / 3.3, 0, 1.4), Math.min(1, dt * 8));
     // aim
     const wantAim = (W.aimHeld || W.aimToggle || gp.aim) && !W.reloading && !placing;
-    W.aim = clamp(W.aim + (wantAim ? 1 : -1) * dt * 6.5, 0, 1);
+    W.aim = clamp(W.aim + (wantAim ? 1 : -1) * dt * 4.8, 0, 1);
     document.body.classList.toggle("aiming", W.aim > 0.6);
   }
   // recoil springs
@@ -1887,7 +2124,7 @@ function step(dt) {
   // viewmodel
   const rl = updateReload(dt);
   const a = smooth(W.aim);
-  const bw = bobA * (1 - a * 0.85);
+  const bw = bobA * (1 - a * 0.45);
   // look inertia: the gun trails behind fast turns
   const ly = (player.yaw - vmS.lastYaw) / Math.max(dt, 1e-4), lp = (player.pitch - vmS.lastPitch) / Math.max(dt, 1e-4);
   vmS.lastYaw = player.yaw; vmS.lastPitch = player.pitch;
@@ -1897,20 +2134,20 @@ function step(dt) {
   const cr = Math.cos(player.yaw), sr = Math.sin(player.yaw);
   const vRight = player.vel.x * cr - player.vel.z * sr, vFwd = -(player.vel.x * sr + player.vel.z * cr);
   vmS.sprint = lerp(vmS.sprint, state === "play" && W.sprinting && !W.reloading ? 1 : 0, 1 - Math.exp(-dt * 7));
-  const sp_ = vmS.sprint * (1 - a), inert = 1 - a * 0.75;
+  const sp_ = vmS.sprint * (1 - a), inert = 1 - a * 0.3;
   const breath = Math.sin(timeNow * 1.35), breath2 = Math.sin(timeNow * 0.71 + 1.3);
   _hp.lerpVectors(HIP, ADS, a).add(rl.p);
-  const drift = 1 - a * 0.7;
+  const drift = 1 - a * 0.25;
   _hp.x += (Math.sin(timeNow * 0.53) + Math.sin(timeNow * 1.17 + 2) * 0.5 + Math.sin(timeNow * 7.3) * 0.08) * 0.0032 * drift;
   _hp.y += (Math.sin(timeNow * 0.61 + 1) + Math.sin(timeNow * 1.43) * 0.5 + Math.sin(timeNow * 8.1 + 3) * 0.08) * 0.0028 * drift + vmS.stepY * 0.35;
   _hp.x += Math.sin(player.bob) * 0.016 * bw + clamp(vmS.ly * 0.006, -0.028, 0.028) * inert - vRight * 0.0035 * inert - 0.035 * sp_;
-  _hp.y += -Math.abs(Math.cos(player.bob)) * 0.014 * bw + breath * 0.0014 * (1 - a * 0.6) - clamp(vmS.lp * 0.006, -0.025, 0.025) * inert - 0.05 * sp_;
+  _hp.y += -Math.abs(Math.cos(player.bob)) * 0.014 * bw + breath * 0.0014 * (1 - a * 0.15) - clamp(vmS.lp * 0.006, -0.025, 0.025) * inert - 0.05 * sp_;
   _hp.z += vFwd * 0.004 * inert + 0.02 * sp_;
-  _w.set(rl.r.x + breath2 * 0.006 * (1 - a * 0.6) - clamp(vmS.lp * 0.035, -0.12, 0.12) * inert + Math.cos(player.bob * 2) * 0.012 * bw - 0.42 * sp_,
+  _w.set(rl.r.x + breath2 * 0.006 * (1 - a * 0.1) + Math.sin(timeNow * 0.83 + 0.4) * 0.004 * a - clamp(vmS.lp * 0.035, -0.12, 0.12) * inert + Math.cos(player.bob * 2) * 0.012 * bw - 0.42 * sp_,
     rl.r.y - clamp(vmS.ly * 0.035, -0.14, 0.14) * inert + 0.55 * sp_,
     rl.r.z + Math.sin(player.bob) * 0.022 * bw - vRight * 0.022 * inert + clamp(vmS.ly * 0.02, -0.08, 0.08) * inert + 0.3 * sp_);
   // second-order follow: a little overshoot and settle instead of rigid motion
-  const kp = W.reloading ? 420 : 300, cp = 2 * Math.sqrt(kp) * 0.72;
+  const kp = W.reloading ? 420 : lerp(300, 190, a), cp = 2 * Math.sqrt(kp) * lerp(0.72, 0.6, a);
   for (const [x, v, tgt] of [[vmS.p, vmS.pv, _hp], [vmS.r, vmS.rv, _w]]) {
     v.x += (kp * (tgt.x - x.x) - cp * v.x) * dt; v.y += (kp * (tgt.y - x.y) - cp * v.y) * dt; v.z += (kp * (tgt.z - x.z) - cp * v.z) * dt;
     x.addScaledVector(v, dt);
@@ -1925,7 +2162,7 @@ function step(dt) {
   const sb = Math.sin(player.bob);
   if (state === "play" && (sb > 0) !== (vmS.lastStep > 0) && player.bobAmt > 0.25) {
     SFX.step(clamp(player.bobAmt, 0.3, 1.2));
-    vmS.vStepY -= 0.09 * player.bobAmt * (1 - a * 0.6); vmS.vStepP -= 0.05 * player.bobAmt * (1 - a * 0.6);   // heel strike jolts the chest camera
+    vmS.vStepY -= 0.09 * player.bobAmt * (1 - a * 0.3); vmS.vStepP -= 0.05 * player.bobAmt * (1 - a * 0.3);   // heel strike jolts the chest camera
   }
   vmS.vStepY += (-220 * vmS.stepY - 20 * vmS.vStepY) * dt; vmS.stepY += vmS.vStepY * dt;
   vmS.vStepP += (-200 * vmS.stepPitch - 18 * vmS.vStepP) * dt; vmS.stepPitch += vmS.vStepP * dt;
