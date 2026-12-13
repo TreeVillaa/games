@@ -1533,7 +1533,8 @@ class NPC {
       for (const hi of hands) {
         const off = hands.length > 1 ? (hi === P.LH ? 0.04 : -0.04) : 0;
         _x.copy(W).addScaledVector(this.bx, off).addScaledVector(this.bz, kind === "stomach" ? 0 : 0.06);
-        pull(hi, _x, 0.025 * act * smooth((h.t - 0.6) / 0.8));
+        const reach = Math.hypot(_x.x - p[hi * 3], _x.y - p[hi * 3 + 1], _x.z - p[hi * 3 + 2]);
+        if (reach < 0.45) pull(hi, _x, 0.025 * act * smooth((h.t - 0.6) / 0.8) * smooth((0.45 - reach) / 0.15));
       }
     }
     this.still = 0;
@@ -1632,9 +1633,10 @@ class NPC {
       let ux = p[m] - p[t], uy = p[m + 1] - p[t + 1], uz = p[m + 2] - p[t + 2]; const ul = Math.hypot(ux, uy, uz) || 1e-6; ux /= ul; uy /= ul; uz /= ul;
       const ud = ux * f.x + uy * f.y + uz * f.z;
       let fx = f.x - ux * ud, fy = f.y - uy * ud, fz = f.z - uz * ud; const fl = Math.hypot(fx, fy, fz) || 1e-6; fx /= fl; fy /= fl; fz /= fl;
+      const conf = clamp((fl - 0.25) / 0.35, 0, 1); if (conf <= 0) return;   // bone points along "front": direction unreliable
       let vx = p[e] - p[m], vy = p[e + 1] - p[m + 1], vz = p[e + 2] - p[m + 2];
       const along = vx * ux + vy * uy + vz * uz, dev = (vx * fx + vy * fy + vz * fz) * sgn;
-      if (dev < -0.004) { const k = (-0.004 - dev) * sgn;   // wrong-way bend: straighten it back through
+      if (dev < -0.01) { const k = Math.min(-0.01 - dev, 0.012) * sgn * conf;   // wrong-way bend: ease it back through
         p[e] += fx * k * 0.75; p[e + 1] += fy * k * 0.75; p[e + 2] += fz * k * 0.75;
         p[m] -= fx * k * 0.25; p[m + 1] -= fy * k * 0.25; p[m + 2] -= fz * k * 0.25; }
     }
@@ -1664,6 +1666,8 @@ class NPC {
       q[i] = p[i]; q[i + 1] = p[i + 1]; q[i + 2] = p[i + 2];
       p[i] += vx; p[i + 1] += vy - GRAV * dt * dt; p[i + 2] += vz;
     }
+    // muscles are internal forces: they may bend the body but never slide it across the floor
+    let mx0 = 0, mz0 = 0; for (let i = 0; i < NP; i++) { mx0 += p[i * 3]; mz0 += p[i * 3 + 2]; }
     if (this.hurt) this.hurtCtrl(dt);
     // "muscles": hold a buckling pose for a moment, clutch the wound, then go limp
     const tone = this.deadT < this.limp ? Math.pow(1 - this.deadT / this.limp, 1.5) : 0;
@@ -1682,6 +1686,8 @@ class NPC {
         p[i * 3] += (_v.x - p[i * 3]) * k; p[i * 3 + 1] += (_v.y - p[i * 3 + 1]) * k; p[i * 3 + 2] += (_v.z - p[i * 3 + 2]) * k;
       }
     }
+    { let mx1 = 0, mz1 = 0; for (let i = 0; i < NP; i++) { mx1 += p[i * 3]; mz1 += p[i * 3 + 2]; }
+      const dx = (mx1 - mx0) / NP, dz = (mz1 - mz0) / NP; if (dx || dz) for (let i = 0; i < NP; i++) { p[i * 3] -= dx; p[i * 3 + 2] -= dz; } }
     const s = this.s;
     for (let it = 0; it < 10; it++) {
       for (const c of CONS) {
@@ -1709,7 +1715,7 @@ class NPC {
     let motion = 0;
     for (let i = 0; i < NP; i++) {
       const o = i * 3, r = PRAD[i] * s;
-      if (p[o + 1] <= r + 0.003) { p[o + 1] = Math.max(p[o + 1], r); q[o] += (p[o] - q[o]) * 0.2; q[o + 2] += (p[o + 2] - q[o + 2]) * 0.2; if (q[o + 1] < p[o + 1]) q[o + 1] = p[o + 1]; }
+      if (p[o + 1] <= r + 0.003) { p[o + 1] = Math.max(p[o + 1], r); const fr = this.deadT > 1.2 ? 0.45 : 0.2; q[o] += (p[o] - q[o]) * fr; q[o + 2] += (p[o + 2] - q[o + 2]) * fr; if (q[o + 1] < p[o + 1]) q[o + 1] = p[o + 1]; }
       motion += Math.abs(p[o] - q[o]) + Math.abs(p[o + 1] - q[o + 1]) + Math.abs(p[o + 2] - q[o + 2]);
     }
     if (!this.thudded && p[P.N * 3 + 1] < 0.2 * s) { this.thudded = true; const d = this.origin.distanceTo(player.pos); SFX.thud(clamp(3 / (d + 1), 0.1, 1)); }
