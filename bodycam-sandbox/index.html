@@ -1658,7 +1658,9 @@ class NPC {
     const p = this.p, q = this.q;
     this.deadT += dt;
     for (let i = 0; i < NP * 3; i += 3) {
-      const vx = (p[i] - q[i]) * 0.998, vy = (p[i + 1] - q[i + 1]) * 0.998, vz = (p[i + 2] - q[i + 2]) * 0.998;
+      let vx = (p[i] - q[i]) * 0.998, vy = (p[i + 1] - q[i + 1]) * 0.998, vz = (p[i + 2] - q[i + 2]) * 0.998;
+      const vm = Math.hypot(vx, vy, vz), VMAX = 7 * SIM_DT;   // nothing in a falling body moves faster than ~7 m/s
+      if (vm > VMAX) { const k = VMAX / vm; vx *= k; vy *= k; vz *= k; }
       q[i] = p[i]; q[i + 1] = p[i + 1]; q[i + 2] = p[i + 2];
       p[i] += vx; p[i + 1] += vy - GRAV * dt * dt; p[i + 2] += vz;
     }
@@ -1742,14 +1744,14 @@ function collideNPCs() {
           const dx = pa[K] - (ax + ex * t), dy = pa[K + 1] - (ay + ey * t), dz = pa[K + 2] - (az + ez * t);
           const d2 = dx * dx + dy * dy + dz * dz, m = r * B.s + rk;
           if (d2 >= m * m || d2 < 1e-10) continue;
-          const d = Math.sqrt(d2), f = (m - d) / d * (B.alive ? 1 : 0.5);
-          // move the particle out; keep most of the correction out of its velocity (bodies don't bounce)
+          const d = Math.sqrt(d2), pen = Math.min(m - d, 0.008), f = pen / d * (B.alive ? 1 : 0.5);
+          // ease the bodies apart a few mm per frame; the move carries no velocity and contact soaks up speed
           pa[K] += dx * f; pa[K + 1] += dy * f; pa[K + 2] += dz * f;
-          A.q[K] += dx * f * 0.85; A.q[K + 1] += dy * f * 0.85; A.q[K + 2] += dz * f * 0.85;
+          A.q[K] = pa[K] - (pa[K] - A.q[K] - dx * f) * 0.6; A.q[K + 1] = pa[K + 1] - (pa[K + 1] - A.q[K + 1] - dy * f) * 0.6; A.q[K + 2] = pa[K + 2] - (pa[K + 2] - A.q[K + 2] - dz * f) * 0.6;
           if (!B.alive) for (const [idx, wgt] of [[a, 1 - t], [b, t]]) {
             if (idx < 0) continue; const I = idx * 3;
             pb[I] -= dx * f * wgt; pb[I + 1] -= dy * f * wgt; pb[I + 2] -= dz * f * wgt;
-            B.q[I] -= dx * f * wgt * 0.85; B.q[I + 1] -= dy * f * wgt * 0.85; B.q[I + 2] -= dz * f * wgt * 0.85;
+            B.q[I] -= dx * f * wgt; B.q[I + 1] -= dy * f * wgt; B.q[I + 2] -= dz * f * wgt;
           }
           moved += m - d;
         }
