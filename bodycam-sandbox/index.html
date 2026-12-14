@@ -2420,7 +2420,12 @@ class NPC {
       }
     }
     this.place(); this.placeGuns();
-    if (!this.alive && !this.pool && this.deadT > 1.2) { this.frame(); this.pool = bloodPools.spawn(this.origin.x + this.by.x * 0.2, this.origin.z + this.by.z * 0.2, rr(0.5, 0.75), 0.12); }
+    // one pool, only once someone has died and bled out: it gathers under their worst wound
+    if (!this.alive && !this.pool && this.deadT > 1.5) {
+      this.frame(); let px = this.origin.x + this.by.x * 0.2, pz = this.origin.z + this.by.z * 0.2;
+      const ws = this.woundList || []; if (ws.length) { const w = ws.reduce((a, b) => b.R > a.R ? b : a); woundWorld(w, _sv); px = _sv.x; pz = _sv.z; }
+      this.pool = bloodPools.spawn(px, pz, rr(0.85, 1.15), 0.1);
+    }
   }
   update(dt) { this.pre(dt); this.post(dt); }
   // muscle targets, strengths and balance for this frame
@@ -3154,7 +3159,7 @@ class NPC {
     if (this.bal) { this.bal.stable = 0; this.bal.age = 0; }
   }
   dispose() {
-    scene.remove(this.root); scene.remove(this.sol.group); this.rag.dispose();
+    disposeWounds(this); scene.remove(this.root); scene.remove(this.sol.group); this.rag.dispose();
     if (this.akM) scene.remove(this.akM); if (this.gM) scene.remove(this.gM);
     for (const l of this.loose) { world.removeBody(l.b); scene.remove(l.m); const i = looseGuns.indexOf(l); if (i >= 0) looseGuns.splice(i, 1); }
   }
@@ -3212,7 +3217,77 @@ function updateAmmo() {
 }
 
 const ray = new THREE.Raycaster();
-const woundGeo = new THREE.PlaneGeometry(0.06, 0.06), _zAxis = new V3(0, 0, 1);
+const _zAxis = new V3(0, 0, 1);
+// a gunshot wound: the owner's blood stain projected onto the soldier's own skinned clothes/skin at the hit point,
+// riding the skeleton like the body does, and spreading out over a few seconds as it bleeds
+const _wa = new V3(), _wb = new V3(), _wc = new V3(), _wp = new V3(), _wn = new V3(), _wt = new V3(), _wu = new V3();
+function addBodyWound(npc, sh, R) {
+  const S = npc.sol, hm = sh.object, hg = hm.geometry, f = sh.face, bc = sh.barycoord;
+  if (!bc || !hg.index) return;
+  const hp = hg.attributes.position;
+  // the hit point and surface direction in bind space (shared by every part of this soldier)
+  _wa.fromBufferAttribute(hp, f.a); _wb.fromBufferAttribute(hp, f.b); _wc.fromBufferAttribute(hp, f.c);
+  const P = new V3().addScaledVector(_wa, bc.x).addScaledVector(_wb, bc.y).addScaledVector(_wc, bc.z);
+  const N = new V3().subVectors(_wb, _wa).cross(_wt.subVectors(_wc, _wa)).normalize();
+  // bind units -> metres, from how big the hit triangle is right now
+  const bl = _wa.distanceTo(_wb) + _wb.distanceTo(_wc) + _wc.distanceTo(_wa);
+  hm.getVertexPosition(f.a, _wa).applyMatrix4(hm.matrixWorld); hm.getVertexPosition(f.b, _wb).applyMatrix4(hm.matrixWorld); hm.getVertexPosition(f.c, _wc).applyMatrix4(hm.matrixWorld);
+  const k = (_wa.distanceTo(_wb) + _wb.distanceTo(_wc) + _wc.distanceTo(_wa)) / Math.max(bl, 1e-9);
+  if (!(k > 0)) return;
+  const Rb = R / k, depth = Rb * 0.55, lift = 0.0025 / k;
+  const T = new V3().crossVectors(Math.abs(N.y) < 0.9 ? new V3(0, 1, 0) : new V3(1, 0, 0), N).normalize();
+  T.applyAxisAngle(N, rr(0, TAU)); const Bt = new V3().crossVectors(N, T);
+  const w = { meshes: [], R: Rb, t: 0, grow: rr(5, 8), npc, centre: P.clone(), hm, vi: sh.face.a };
+  for (const m of S.meshes) {
+    const g = m.geometry, ps = g.attributes.position, ns = g.attributes.normal, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, ix = g.index.array;
+    const map = new Map(), oP = [], oN = [], oSI = [], oSW = [], oC = [], oI = [];
+    const near = v => { _wp.fromBufferAttribute(ps, v).sub(P); return Math.abs(_wp.dot(T)) < Rb && Math.abs(_wp.dot(Bt)) < Rb && Math.abs(_wp.dot(N)) < depth; };
+    for (let t = 0; t < ix.length; t += 3) {
+      const a = ix[t], b = ix[t + 1], c = ix[t + 2];
+      if (!(near(a) || near(b) || near(c))) continue;
+      _wn.fromBufferAttribute(ns, a).add(_wu.fromBufferAttribute(ns, b)).add(_wu.fromBufferAttribute(ns, c));
+      if (_wn.dot(N) < 0.25 * _wn.length()) continue;      // not the far side of a limb
+      for (const v of [a, b, c]) {
+        let o = map.get(v);
+        if (o === undefined) {
+          o = oP.length / 3; map.set(v, o);
+          _wn.fromBufferAttribute(ns, v).normalize(); _wp.fromBufferAttribute(ps, v).addScaledVector(_wn, lift);
+          oP.push(_wp.x, _wp.y, _wp.z); oN.push(_wn.x, _wn.y, _wn.z);
+          for (let q = 0; q < 4; q++) { oSI.push(si.getComponent(v, q)); oSW.push(sw.getComponent(v, q)); }
+          _wp.sub(P); oC.push(_wp.dot(T), _wp.dot(Bt));
+        }
+        oI.push(o);
+      }
+    }
+    if (!oI.length) continue;
+    const dg = new THREE.BufferGeometry();
+    dg.setAttribute("position", new THREE.Float32BufferAttribute(oP, 3)); dg.setAttribute("normal", new THREE.Float32BufferAttribute(oN, 3));
+    dg.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(oSI, 4)); dg.setAttribute("skinWeight", new THREE.Float32BufferAttribute(oSW, 4));
+    dg.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array(oC.length), 2)); dg.setIndex(oI);
+    const dm = new THREE.SkinnedMesh(dg, NM.wound); dm.bind(m.skeleton, SOL_I4); dm.bindMode = "detached"; dm.frustumCulled = false; dm.renderOrder = 2; dm.userData.decal = true;
+    S.group.add(dm); w.meshes.push({ dm, dg, C: new Float32Array(oC) });
+  }
+  if (!w.meshes.length) return;
+  setWoundSize(w, 0.3); (npc.woundList || (npc.woundList = [])).push(w); bodyWounds.push(w);
+}
+function setWoundSize(w, s) {
+  const r = 0.5 / (w.R * s);
+  for (const { dg, C } of w.meshes) { const uv = dg.attributes.uv.array; for (let i = 0; i < C.length; i++) uv[i] = 0.5 + C[i] * r; dg.attributes.uv.needsUpdate = true; }
+}
+const bodyWounds = [];
+function updateBodyWounds(dt) {
+  for (let i = bodyWounds.length - 1; i >= 0; i--) {
+    const w = bodyWounds[i]; w.t += dt;
+    const u = Math.min(1, w.t / w.grow), s = 0.3 + 0.7 * (1 - (1 - u) * (1 - u));   // fast at first, then slowly soaking out
+    setWoundSize(w, s); if (u >= 1) bodyWounds.splice(i, 1);
+  }
+}
+function disposeWounds(npc) {
+  for (const w of npc.woundList || []) { for (const { dm, dg } of w.meshes) { dm.parent && dm.parent.remove(dm); dg.dispose(); } const i = bodyWounds.indexOf(w); if (i >= 0) bodyWounds.splice(i, 1); }
+  npc.woundList = [];
+}
+// where a wound is in the world right now (for the pool under a body that bled out)
+function woundWorld(w, out) { w.hm.getVertexPosition(w.vi, out); return out.applyMatrix4(w.hm.matrixWorld); }
 const _o = new V3(), _d = new V3(), _mz = new V3(), _ep = new V3(), _gq = new THREE.Quaternion();
 function muzzleWorld(out) { return flash.getWorldPosition(out); }
 
@@ -3311,14 +3386,7 @@ function shootNPC(h, o, d, weak) {
   const npc = h.object.userData.npc, part = h.object.userData.part, wasAlive = npc.alive, wasDown = !npc.alive;
   npc.hit(h.point, d, part, weak);
   const sh = npc.wounds < 12 ? solSurface(npc, o, d) : null;
-  if (sh && sh.face) { // blood soaking through where the round hit the clothes / skin
-    npc.wounds++;
-    const par = h.object.parent, dm = new THREE.Mesh(woundGeo, NM.wound); dm.userData.decal = true;
-    par.worldToLocal(dm.position.copy(sh.point));
-    _v.copy(sh.face.normal).normalize(); par.getWorldQuaternion(_gq); _v.applyQuaternion(_gq.invert());
-    dm.quaternion.setFromUnitVectors(_zAxis, _v); dm.position.addScaledVector(_v, 0.0015 / npc.s); dm.scale.setScalar(1 / npc.s);
-    dm.rotateZ(rr(0, TAU)); dm.scale.multiplyScalar(rr(0.7, 1.25) * (weak ? 0.38 : 1)); par.add(dm);
-  }
+  if (sh && sh.face) { npc.wounds++; addBodyWound(npc, sh, weak ? rr(0.07, 0.09) : (part === "head" ? rr(0.11, 0.14) : rr(0.17, 0.23))); }   // blood soaks out where the round went in
   SFX.flesh(clamp(8 / (h.distance + 2), 0.3, 1) * (weak ? 0.6 : 1));
   updateNpcCount();
   const nd = weak ? 3 : 12;
@@ -4145,7 +4213,7 @@ function step(dt) {
   updateNPCs(dt);
   for (const e of effects) e.update(dt);
   updateSparks(dt); updateBits(dt);
-  bloodPools.update(dt); bloodSplats.update(dt); updateSplashes(dt);
+  bloodPools.update(dt); bloodSplats.update(dt); updateSplashes(dt); updateBodyWounds(dt);
 
   // sun + shadows follow the player
   const sx = Math.round(player.pos.x), sz = Math.round(player.pos.z);
@@ -4248,7 +4316,7 @@ state = "menu"; setFocus(0);
 $("loading").classList.add("hidden");
 requestAnimationFrame(loop);
 
-window.__bc = { bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
+window.__bc = { addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
   wallHoles, audio: { get AC() { return AC; }, shotBuf, shotBufs, foleySet, foleyBufs, FOLEY }, setFx(v) { fx = v; } };
 </script>
 <script type="text/plain" id="cannon-lib">/* cannon-es 0.20.0 (MIT License, Copyright (c) 2015 cannon.js Authors, pmndrs) */
