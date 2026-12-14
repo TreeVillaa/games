@@ -3234,17 +3234,23 @@ function addBodyWound(npc, sh, R) {
   hm.getVertexPosition(f.a, _wa).applyMatrix4(hm.matrixWorld); hm.getVertexPosition(f.b, _wb).applyMatrix4(hm.matrixWorld); hm.getVertexPosition(f.c, _wc).applyMatrix4(hm.matrixWorld);
   const k = (_wa.distanceTo(_wb) + _wb.distanceTo(_wc) + _wc.distanceTo(_wa)) / Math.max(bl, 1e-9);
   if (!(k > 0)) return;
-  const Rb = R / k, depth = Rb * 0.55, lift = 0.0025 / k;
+  const Rb = R / k, depth = Math.max(Rb * 0.55, 0.012 / k), lift = 0.0025 / k;
   const T = new V3().crossVectors(Math.abs(N.y) < 0.9 ? new V3(0, 1, 0) : new V3(1, 0, 0), N).normalize();
   T.applyAxisAngle(N, rr(0, TAU)); const Bt = new V3().crossVectors(N, T);
   const w = { meshes: [], R: Rb, t: 0, grow: rr(5, 8), npc, centre: P.clone(), hm, vi: sh.face.a };
   for (const m of S.meshes) {
     const g = m.geometry, ps = g.attributes.position, ns = g.attributes.normal, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, ix = g.index.array;
     const map = new Map(), oP = [], oN = [], oSI = [], oSW = [], oC = [], oI = [];
-    const near = v => { _wp.fromBufferAttribute(ps, v).sub(P); return Math.abs(_wp.dot(T)) < Rb && Math.abs(_wp.dot(Bt)) < Rb && Math.abs(_wp.dot(N)) < depth; };
+    const lo = [0, 0, 0], hi = [0, 0, 0];
+    const near = (a, b, c) => {
+      lo[0] = lo[1] = lo[2] = Infinity; hi[0] = hi[1] = hi[2] = -Infinity;
+      for (const v of [a, b, c]) { _wp.fromBufferAttribute(ps, v).sub(P); const x = _wp.dot(T), y = _wp.dot(Bt), z = _wp.dot(N);
+        if (x < lo[0]) lo[0] = x; if (x > hi[0]) hi[0] = x; if (y < lo[1]) lo[1] = y; if (y > hi[1]) hi[1] = y; if (z < lo[2]) lo[2] = z; if (z > hi[2]) hi[2] = z; }
+      return lo[0] < Rb && hi[0] > -Rb && lo[1] < Rb && hi[1] > -Rb && lo[2] < depth && hi[2] > -depth;
+    };
     for (let t = 0; t < ix.length; t += 3) {
       const a = ix[t], b = ix[t + 1], c = ix[t + 2];
-      if (!(near(a) || near(b) || near(c))) continue;
+      if (!near(a, b, c)) continue;
       _wn.fromBufferAttribute(ns, a).add(_wu.fromBufferAttribute(ns, b)).add(_wu.fromBufferAttribute(ns, c));
       if (_wn.dot(N) < 0.25 * _wn.length()) continue;      // not the far side of a limb
       for (const v of [a, b, c]) {
@@ -3386,7 +3392,7 @@ function shootNPC(h, o, d, weak) {
   const npc = h.object.userData.npc, part = h.object.userData.part, wasAlive = npc.alive, wasDown = !npc.alive;
   npc.hit(h.point, d, part, weak);
   const sh = npc.wounds < 12 ? solSurface(npc, o, d) : null;
-  if (sh && sh.face) { npc.wounds++; addBodyWound(npc, sh, weak ? rr(0.07, 0.09) : (part === "head" ? rr(0.11, 0.14) : rr(0.17, 0.23))); }   // blood soaks out where the round went in
+  if (sh && sh.face) { npc.wounds++; addBodyWound(npc, sh, weak ? rr(0.014, 0.018) : (part === "head" ? rr(0.022, 0.028) : rr(0.034, 0.046))); }   // blood soaks out where the round went in
   SFX.flesh(clamp(8 / (h.distance + 2), 0.3, 1) * (weak ? 0.6 : 1));
   updateNpcCount();
   const nd = weak ? 3 : 12;
