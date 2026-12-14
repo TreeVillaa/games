@@ -1984,6 +1984,55 @@ const looseGuns = [];
 function syncLoose() { for (const l of looseGuns) if (l.b.sleepState !== CANNON.Body.SLEEPING) { l.m.matrix.compose(_gp.copy(l.b.position), _sq.copy(l.b.quaternion), _gs.setScalar(l.s)); l.m.matrixWorldNeedsUpdate = true; } }
 function looseAwake() { for (const l of looseGuns) if (l.b.sleepState !== CANNON.Body.SLEEPING) return true; return false; }
 
+// ---- getting around the walls / stairs: shortest path over the corners of the solid boxes (a visibility graph)
+const NAV_R = 0.45;
+function navBlocked(ax, az, bx, bz, r = NAV_R) {
+  const dx = bx - ax, dz = bz - az;
+  for (const p of STATIC_PROPS) {
+    const x0 = p.x0 - r, x1 = p.x1 + r, z0 = p.z0 - r, z1 = p.z1 + r; let t0 = 0, t1 = 1;
+    if (Math.abs(dx) < 1e-9) { if (ax <= x0 || ax >= x1) continue; } else { let a = (x0 - ax) / dx, b = (x1 - ax) / dx; if (a > b) { const q = a; a = b; b = q; } t0 = Math.max(t0, a); t1 = Math.min(t1, b); if (t0 >= t1) continue; }
+    if (Math.abs(dz) < 1e-9) { if (az <= z0 || az >= z1) continue; } else { let a = (z0 - az) / dz, b = (z1 - az) / dz; if (a > b) { const q = a; a = b; b = q; } t0 = Math.max(t0, a); t1 = Math.min(t1, b); if (t0 >= t1) continue; }
+    return true;
+  }
+  return false;
+}
+let navNodes = null;
+function navInit() { navNodes = []; const e = NAV_R + 0.2; for (const p of STATIC_PROPS) for (const [x, z] of [[p.x0 - e, p.z0 - e], [p.x1 + e, p.z0 - e], [p.x0 - e, p.z1 + e], [p.x1 + e, p.z1 + e]]) if (!insideProp(x, z, NAV_R + 0.05)) navNodes.push([x, z]); }
+function navFree(x, z, out) {   // the nearest standable spot to (x, z)
+  if (!insideProp(x, z, NAV_R + 0.05)) return out.set(x, 0, z);
+  for (let r = 0.5; r < 6; r += 0.5) for (let k = 0; k < 16; k++) { const a = k / 16 * TAU, px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r; if (!insideProp(px, pz, NAV_R + 0.05)) return out.set(px, 0, pz); }
+  return out.set(x, 0, z);
+}
+const _nf = new V3();
+function navPath(ax, az, bx, bz) {   // [[x, z], ...] ending at b, or null if there's no way round
+  if (insideProp(ax, az, NAV_R + 0.02)) {   // pressed against a wall corner: step out to clear ground first
+    navFree(ax, az, _nf); const fx = _nf.x, fz = _nf.z, rest = navPath(fx, fz, bx, bz); return rest ? [[fx, fz]].concat(rest) : null;
+  }
+  if (!navBlocked(ax, az, bx, bz)) return [[bx, bz]];
+  if (!navNodes) navInit();
+  const N = navNodes.concat([[bx, bz]]), n = N.length, g = new Float64Array(n).fill(1e9), prev = new Int16Array(n).fill(-1), done = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (!navBlocked(ax, az, N[i][0], N[i][1])) g[i] = Math.hypot(N[i][0] - ax, N[i][1] - az);
+  for (;;) {
+    let k = -1, best = 1e9;
+    for (let i = 0; i < n; i++) if (!done[i] && g[i] < 1e9) { const f = g[i] + Math.hypot(N[i][0] - bx, N[i][1] - bz); if (f < best) { best = f; k = i; } }
+    if (k < 0 || k === n - 1) break; done[k] = 1;
+    for (let j = 0; j < n; j++) if (!done[j]) { const c = g[k] + Math.hypot(N[j][0] - N[k][0], N[j][1] - N[k][1]); if (c < g[j] && !navBlocked(N[k][0], N[k][1], N[j][0], N[j][1])) { g[j] = c; prev[j] = k; } }
+  }
+  if (g[n - 1] >= 1e9) return null;
+  const path = []; for (let i = n - 1; i >= 0; i = prev[i]) path.unshift(N[i]); return path;
+}
+// ---- what the soldiers can sense of you: gunshots carry far but only give a rough direction
+let lastPlayerShot = -99;
+function npcHear(x, z, range) {
+  for (const n of npcs) {
+    if (!n.alive || !n.ai) continue;
+    const ai = n.ai, d = Math.hypot(x - n.pos.x, z - n.pos.z); if (d > range) continue;
+    if (ai.seeing) { ai.threatT = 0; continue; }
+    _gk.set(n.pos.x, 1.5, n.pos.z); _gl.set(x, 1.5, z);
+    const err = d * 0.09 + (segBlocked(_gk, _gl) ? 2.2 : 0.4), a = rr(0, TAU), r = err * Math.sqrt(Math.random());
+    n.alertTo(x + Math.sin(a) * r, z + Math.cos(a) * r, rr(0.25, 0.8));
+  }
+}
 class NPC {
   constructor(x, z, yaw) {
     this.s = rr(0.95, 1.06);
@@ -2011,9 +2060,9 @@ class NPC {
     if (this.down) { this.downPose(dt); return; }
     const hurtK = this.react ? 1 : 0;
     const brF = 1.7 + hurtK * 2.6, br = Math.sin(this.t * brF) * (0.004 + hurtK * 0.004), sw = Math.sin(this.t * 0.45) * 0.012 * (1 - hurtK);
-    const toP = Math.atan2(player.pos.x - this.pos.x, player.pos.z - this.pos.z);
+    const tg = this.ai.tgt, toP = Math.atan2(tg.x - this.pos.x, tg.z - this.pos.z);
     let rel = toP - this.yaw; rel = Math.atan2(Math.sin(rel), Math.cos(rel));
-    const hy = this.react ? this.react.headYaw || 0 : this.walkK > 0.5 && this.ai.aimK < 0.1 ? 0 : clamp(rel, -1.0, 1.0);
+    const hy = this.react ? this.react.headYaw || 0 : clamp(rel, -1.0, 1.0);
     this.headYaw = lerp(this.headYaw, hy, Math.min(1, dt * (this.react ? 6 : 2.5)));
     const L = this.L;
     for (let i = 0; i < NP; i++) {
@@ -2129,6 +2178,7 @@ class NPC {
   }
   hit(hp, dir, part, weak) {
     const z = hitZone(this, part, hp), wasDown = !!this.down;
+    { const d = Math.hypot(player.pos.x - this.pos.x, player.pos.z - this.pos.z), e = d * 0.06 + (weak ? 1.5 : 0); this.alertTo(player.pos.x + rr(-e, e), player.pos.z + rr(-e, e), rr(0.4, 0.9)); this.ai.aw = Math.max(this.ai.aw, 0.7); }
     // any round that lands: the rifle (or a drawn pistol) goes; a crawling / shooting downed man is knocked flat again
     if (this.hasAK) this.dropGun("ak", dir); if (this.gState === "hand") this.dropGun("glock", dir);
     this.down = null; this.ai.aimK = 0; this.ai.drawT = -1; this.gunL.kind = null;
@@ -2563,7 +2613,8 @@ class NPC {
     this.akM = npcGunMesh("ak"); this.gM = npcGunMesh("glock");
     this.hasAK = true; this.gState = "holster";   // pistol: holster | hand | dropped
     this.gunL = { G: new V3(), F: new V3(0, 0, 1), U: new V3(0, 1, 0), off: new V3(), kind: null };   // the gun in hand this frame (body frame)
-    this.ai = { t: rr(0.5, 3), dest: null, home: this.pos.clone(), delay: rr(0.35, 0.9), alert: 0, aimK: 0, hostT: 0, fireT: rr(0.2, 0.6), burst: 0, burstN: 3, strafe: 0, strafeT: rr(1.5, 3.5), drawT: -1, kick: 0 };
+    this.ai = { t: rr(0.5, 3), dest: null, home: this.pos.clone(), delay: rr(0.35, 0.9), alert: 0, aimK: 0, hostT: 0, fireT: rr(0.2, 0.6), burst: 0, burstN: 3, strafe: 0, strafeT: rr(1.5, 3.5), drawT: -1, kick: 0,
+      lkp: new V3(), lkpT: 99, threat: false, threatT: 0, calmAt: 50, aw: 0, vis: 0, percT: rr(0, 0.12), seeing: false, search: null, holdT: 2, react: 0, callT: 0, wary: 0, curious: null, tgt: new V3(this.pos.x, 1.45, this.pos.z + 5) };
     this.walkU = rr(0, 1); this.walkV = new V3(); this.walkK = 0; this.bobY = 0; this.loose = []; this.voicePitch = rr(0.88, 1.12); this.down = null;
   }
   writeTP() {
@@ -2613,58 +2664,170 @@ class NPC {
       }
     }
   }
-  // ---- the brain (alive, on its feet, animated): wander while calm, fight when the player shows a gun
-  think(dt) {
-    const ai = this.ai, s = this.s;
-    ai.kick = Math.max(0, ai.kick - dt * 9);
-    const dx = player.pos.x - this.pos.x, dz = player.pos.z - this.pos.z, dist = Math.hypot(dx, dz), toP = Math.atan2(dx, dz);
-    const armed = this.hasAK || this.gState !== "dropped";
-    if (playerArmed() && dist < 45) ai.hostT = 5; else ai.hostT -= dt;   // stays wary a few seconds after you holster
-    const hostile = armed && ai.hostT > 0;
-    let mx = 0, mz = 0, wantYaw = null;
-    if (hostile) {
-      ai.alert += dt; ai.dest = null;
-      const sees = this.seesPlayer();
-      if (!this.hasAK && this.gState === "holster" && ai.drawT < 0) ai.drawT = 0;
-      const ready = this.hasAK || (this.gState === "hand" && ai.drawT < 0);
-      ai.aimK = clamp(ai.aimK + (ready && ai.alert > ai.delay && playerArmed() ? dt / 0.35 : -dt / 0.4), 0, 1);
-      wantYaw = toP - (this.hasAK ? 0.55 : 0.12) * smooth(ai.aimK);
-      // sidestep now and then while fighting
-      ai.strafeT -= dt;
-      if (ai.strafeT <= 0) { ai.strafe = ai.strafe ? 0 : (Math.random() < 0.5 ? -1 : 1); ai.strafeT = ai.strafe ? rr(0.6, 1.3) : rr(1.8, 4.5); }
-      if (ai.strafe && dist > 2) { mx = Math.cos(toP) * ai.strafe * 0.85; mz = -Math.sin(toP) * ai.strafe * 0.85; }
-      if (ai.aimK > 0.95 && sees) { ai.fireT -= dt; if (ai.fireT <= 0) this.npcFire(); }
-    } else {
-      ai.alert = 0; ai.aimK = Math.max(0, ai.aimK - dt / 0.5); ai.strafe = 0;
-      if (!ai.dest) {
-        ai.t -= dt;
-        if (ai.t <= 0) {
-          ai.t = rr(0.6, 1.5);
-          const a = rr(0, TAU), r = rr(2, 7), tx = ai.home.x + Math.sin(a) * r, tz = ai.home.z + Math.cos(a) * r;
-          _gk.set(this.pos.x, 0.5, this.pos.z); _gl.set(tx, 0.5, tz);
-          if (!insideProp(tx, tz, 0.6) && !segBlocked(_gk, _gl) && Math.hypot(tx - player.pos.x, tz - player.pos.z) > 2.5 && !crates.some(c => Math.hypot(c.b.position.x - tx, c.b.position.z - tz) < 0.9)) ai.dest = new V3(tx, 0, tz);
+  // something gave you away around (x, z): remember it and (after a beat) go deal with it
+  alertTo(x, z, react = 0.3) {
+    const ai = this.ai; ai.threat = true; ai.threatT = 0; ai.calmAt = rr(40, 60);
+    ai.lkp.set(x, 0, z); ai.lkpT = 0; ai.search = null; ai.holdT = rr(1.5, 3.2); ai.react = Math.max(ai.react, react);
+    ai.aw = Math.max(ai.aw, 0.45);
+  }
+  // eyes: a cone (sharp in the middle, poor at the edges), worse with distance, blocked by walls; looked at every ~0.12 s
+  perceive(dt) {
+    const ai = this.ai; ai.lkpT += dt; ai.percT -= dt;
+    if (ai.percT <= 0) {
+      ai.percT = rr(0.1, 0.15); ai.vis = 0;
+      const ex = this.p[0], ey = this.p[1], ez = this.p[2], dx = player.pos.x - ex, dz = player.pos.z - ez, d = Math.hypot(dx, dz);
+      if (d < 50) {
+        const off = Math.abs(wrapA(Math.atan2(dx, dz) - this.yaw - (this.headYaw || 0)));
+        const cone = off < 0.55 ? 1 : off < 1.05 ? 0.5 : off < 1.6 ? 0.16 : 0;
+        if (cone > 0) {
+          _gk.set(ex, ey, ez);
+          const los = !segBlocked(_gk, _gl.set(player.pos.x, player.pos.y + 1.6, player.pos.z)) || !segBlocked(_gk, _gl.set(player.pos.x, player.pos.y + 1.0, player.pos.z));
+          if (los) ai.vis = cone * clamp(1.8 - d / 20, 0.1, 1.8) * (1 + Math.min(Math.hypot(player.vel.x, player.vel.z), 5) * 0.12);
         }
       }
-      if (ai.dest) {
-        const ex = ai.dest.x - this.pos.x, ez = ai.dest.z - this.pos.z, d = Math.hypot(ex, ez);
-        if (d < 0.3) { ai.dest = null; ai.t = rr(1.5, 5); }
-        else { wantYaw = Math.atan2(ex, ez); const err = Math.abs(wrapA(wantYaw - this.yaw)), v = 1.2 * smooth(1 - err / 1.1) * smooth(d / 0.6); mx = ex / d * v; mz = ez / d * v; }
+    }
+    if (ai.vis > 0) {
+      const gain = ai.vis * (ai.threat ? 4 : playerArmed() ? 1.5 : 0.7);
+      ai.aw = Math.min(1, ai.aw + gain * dt);
+      ai.seeing = ai.aw >= 1;
+    } else { ai.seeing = false; ai.aw = Math.max(0, ai.aw - dt * (ai.threat ? 0.5 : 0.2)); }
+    if (ai.seeing) {
+      ai.lkp.set(player.pos.x, 0, player.pos.z); ai.lkpT = 0;
+      if (playerArmed() || timeNow - lastPlayerShot < 10) { if (!ai.threat) ai.calmAt = rr(40, 60); ai.threat = true; ai.threatT = 0; ai.search = null; }
+      else if (ai.threat && timeNow - lastPlayerShot > 10) { ai.threatT += dt * 4; }   // you've put it away in plain view: they ease off
+    }
+    // footsteps nearby: running carries further than walking
+    if (!ai.seeing) {
+      const sp = Math.hypot(player.vel.x, player.vel.z), d = Math.hypot(player.pos.x - this.pos.x, player.pos.z - this.pos.z);
+      if (sp > 0.6 && d < (sp > 4 ? 9 : 3.2)) {
+        if (ai.threat) { if (ai.lkpT > 1) { ai.lkp.set(player.pos.x + rr(-1, 1), 0, player.pos.z + rr(-1, 1)); ai.lkpT = 0; ai.search = null; ai.holdT = 0.6; } }
+        else if (!ai.curious) ai.curious = { x: player.pos.x, z: player.pos.z, t: rr(2, 3.5) };
       }
     }
+  }
+  // careful search: get to the last place you were, then clear the hiding spots around it one by one
+  searchStep(dt) {
+    const ai = this.ai; let S = ai.search;
+    if (!S) {
+      navFree(ai.lkp.x, ai.lkp.z, _gm2);
+      S = ai.search = { pts: [[_gm2.x, _gm2.z]], i: 0, path: null, wait: 0, swept: false, stuck: 0, lx: this.pos.x, lz: this.pos.z };
+    }
+    if (S.i >= S.pts.length) {
+      if (S.swept) { S.pts = [[ai.home.x + rr(-5, 5), ai.home.z + rr(-5, 5)]]; S.i = 0; S.path = null; S.swept = 1; }
+      else {   // reached it: pick hiding spots nearby - wall corners and places this man can't see from here, not ones a mate is already checking
+        S.swept = true; const c = [], lx = ai.lkp.x, lz = ai.lkp.z;
+        if (!navNodes) navInit();
+        for (const [x, z] of navNodes) if (Math.hypot(x - lx, z - lz) < 9) c.push([x, z]);
+        for (let k = 0; k < 8; k++) for (const r of [3, 6]) { const a = k / 8 * TAU, x = lx + Math.sin(a) * r, z = lz + Math.cos(a) * r; if (!insideProp(x, z, NAV_R + 0.05)) c.push([x, z]); }
+        _gk.set(this.pos.x, 1.5, this.pos.z);
+        const sc = c.filter(([x, z]) => !npcs.some(o => o !== this && o.ai && o.ai.search && o.ai.search.cur && Math.hypot(o.ai.search.cur[0] - x, o.ai.search.cur[1] - z) < 2.5))
+          .map(([x, z]) => [x, z, Math.hypot(x - lx, z - lz) * 0.35 + (segBlocked(_gk, _gl.set(x, 1.2, z)) ? 0 : 2.5) + Math.random() * 1.5]).sort((a, b) => a[2] - b[2]).slice(0, 4);
+        const pts = []; let px = this.pos.x, pz = this.pos.z;   // visit them nearest-first
+        while (sc.length) { let bi = 0, bd = 1e9; sc.forEach((q, i) => { const d = Math.hypot(q[0] - px, q[1] - pz); if (d < bd) { bd = d; bi = i; } }); const q = sc.splice(bi, 1)[0]; pts.push([q[0], q[1]]); px = q[0]; pz = q[1]; }
+        S.pts = pts.length ? pts : [[lx + rr(-4, 4), lz + rr(-4, 4)]]; S.i = 0; S.path = null;
+      }
+    }
+    const goal = S.cur = S.pts[S.i];
+    if (S.wait > 0) {   // stopped at a spot: sweep the gun across it
+      S.wait -= dt; if (S.wait <= 0) { S.i++; S.path = null; }
+      return { mx: 0, mz: 0, look: S.look + Math.sin(this.t * 1.3) * 0.9 };
+    }
+    S.rp = (S.rp || 1) - dt; if (S.rp <= 0) { S.rp = 1; S.path = null; }   // re-plan as he goes
+    if (!S.path) { S.path = navPath(this.pos.x, this.pos.z, goal[0], goal[1]); if (!S.path) { S.i++; return { mx: 0, mz: 0, look: this.yaw }; } }
+    let wp = S.path[0], ex = wp[0] - this.pos.x, ez = wp[1] - this.pos.z, d = Math.hypot(ex, ez);
+    if (d < 0.45) { S.path.shift(); if (!S.path.length) { S.wait = rr(1.3, 2.6); S.look = Math.atan2(goal[0] - ai.lkp.x, goal[1] - ai.lkp.z) || this.yaw; if (Math.hypot(goal[0] - ai.lkp.x, goal[1] - ai.lkp.z) < 0.5) S.look = this.yaw; return { mx: 0, mz: 0, look: S.look }; } wp = S.path[0]; ex = wp[0] - this.pos.x; ez = wp[1] - this.pos.z; d = Math.hypot(ex, ez); }
+    S.stuck += dt; if (S.stuck > 1.5) { if (Math.hypot(this.pos.x - S.lx, this.pos.z - S.lz) < 0.3) { S.i++; S.path = null; } S.stuck = 0; S.lx = this.pos.x; S.lz = this.pos.z; }
+    const head = Math.atan2(ex, ez), v = 0.85;
+    return { mx: ex / d * v, mz: ez / d * v, look: head + Math.sin(this.t * 0.9) * 0.55 };
+  }
+  // ---- the brain (alive, on its feet, animated)
+  think(dt) {
+    const ai = this.ai;
+    ai.kick = Math.max(0, ai.kick - dt * 9);
+    this.perceive(dt);
+    const armed = this.hasAK || this.gState !== "dropped";
+    if (ai.threat && !ai.seeing) { ai.threatT += dt; if (ai.threatT > ai.calmAt) { ai.threat = false; ai.search = null; ai.home.copy(this.pos); ai.wary = rr(25, 40); } }
+    if (ai.wary > 0) ai.wary -= dt;
+    ai.react = Math.max(0, ai.react - dt);
+    const dx = player.pos.x - this.pos.x, dz = player.pos.z - this.pos.z, dist = Math.hypot(dx, dz);
+    let mx = 0, mz = 0, wantYaw = null, aimGoal = 0;
+    const fight = ai.threat && armed;
+    if (fight && !this.hasAK && this.gState === "holster" && ai.drawT < 0) ai.drawT = 0;
+    const ready = this.hasAK || (this.gState === "hand" && ai.drawT < 0);
+    if (fight && ai.seeing) {   // contact: aim, fire, sidestep, and shout where you are to the others
+      ai.alert += dt; ai.dest = null; ai.search = null; ai.curious = null; ai.holdT = rr(1.5, 3.2);
+      ai.tgt.set(player.pos.x, player.pos.y + 1.35, player.pos.z);
+      aimGoal = ready && ai.alert > ai.delay ? 1 : 0;
+      wantYaw = Math.atan2(dx, dz) - (this.hasAK ? 0.55 : 0.12) * smooth(ai.aimK);
+      ai.strafeT -= dt;
+      if (ai.strafeT <= 0) { ai.strafe = ai.strafe ? 0 : (Math.random() < 0.5 ? -1 : 1); ai.strafeT = ai.strafe ? rr(0.6, 1.3) : rr(1.8, 4.5); }
+      if (ai.strafe && dist > 2) { mx = Math.cos(Math.atan2(dx, dz)) * ai.strafe * 0.85; mz = -Math.sin(Math.atan2(dx, dz)) * ai.strafe * 0.85; }
+      const hot = playerArmed() || timeNow - lastPlayerShot < 10;
+      if (ai.aimK > 0.95 && hot) { ai.fireT -= dt; if (ai.fireT <= 0) this.npcFire(); }
+      ai.callT -= dt;
+      if (ai.callT <= 0) { ai.callT = 1.5;
+        for (const o of npcs) if (o !== this && o.alive && o.ai && !o.ai.seeing && Math.hypot(o.pos.x - this.pos.x, o.pos.z - this.pos.z) < 25 && (!o.ai.threat || o.ai.lkpT > 1.2))
+          o.alertTo(player.pos.x + rr(-1.5, 1.5), player.pos.z + rr(-1.5, 1.5), rr(0.3, 0.9)); }
+    } else if (fight) {
+      ai.alert = 0; ai.strafe = 0; ai.dest = null; ai.curious = null;
+      if (ai.react > 0 || ai.lkpT < ai.holdT) {   // just lost you / just heard you: gun on that spot for a moment
+        ai.tgt.set(ai.lkp.x, 1.3, ai.lkp.z);
+        wantYaw = Math.atan2(ai.lkp.x - this.pos.x, ai.lkp.z - this.pos.z) - (this.hasAK ? 0.55 : 0.12) * smooth(ai.aimK);
+        aimGoal = ai.react > 0 ? 0.5 : 1;
+      } else {   // go and look, slowly, gun up, checking left and right
+        const r = this.searchStep(dt); mx = r.mx; mz = r.mz;
+        ai.tgt.set(this.pos.x + Math.sin(r.look) * 6, 1.3, this.pos.z + Math.cos(r.look) * 6);
+        wantYaw = r.look - (this.hasAK ? 0.55 : 0.12) * smooth(ai.aimK) * 0.6;
+        aimGoal = 0.6;
+      }
+    } else {   // calm: wander; turn to look at a noise or at you if you catch the eye
+      ai.alert = 0; ai.strafe = 0;
+      if (ai.curious) { ai.curious.t -= dt; if (ai.curious.t <= 0) ai.curious = null; }
+      if (ai.curious || ai.aw > 0.3) {
+        const fx = ai.curious ? ai.curious.x : player.pos.x, fz = ai.curious ? ai.curious.z : player.pos.z;
+        ai.tgt.set(fx, 1.4, fz); ai.dest = null; ai.t = Math.max(ai.t, 1);
+        if (Math.abs(wrapA(Math.atan2(fx - this.pos.x, fz - this.pos.z) - this.yaw)) > 0.9) wantYaw = Math.atan2(fx - this.pos.x, fz - this.pos.z);
+      } else {
+        ai.tgt.set(this.pos.x + Math.sin(this.yaw + Math.sin(this.t * 0.37) * 0.6) * 6, 1.45, this.pos.z + Math.cos(this.yaw + Math.sin(this.t * 0.37) * 0.6) * 6);
+        if (!ai.dest) {
+          ai.t -= dt;
+          if (ai.t <= 0) {
+            ai.t = rr(0.6, 1.5);
+            const a = rr(0, TAU), r = rr(2, 7), tx = ai.home.x + Math.sin(a) * r, tz = ai.home.z + Math.cos(a) * r;
+            _gk.set(this.pos.x, 0.5, this.pos.z); _gl.set(tx, 0.5, tz);
+            if (!insideProp(tx, tz, 0.6) && !segBlocked(_gk, _gl) && Math.hypot(tx - player.pos.x, tz - player.pos.z) > 2.5 && !crates.some(c => Math.hypot(c.b.position.x - tx, c.b.position.z - tz) < 0.9)) ai.dest = new V3(tx, 0, tz);
+          }
+        }
+        if (ai.dest) {
+          const ex = ai.dest.x - this.pos.x, ez = ai.dest.z - this.pos.z, d = Math.hypot(ex, ez);
+          if (d < 0.3) { ai.dest = null; ai.t = rr(1.5, 5); }
+          else { wantYaw = Math.atan2(ex, ez); const err = Math.abs(wrapA(wantYaw - this.yaw)), v = (ai.wary > 0 ? 0.9 : 1.2) * smooth(1 - err / 1.1) * smooth(d / 0.6); mx = ex / d * v; mz = ez / d * v; }
+        }
+      }
+      if (ai.wary > 0 && armed) aimGoal = 0.25;   // after a scare: rifle half up for a while
+    }
+    ai.aimK = clamp(ai.aimK + (ai.aimK < aimGoal ? dt / 0.35 : -dt / 0.5), 0, 1);
+    if (Math.abs(ai.aimK - aimGoal) < dt / 0.3) ai.aimK = aimGoal;
     if (wantYaw !== null) this.yaw += clamp(wrapA(wantYaw - this.yaw), -dt * 3.2, dt * 3.2);
-    // step, unless that walks into a wall, a crate or the player
-    if (mx || mz) {
-      const nx = this.pos.x + mx * dt, nz = this.pos.z + mz * dt;
-      if (insideProp(nx, nz, 0.35) || crates.some(c => Math.hypot(c.b.position.x - nx, c.b.position.z - nz) < 0.6) || Math.hypot(player.pos.x - nx, player.pos.z - nz) < 0.9) { ai.dest = null; ai.strafe = 0; mx = mz = 0; }
-      else { this.pos.x = nx; this.pos.z = nz; }
+    let wx = mx, wz = mz;
+    if (wx || wz) {
+      let nx = this.pos.x + wx * dt, nz = this.pos.z + wz * dt;
+      const pr = insideProp(this.pos.x, this.pos.z, 0.35) ? 0.2 : 0.35;   // brushing a wall edge: let him slide off it
+      const bad = (x, z) => insideProp(x, z, pr) || crates.some(c => Math.hypot(c.b.position.x - x, c.b.position.z - z) < 0.6) || Math.hypot(player.pos.x - x, player.pos.z - z) < 0.9;
+      if (bad(nx, nz)) {   // sidestep round a crate / a mate rather than give up
+        let ok = false;
+        if (ai.search) for (const da of [0.7, -0.7, 1.4, -1.4]) { const c = Math.cos(da), s = Math.sin(da), tx = wx * c + wz * s, tz = -wx * s + wz * c; nx = this.pos.x + tx * dt; nz = this.pos.z + tz * dt; if (!bad(nx, nz)) { wx = tx; wz = tz; ok = true; break; } }
+        if (!ok) { ai.dest = null; ai.strafe = 0; wx = wz = 0; }
+      }
+      if (wx || wz) { this.pos.x = nx; this.pos.z = nz; }
     }
     for (const o of npcs) if (o !== this && o.mode === "anim" && !o.down) {   // keep out of each other's way
       const ox = this.pos.x - o.pos.x, oz = this.pos.z - o.pos.z, d = Math.hypot(ox, oz);
       if (d < 0.65 && d > 1e-4) { this.pos.x += ox / d * (0.65 - d) * 0.5; this.pos.z += oz / d * (0.65 - d) * 0.5; }
     }
     const c = Math.cos(this.yaw), sn = Math.sin(this.yaw);
-    this.walkV.set(mx * c - mz * sn, 0, mx * sn + mz * c);
-    this.walkK = lerp(this.walkK, (mx || mz) ? 1 : 0, Math.min(1, dt * 6));
+    this.walkV.set(wx * c - wz * sn, 0, wx * sn + wz * c);
+    this.walkK = lerp(this.walkK, (wx || wz) ? 1 : 0, Math.min(1, dt * 6));
     // drawing the pistol
     if (ai.drawT >= 0) { ai.drawT += dt; if (ai.drawT > 0.32 && this.gState === "holster") { this.gState = "hand"; SFX.holster(); } if (ai.drawT > 0.8) ai.drawT = -1; }
   }
@@ -2697,7 +2860,7 @@ class NPC {
   // arms: rifle at low ready or shouldered, or the pistol (drawing, low ready, two-handed aim)
   armsPose(dt) {
     const L = this.L, ai = this.ai, gl = this.gunL, aimK = smooth(ai.aimK), kick = ai.kick;
-    const A = this.localOf(player.pos.x, player.pos.y + 1.35, player.pos.z, _ga).sub(_gb.set(-0.1, 1.45, 0)).normalize();
+    const A = this.localOf(ai.tgt.x, ai.tgt.y, ai.tgt.z, _ga).sub(_gb.set(-0.1, 1.45, 0)).normalize();
     if (A.z < 0.35) { A.z = 0.35; A.normalize(); }
     const bendUp = (fw, tw) => { for (const i of UPPER) { bendPt(L[i], fw, 0); const x = L[i].x, z = L[i].z, c = Math.cos(tw), s = Math.sin(tw); L[i].x = x * c + z * s; L[i].z = -x * s + z * c; } };
     if (this.hasAK) {
@@ -2812,7 +2975,14 @@ class NPC {
     const D = this.down, L = this.L, s = this.s, ai = this.ai; D.t += dt; ai.kick = Math.max(0, ai.kick - dt * 9);
     for (let i = 0; i < NP; i++) L[i].set(...REST[i]);
     this.handW[0] = this.handW[1] = 0; this.gunL.kind = null;
-    const toP = Math.atan2(player.pos.x - this.pos.x, player.pos.z - this.pos.z), settled = this.mode === "anim";
+    const settled = this.mode === "anim";
+    if (settled && dt > 0) {   // he can only shoot at what he can see; otherwise he covers where you were
+      D.seeT = (D.seeT || 0) - dt;
+      if (D.seeT <= 0) { D.seeT = 0.15; _gk.set(this.p[0], this.p[1], this.p[2]); D.sees = Math.hypot(player.pos.x - this.pos.x, player.pos.z - this.pos.z) < 35 && !segBlocked(_gk, _gl.set(player.pos.x, player.pos.y + 1.3, player.pos.z)); }
+      if (D.sees) { ai.lkp.set(player.pos.x, 0, player.pos.z); ai.lkpT = 0; }
+    }
+    const fx = D.sees ? player.pos.x : ai.lkp.x, fz = D.sees ? player.pos.z : ai.lkp.z, fy = D.sees ? player.pos.y : 0;
+    const toP = Math.atan2(fx - this.pos.x, fz - this.pos.z);
     if (D.phase === "crawl") {
       if (settled && dt > 0) {
         const off = wrapA(toP + Math.PI - this.yaw);
@@ -2829,7 +2999,7 @@ class NPC {
       if (settled && dt > 0) this.yaw += clamp(wrapA(toP - this.yaw), -0.9 * dt, 0.9 * dt);
       this.reclinePose(L, D.t);
       if (settled) D.drawT += dt;
-      const RS = L[P.RS], A = this.localOf(player.pos.x, player.pos.y + 1.2, player.pos.z, _ga).sub(RS).normalize();
+      const RS = L[P.RS], A = this.localOf(fx, fy + 1.2, fz, _ga).sub(RS).normalize();
       if (A.z < 0.3) { A.z = 0.3; A.normalize(); }
       const k1 = smooth(D.drawT / 0.4), k2 = smooth((D.drawT - 0.4) / 0.5);
       if (this.gState === "holster" && D.drawT > 0.4) { this.gState = "hand"; SFX.holster(); }
@@ -2843,7 +3013,7 @@ class NPC {
         D.fireT -= dt;
         if (D.fireT <= 0) {
           if (D.ammo <= 0) { D.ammo = 15; D.fireT = rr(2, 3); }
-          else if (this.seesPlayer()) { this.npcFire(); D.ammo--; D.fireT = rr(0.5, 1.15); } else D.fireT = 0.3;
+          else if (D.sees) { this.npcFire(); D.ammo--; D.fireT = rr(0.5, 1.15); } else D.fireT = 0.3;
         }
       }
     }
@@ -2945,6 +3115,7 @@ function fire(auto) {
   if (W.mag === 0 && cur.lock) W.slideLocked = true;
   updateAmmo();
   SFX.shot(cur.snd);
+  lastPlayerShot = timeNow; npcHear(player.pos.x, player.pos.z, 75);
   if (W.sprinting) W.runShot = timeNow;
   cur.recoil(lerp(1, cur.adsRec, W.aim) * (1 + 0.4 * (vmS.run || 0)));
   // muzzle flash + light
