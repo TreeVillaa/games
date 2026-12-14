@@ -24,10 +24,6 @@
   #osd .rec { color: #ff2b2b; font-weight: 800; }
   #osd .rec.off { opacity: .15; }
   body.playing #osd { display: block; }
-  #hit { position: fixed; z-index: 6; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; pointer-events: none; opacity: 0; transition: opacity .25s; }
-  #hit::before, #hit::after { content: ""; position: absolute; left: 50%; top: 0; width: 2px; height: 100%; margin-left: -1px; background: #fff; box-shadow: 0 0 2px #000; transform: rotate(45deg); }
-  #hit::after { transform: rotate(-45deg); }
-  #hit.kill::before, #hit.kill::after { background: #ff3b3b; }
   #ammo { position: fixed; z-index: 6; right: max(18px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom));
     pointer-events: none; text-align: right; text-shadow: 0 0 3px #000, 0 1px 2px #000; display: none; }
   body.playing #ammo { display: block; }
@@ -109,7 +105,6 @@
   <div>BODY CAM&nbsp; X-41 &nbsp;·&nbsp; UNIT 4471</div>
   <div id="osdNpc" style="opacity:.75">NPC 0</div>
 </div>
-<div id="hit"></div>
 <div id="toast"></div>
 <div id="placeBar">Aim at the ground · PLACE to drop an NPC</div>
 <div id="ammo" class="mono"><div class="w" id="ammoW">G19 · 9×19mm</div><div class="n" id="ammoN">12 <small>/ 12</small></div><div class="pips" id="pips"></div></div>
@@ -2825,9 +2820,6 @@ let sprintLatch = false, sprintIdle = 0, sprintArmed = 0, sprintRan = false;
 function setSprintLatch(v) { sprintLatch = v; sprintArmed = 0; sprintIdle = 0; sprintRan = false; const el = document.getElementById("tSprint"); if (el) el.classList.toggle("on", v); }
 const rec = { z: 0, vz: 0, y: 0, vy: 0, rx: 0, vrx: 0, rz: 0, vrz: 0, ry: 0, vry: 0, camKick: 0, vKick: 0, camRoll: 0, vRoll: 0, camYaw: 0, vYaw: 0, camY: 0, vCamY: 0, trauma: 0 };
 let state = "loading", placing = false, timeNow = 0, fx = true;
-const hitMarker = $("hit");
-let hitTO = 0;
-function showHit(kill) { hitMarker.classList.toggle("kill", kill); hitMarker.style.transition = "none"; hitMarker.style.opacity = 1; clearTimeout(hitTO); hitTO = setTimeout(() => { hitMarker.style.transition = ""; hitMarker.style.opacity = 0; }, 90); }
 let toastTO = 0;
 function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toastTO); toastTO = setTimeout(() => el.classList.remove("on"), 1600); }
 
@@ -2945,7 +2937,7 @@ function shootNPC(h, o, d, weak) {
     dm.rotateZ(rr(0, TAU)); dm.scale.multiplyScalar(rr(0.7, 1.25) * (weak ? 0.38 : 1)); par.add(dm);
   }
   SFX.flesh(clamp(8 / (h.distance + 2), 0.3, 1) * (weak ? 0.6 : 1));
-  showHit(!npc.alive && wasAlive); updateNpcCount();
+  updateNpcCount();
   const nm = weak ? 2 : 6, nd = weak ? 3 : 12;
   for (let i = 0; i < nm; i++) bloodMist.spawn(h.point, _w.copy(d).multiplyScalar(rr(-0.6, 0.4)).add(_v.set(rr(-0.4, 0.4), rr(-0.2, 0.5), rr(-0.4, 0.4))), 0.04, rr(0.18, 0.32) * (weak ? 0.6 : 1), rr(0.4, 0.8), 0.7, 0, 3);
   for (let i = 0; i < nd; i++) bloodDrops.spawn(h.point, _w.copy(d).multiplyScalar(rr(1, 3.5)).add(_v.set(rr(-1, 1), rr(-0.3, 1.2), rr(-1, 1))), 0.012, 0.02, 2.5, 0.95, 0, 0.3, 9.8);
