@@ -3747,7 +3747,8 @@ function buildG17() {
   const SLIDE_FWD = clips.Fire.tr.find(t => t.node === N.Slide_j && t.pr === "p").vals[2];
   const SLIDE_BACK = clips.ReloadEmpty.tr.find(t => t.node === N.Slide_j && t.pr === "p").vals[2];
   const reT = (() => { const t = clips.ReloadEmpty.tr.find(t => t.node === N.Slide_j && t.pr === "p"); for (let i = 0; i < t.fr; i++) if (t.vals[i * 3 + 2] > (SLIDE_FWD + SLIDE_BACK) / 2) return i / 30; return 2; })();
-  const K = { gun, rig, N, clips, flashNode, epNode, ads, adsRot, grip, rs, reT, clip: clips.Idle, t: 0, mag1Gone: false,
+  const K = { gun, rig, N, clips, flashNode, epNode, ads, adsRot, grip, rs, reT, gf: { cx, boreY: muzzle.y, rearZ: bb.min.z },
+    hideGun() { rig.traverse(o => { if (o.isMesh && !o.isSkinnedMesh) o.visible = false; }); }, clip: clips.Idle, t: 0, mag1Gone: false,
     slideDummy: new THREE.Object3D(), trigDummy: new THREE.Object3D(), idxDummy: new THREE.Object3D(),
     play(name) { this.clip = clips[name]; this.t = 0; },
     pose(name, t) { this.clip = clips[name]; this.t = t; },
@@ -3790,6 +3791,89 @@ function updateReloadG17(dt) {
   if (W.rEmpty && !W.released && t >= g17.reT) { W.released = true; W.slideLocked = false; SFX.slideRelease(); }
   if (t >= cur.rEnd(W.rEmpty)) { W.reloading = false; g17.mag1Gone = false; }
   return { p: _kp.set(0, 0, 0), r: _kr.set(0, 0, 0) };
+}
+
+// ---------------------------------------------------------------- the same gloved arms (G17 kit) on the AK
+// The kit has no rifle clips, so its arms are posed by two-bone IK each frame: the right hand takes the kit's own
+// pistol grip, moved onto the AK grip; the left hand follows the AK's reload choreography (handguard, mag, charging handle).
+const akArms = buildG17(); akArms.hideGun();
+const AN = akArms.N;
+vm.add(akArms.gun); akArms.gun.visible = false;   // rig hangs off the camera: shoulders stay with the body, hands follow the rifle
+for (const o of [lhAInner, lmAInner, rkAInner, RH_AK.rh]) o.traverse(m => { if (m.isMesh && m !== handMagA) m.visible = false; });
+const AKA = (() => {
+  // the kit's right-hand grip, relative to the pistol, in the old G19 gun space (which the AK grip copies, moved by RH_AK's offset)
+  const r = akArms.rig; akArms.pose("Idle", 0); akArms.update(0, false);
+  const g = akArms.gun.parent; akArms.gun.removeFromParent(); akArms.gun.position.set(0, 0, 0); akArms.gun.updateMatrixWorld(true);
+  const gf = akArms.gf, F = new THREE.Matrix4().copy(AN.Main_j.matrixWorld).multiply(new THREE.Matrix4().compose(new V3(gf.cx, gf.boreY - 0.49, gf.rearZ), new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), Math.PI), new V3(100, 100, 100)));
+  const H = F.clone().invert().multiply(AN.RightHand.matrixWorld);
+  const RH = new THREE.Matrix4().makeTranslation(RH_AK.rh.position.x, RH_AK.rh.position.y, RH_AK.rh.position.z).multiply(H);   // in AK gun space
+  g.add(akArms.gun);
+  // idle finger rotations (left hand) to scale for each grip
+  const LF = []; for (const f of ["Index", "Middle", "Ring", "Pinky"]) for (let i = 1; i <= 3; i++) { const b = AN["LeftHand" + f + i]; LF.push([b, b.quaternion.clone()]); }
+  const ARM_K = 1.14;   // the kit's arms are short for a shouldered rifle
+  for (const s of ["Right", "Left"]) { AN[s + "ForeArm"].position.multiplyScalar(ARM_K); AN[s + "Hand"].position.multiplyScalar(ARM_K); }
+  return { RH, LF, lastGrip: null, blendT: 1, prevP: new V3(), prevQ: new THREE.Quaternion(), curP: new V3(), curQ: new THREE.Quaternion() };
+})();
+const _ikq = new THREE.Quaternion(), _ikq2 = new THREE.Quaternion(), _ika = new V3(), _ikb = new V3(), _ikc = new V3(), _ikm = new THREE.Matrix4();
+function setWorldQ(bone, wq) { bone.parent.getWorldQuaternion(_ikq2); bone.quaternion.copy(_ikq2.invert().multiply(wq)); bone.updateWorldMatrix(false, true); }
+function aimBone(bone, childLocal, target) {
+  const o = bone.getWorldPosition(_ika), q = bone.getWorldQuaternion(new THREE.Quaternion());
+  const cur = _ikb.copy(childLocal).applyQuaternion(q).normalize(), want = _ikc.copy(target).sub(o).normalize();
+  setWorldQ(bone, new THREE.Quaternion().setFromUnitVectors(cur, want).multiply(q));
+}
+function solveArm(side, T, Qh, pole) {
+  const arm = AN[side + "Arm"], fore = AN[side + "ForeArm"], hand = AN[side + "Hand"];
+  arm.updateWorldMatrix(true, true);
+  const S = arm.getWorldPosition(new V3()), ws = arm.getWorldScale(new V3()).x;
+  const L1 = fore.position.length() * ws, L2 = hand.position.length() * ws * fore.scale.x;
+  const d = clamp(T.distanceTo(S), Math.abs(L1 - L2) + 1e-4, (L1 + L2) * 0.999);
+  const n = T.clone().sub(S).normalize(), m = pole.clone().addScaledVector(n, -pole.dot(n)).normalize();
+  const ca = (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), E = S.clone().addScaledVector(n, L1 * ca).addScaledVector(m, L1 * Math.sqrt(Math.max(0, 1 - ca * ca)));
+  aimBone(arm, fore.position, E); aimBone(fore, hand.position, T);
+  setWorldQ(hand, Qh);
+  // share the wrist twist with the forearm so the skin doesn't wring
+  const ax = _ika.copy(hand.position).normalize(), hq = hand.quaternion, pr = ax.x * hq.x + ax.y * hq.y + ax.z * hq.z;
+  const tw = new THREE.Quaternion(ax.x * pr, ax.y * pr, ax.z * pr, hq.w).normalize();
+  fore.quaternion.multiply(new THREE.Quaternion().slerp(tw, 0.5)); fore.updateWorldMatrix(false, true);
+  setWorldQ(hand, Qh);
+}
+// a hand wrapped round a bar: o = bar centre, a = bar axis (index finger end), p = palm side; kit hand: fingers +y, palm +z
+function barGrip(M, o, a, p, hp, outP, outQ, back = AK_PALM[1]) {
+  const ow = o.clone().applyMatrix4(M), aw = a.clone().transformDirection(M), pw = p.clone().transformDirection(M);
+  const y = new V3().crossVectors(pw, aw).normalize(), z = pw.clone().negate(), x = new V3().crossVectors(y, z).normalize();
+  outQ.setFromRotationMatrix(_ikm.makeBasis(x, y, z));
+  outP.copy(ow).addScaledVector(pw, hp + AK_PALM[0]).addScaledVector(y, -back).addScaledVector(x, AK_PALM[2]);
+}
+const AK_PALM = [-0.002, 0.1, 0.0];
+const GUARD_P = new V3(-0.28, -1, 0).normalize();   // C-grip: palm under the handguard, fingers up the right side, thumb along the left   // palm surface off the bar, wrist back from the bar, sideways
+const RK_BAR = [new V3(0.034, 0.019, -0.102), new V3(1, 0, 0), new V3(0, 1, 0), 0.0085];
+const AK_SHOULDER = { Right: new V3(0.16, -0.2, 0.02), Left: new V3(-0.15, -0.19, -0.05) };   // camera space, shooter's stance
+function updateAKArms(dt) {
+  akArms.pose("Idle", 0); akArms.update(0, false);
+  camera.updateMatrixWorld(true);
+  for (const sd of ["Right", "Left"]) { const b = AN[sd + "Arm"]; b.position.copy(b.parent.worldToLocal(vm.localToWorld(AK_SHOULDER[sd].clone()))); }
+  const GW = ak.gun.matrixWorld;
+  // right hand on the pistol grip; trigger finger squeezes on each shot
+  const rm = _ikm.multiplyMatrices(GW, AKA.RH), rp = new V3(), rq = new THREE.Quaternion(); rm.decompose(rp, rq, _ikc);
+  solveArm("Right", rp, rq, new V3(0.7, -1, 0.2).transformDirection(GW));
+  const sq = Math.sin(W.trigT * Math.PI) * 0.22; for (const i of [2, 3]) AN["RightHandIndex" + i].quaternion.multiply(_ikq.setFromAxisAngle(_ika.set(1, 0, 0), sq));
+  // left hand: whichever of the reload hands is active
+  let grip, k;
+  const lp = new V3(), lq = new THREE.Quaternion();
+  if (lmA.visible) { grip = "mag"; k = 0.85; barGrip(lmAInner.matrixWorld, MH.o, MH.a, MH.p, 0.0135, lp, lq); }
+  else if (rkA.visible) { grip = "rack"; k = 1.35; barGrip(rkAInner.matrixWorld, RK_BAR[0], RK_BAR[1], RK_BAR[2], RK_BAR[3], lp, lq); }
+  else { grip = "guard"; k = 1; barGrip(lhAInner.matrixWorld, HG.o, HG.a, GUARD_P, 0.033, lp, lq, 0.128); }
+  if (grip !== AKA.lastGrip) { if (AKA.lastGrip) { AKA.prevP.copy(AKA.curP); AKA.prevQ.copy(AKA.curQ); AKA.blendT = 0; } AKA.lastGrip = grip; }
+  AKA.blendT = Math.min(1, AKA.blendT + dt / 0.09);
+  const b = smooth(AKA.blendT);
+  // blend the hand-off between grips in gun space so the hand doesn't pop
+  const inv = _ikm.copy(GW).invert();
+  const lpG = lp.clone().applyMatrix4(inv), lqG = new THREE.Quaternion().setFromRotationMatrix(inv).multiply(lq);
+  if (b < 1) { lpG.lerpVectors(AKA.prevP, lpG, b); lqG.slerpQuaternions(AKA.prevQ, lqG, b); }
+  AKA.curP.copy(lpG); AKA.curQ.copy(lqG);
+  lp.copy(lpG).applyMatrix4(GW); lq.setFromRotationMatrix(GW).multiply(lqG);
+  solveArm("Left", lp, lq, new V3(-0.5, -1, 0.1).transformDirection(GW));
+  for (const [bn, q0] of AKA.LF) { const w = clamp(q0.w, -1, 1), ang = 2 * Math.acos(w), sn = Math.sqrt(1 - w * w) || 1; bn.quaternion.setFromAxisAngle(_ika.set(q0.x / sn, q0.y / sn, q0.z / sn), ang * k * (grip === "guard" ? (/Pinky/.test(bn.name) ? 0.68 : /Ring/.test(bn.name) ? 0.85 : 1) : 1)); }
 }
 
 const HIP = new V3(0.0, -0.095, -0.5), ADS = new V3(0, -0.0176, -0.44);
@@ -3934,6 +4018,7 @@ function step(dt) {
   // viewmodel
   const rl = updateReload(dt);
   if (cur.kit) cur.kit.update(dt, W.slideLocked);
+
   const a = smooth(W.aim);
   const bw = bobA * (1 - a * 0.45);
   // look inertia: the gun trails behind fast turns
@@ -3988,7 +4073,9 @@ function step(dt) {
   kick.position.set(cur.kickPivot.x, cur.kickPivot.y + rec.y * 1.4, cur.kickPivot.z + rec.z * 1.5);
   kick.rotation.set(rec.rx * 0.62, rec.ry * 0.45, rec.rz * 0.5);
   holder.position.x += (Math.random() - 0.5) * 0.004 * tr; holder.position.y += (Math.random() - 0.5) * 0.004 * tr;
+  akArms.gun.visible = cur.id === "ak" && holder.visible;
   holder.rotation.set(vmS.r.x, vmS.r.y, vmS.r.z + clamp(lean.v * 0.035, -0.08, 0.08));
+  if (cur.id === "ak" && holder.visible) updateAKArms(dt);
   cur.rIndex.position.z = Math.sin(W.trigT * Math.PI) * 0.0035;
   // footsteps on the steel
   const sb = Math.sin(player.bob);
@@ -4124,7 +4211,7 @@ state = "menu"; setFocus(0);
 $("loading").classList.add("hidden");
 requestAnimationFrame(loop);
 
-window.__bc = { g17, buildAK, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
+window.__bc = { akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
   wallHoles, audio: { get AC() { return AC; }, shotBuf, shotBufs, foleySet, foleyBufs, FOLEY }, setFx(v) { fx = v; } };
 </script>
 <script type="text/plain" id="cannon-lib">/* cannon-es 0.20.0 (MIT License, Copyright (c) 2015 cannon.js Authors, pmndrs) */
