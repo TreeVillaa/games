@@ -24,6 +24,12 @@
   #osd .rec { color: #ff2b2b; font-weight: 800; }
   #osd .rec.off { opacity: .15; }
   body.playing #osd { display: block; }
+  #hurtVig { position: fixed; inset: 0; z-index: 5; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, rgba(120,0,0,0) 45%, rgba(150,0,0,.55) 80%, rgba(90,0,0,.9) 100%); }
+  #hp { position: fixed; z-index: 6; display: none; left: max(18px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom)); width: 150px; height: 8px;
+    border-radius: 5px; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.35); overflow: hidden; }
+  #hpFill { height: 100%; width: 100%; background: #e8e8e8; transition: width .15s; }
+  body.playing.candie #hp { display: block; }
+  body.playing.touch.candie #hp { left: 50%; transform: translateX(-50%); bottom: auto; top: max(10px, env(safe-area-inset-top)); }
   #ammo { position: fixed; z-index: 6; right: max(18px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom));
     pointer-events: none; text-align: right; text-shadow: 0 0 3px #000, 0 1px 2px #000; display: none; }
   body.playing #ammo { display: block; }
@@ -109,6 +115,8 @@
   <div id="osdNpc" style="opacity:.75">NPC 0</div>
 </div>
 <div id="toast"></div>
+<div id="hurtVig"></div>
+<div id="hp"><div id="hpFill"></div></div>
 <div id="placeBar">Aim at the ground · PLACE to drop a SWAT</div>
 <div id="ammo" class="mono"><div class="w" id="ammoW">G19 · 9×19mm</div><div class="n" id="ammoN">12 <small>/ 12</small></div><div class="pips" id="pips"></div></div>
 <button id="pauseBtn" aria-label="Pause">II</button>
@@ -135,6 +143,7 @@
   <div class="sub">Two maps: a flat steel sandbox, or an abandoned house on an overgrown lot (tap MAP to change). You carry a Glock 19 and an AK-47 — switch any time. The soldiers are armed: they leave you alone while your gun is holstered and open fire the moment you draw. They can't kill you.</div>
   <button class="btn" id="playBtn">PLAY</button>
   <button class="btn alt" id="mapBtn2">MAP: SANDBOX</button>
+  <button class="btn alt" id="dieBtn2">DIE TO NPCs: OFF</button>
   <button class="btn alt" id="blurBtn2">FACE BLUR: ON</button>
   <div class="hint">👆 Touch: left side moves, drag right side to look, <b>FIRE</b>, <b>AIM</b>, <b>R</b> reload, <b>DRAW</b>/<b>HOLSTER</b> your gun, <b>⇄</b> switch gun, <b>◣ ◢</b> lean, <b>SPRINT</b> (push the stick forward), <b>＋ NPC</b> to place people</div>
   <div class="hint">🎮 Controller: left stick move, right stick look, <b>A</b>/<b>RT</b> shoot, <b>LT</b> aim, <b>X</b> reload, <b>B</b> next gun (G17, AK, M4, M9, P08, MP5), <b>LB</b>/<b>RB</b> lean, click <b>L3</b> sprint, <b>Y</b> place NPC (<b>X</b> while placing: SWAT / soldier), click <b>R3</b> draw / holster, <b>View</b> clear, <b>Start</b> pause. Press <b>A</b> to start.</div>
@@ -145,6 +154,7 @@
   <div class="title" style="font-size:40px">PAUSED</div>
   <button class="btn" id="resumeBtn">RESUME</button>
   <button class="btn alt" id="mapBtn">MAP: SANDBOX</button>
+  <button class="btn alt" id="dieBtn">DIE TO NPCs: OFF</button>
   <button class="btn alt" id="fxBtn">BODYCAM LENS: ON</button>
   <button class="btn alt" id="blurBtn">FACE BLUR: ON</button>
   <button class="btn alt" id="clearBtn">CLEAR ALL NPCs</button>
@@ -152,6 +162,12 @@
   <div class="hint">🎮 D-pad to choose, <b>A</b> to select, <b>B</b>/<b>Start</b> to resume</div>
 </div>
 
+<div class="overlay hidden" id="deadScr">
+  <div class="title" style="font-size:44px;color:#ff3b30">YOU DIED</div>
+  <button class="btn" id="respawnBtn">RESPAWN</button>
+  <a class="btn alt" href="../">← GAMES</a>
+  <div class="hint">🎮 <b>A</b> to respawn · turn off <b>DIE TO NPCs</b> in the pause menu to be unkillable</div>
+</div>
 <div class="overlay hidden" id="errScreen">
   <div class="title" style="font-size:36px">NO 3D</div>
   <div class="hint">Your browser couldn't start 3D graphics. Try another browser, or reload the page.</div>
@@ -2277,14 +2293,51 @@ function propImpact(p, nrm, dist, holeOn) {   // chips, dust and a hole where a 
   SFX.ping(clamp(6 / (dist + 1), 0.15, 1));
 }
 // the player (can't die): a jolt of the view, a thump
+// "Die to NPCs" setting: off = you can't die (the old sandbox); on = you have health, their rounds hurt
+// (5-6 hits kill), it slowly comes back once you're out of the fight, and at zero you go down
+let canDie = (() => { try { return localStorage.getItem("bcDie") === "1"; } catch (e) { return false; } })();
+const life = { hp: 100, lastHit: -99, flash: 0, deadT: -1, side: 1, safeUntil: 0 };
+function setCanDie(on) {
+  canDie = on; try { localStorage.setItem("bcDie", on ? "1" : "0"); } catch (e) {}
+  for (const id of ["dieBtn", "dieBtn2"]) $(id).textContent = "DIE TO NPCs: " + (on ? "ON" : "OFF");
+  if (!on) life.hp = 100;
+  document.body.classList.toggle("candie", on); updateHP();
+}
+function updateHP() {
+  $("hpFill").style.width = Math.max(0, life.hp) + "%";
+  $("hpFill").style.background = life.hp > 50 ? "#e8e8e8" : life.hp > 25 ? "#ffb02e" : "#ff3b30";
+}
 function playerHit() {
   rec.trauma = Math.min(1, rec.trauma + 0.6);
   SFX.flesh(0.55); SFX.thud(0.5);
+  if (!canDie || state !== "play" || timeNow < life.safeUntil) return;
+  life.hp -= rr(14, 22); life.lastHit = timeNow; life.flash = 1; updateHP();
+  if (life.hp <= 0) playerDie();
 }
-function playerArmed() { return !W.holstered && W.holK < 0.5; }
+function playerDie() {
+  state = "dead"; life.deadT = 0; life.side = Math.random() < 0.5 ? -1 : 1; life.hp = 0; updateHP();
+  W.trigHeld = W.padTrig = false; if (W.reloading) W.reloading = false;
+  document.body.classList.remove("playing"); SFX.thud(1); SFX.flesh(1);
+  if (document.pointerLockElement) document.exitPointerLock?.();
+  setTimeout(() => { if (state === "dead") { $("deadScr").classList.remove("hidden"); setFocus(0); } }, 1400);
+}
+function respawn() {
+  if (state !== "dead") return;
+  $("deadScr").classList.add("hidden");
+  life.hp = 100; life.deadT = -1; life.flash = 0; life.safeUntil = timeNow + 3; updateHP();
+  player.pos.set(0, 0, 0); player.vy = 0; player.yaw = 0; player.pitch = 0;
+  W.mag = W.cap; updateAmmo(); lastPlayerShot = -99;
+  // a fresh start: everyone stands down until you draw again
+  for (const n of npcs) if (n.ai) { n.ai.threat = false; n.ai.search = null; n.ai.aw = 0; n.ai.aimK = 0; }
+  state = "play"; document.body.classList.add("playing");
+  if (!W.holstered) toggleHolster();   // you come back with the gun holstered
+  if (!isTouch) canvas.requestPointerLock?.();
+}
+function playerArmed() { return state !== "dead" && !W.holstered && W.holK < 0.5; }
 // an NPC's round: muzzle effects, then a wall, the player or the ground
 const _no = new V3(), _nd = new V3(), _nn = new V3();
 function npcShot(o, d, kind) {
+  if (state === "dead") return;   // nobody keeps shooting a man who is down
   fireballs.spawn(_v.copy(o).addScaledVector(d, 0.04), _w.copy(d).multiplyScalar(1.5), 0.06, 0.13, 0.04, 0.9, 0, 10);
   smoke.spawn(o, _w.copy(d).multiplyScalar(0.8), 0.04, 0.28, 1.0, 0.12, 0.25, 2.8);
   camera.getWorldPosition(_no); const dCam = o.distanceTo(_no);
@@ -3870,7 +3923,7 @@ function getPad() {
 const DZ = 0.25;
 const dz = v => Math.abs(v) < DZ ? 0 : Math.sign(v) * (Math.abs(v) - DZ) / (1 - DZ);
 let menuFocus = 0;
-function menuButtons() { const ov = state === "menu" ? $("menu") : state === "pause" ? $("pause") : null; return ov ? [...ov.querySelectorAll(".btn")] : []; }
+function menuButtons() { const ov = state === "menu" ? $("menu") : state === "pause" ? $("pause") : state === "dead" && !$("deadScr").classList.contains("hidden") ? $("deadScr") : null; return ov ? [...ov.querySelectorAll(".btn")] : []; }
 function setFocus(i) { const b = menuButtons(); if (!b.length) return; menuFocus = (i + b.length) % b.length; b.forEach((x, j) => x.classList.toggle("focus", j === menuFocus)); }
 function pollPad(dt) {
   const gp = getPad(); if (!gp) { padPrev = []; W.padTrig = false; return { mx: 0, my: 0, lx: 0, ly: 0, aim: false, lean: 0 }; }
@@ -3878,12 +3931,13 @@ function pollPad(dt) {
   const pressed = i => b(i) && !padPrev[i];
   const out = { mx: dz(gp.axes[0] || 0), my: dz(gp.axes[1] || 0), lx: dz(gp.axes[2] || 0), ly: dz(gp.axes[3] || 0), aim: b(6), lean: 0 };
   if (b(14)) out.mx = -1; if (b(15)) out.mx = 1; if (b(12)) out.my = -1; if (b(13)) out.my = 1;
-  if (state === "menu" || state === "pause") {
+  if (state === "menu" || state === "pause" || state === "dead") {
     if (pressed(12)) setFocus(menuFocus - 1);
     if (pressed(13)) setFocus(menuFocus + 1);
     if (pressed(0)) { initAudio(); const bt = menuButtons()[menuFocus]; if (bt) bt.click(); }
     if (state === "pause" && (pressed(1) || pressed(9))) resumeGame();
     else if (state === "menu" && pressed(9)) startGame();
+    else if (state === "dead" && pressed(9)) respawn();
   } else if (state === "play") {
     if (pressed(0) || pressed(7)) { initAudio(); fire(); }
     W.padTrig = b(0) || b(7);
@@ -3948,6 +4002,9 @@ $("playBtn").addEventListener("click", startGame);
 $("resumeBtn").addEventListener("click", resumeGame);
 $("fxBtn").addEventListener("click", () => { fx = !fx; $("fxBtn").textContent = "BODYCAM LENS: " + (fx ? "ON" : "OFF"); });
 $("clearBtn").addEventListener("click", () => { clearNPCs(); resumeGame(); });
+for (const id of ["dieBtn", "dieBtn2"]) $(id).addEventListener("click", () => setCanDie(!canDie));
+$("respawnBtn").addEventListener("click", respawn);
+setCanDie(canDie);
 
 // ---------------------------------------------------------------- physics for casings + mags
 function updateBits(dt) {
@@ -4584,6 +4641,15 @@ function step(dt) {
   camera.position.x += Math.cos(player.yaw) * Math.sin(lth) * LL; camera.position.z -= Math.sin(player.yaw) * Math.sin(lth) * LL;
   camera.position.y -= (1 - Math.cos(lth)) * LL;
   camera.rotation.z -= lth * 0.45;
+  if (state === "dead") {   // you go down: the camera drops to the floor and rolls onto its side
+    life.deadT += dt; const k = smooth(clamp(life.deadT / 0.9, 0, 1));
+    camera.position.y = lerp(camera.position.y, player.pos.y + 0.18, k); camera.rotation.z += 1.35 * k * life.side; camera.rotation.x += 0.3 * k;
+  }
+  vm.visible = state !== "dead";
+  if (canDie && state === "play" && life.hp < 100 && timeNow - life.lastHit > 6) { life.hp = Math.min(100, life.hp + 7 * dt); updateHP(); }
+  life.flash = Math.max(0, life.flash - dt * 1.6);
+  { const hurt = canDie ? clamp(1 - life.hp / 100, 0, 1) : 0, v = state === "dead" ? 0.75 : Math.min(0.85, hurt * 0.55 + life.flash * 0.45);
+    if (Math.abs(v - (life.vig || 0)) > 0.005) { life.vig = v; $("hurtVig").style.opacity = v.toFixed(3); } }
   const fov = window.__bcFov || lerp(fx ? 104 : 88, (fx ? 70 : 60) * cur.zoom, smooth(W.aim));
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
 
@@ -4788,7 +4854,7 @@ state = "menu"; setFocus(0);
 $("loading").classList.add("hidden");
 requestAnimationFrame(loop);
 
-window.__bc = { mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
+window.__bc = { life, setCanDie, respawn, get canDie() { return canDie; }, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
   wallHoles, audio: { get AC() { return AC; }, shotBuf, shotBufs, foleySet, foleyBufs, FOLEY }, setFx(v) { fx = v; } };
 </script>
 <script type="text/plain" id="cannon-lib">/* cannon-es 0.20.0 (MIT License, Copyright (c) 2015 cannon.js Authors, pmndrs) */
