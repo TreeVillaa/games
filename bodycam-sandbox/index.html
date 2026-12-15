@@ -144,6 +144,7 @@
   <button class="btn" id="playBtn">PLAY</button>
   <button class="btn alt" id="mapBtn2">MAP: SANDBOX</button>
   <button class="btn alt" id="dieBtn2">DIE TO NPCs: OFF</button>
+  <button class="btn alt" id="skinBtn2">GLOCK SKIN: ORIGINAL</button>
   <button class="btn alt" id="blurBtn2">FACE BLUR: ON</button>
   <div class="hint">👆 Touch: left side moves, drag right side to look, <b>FIRE</b>, <b>AIM</b>, <b>R</b> reload, <b>DRAW</b>/<b>HOLSTER</b> your gun, <b>⇄</b> switch gun, <b>◣ ◢</b> lean, <b>SPRINT</b> (push the stick forward), <b>＋ NPC</b> to place people</div>
   <div class="hint">🎮 Controller: left stick move, right stick look, <b>A</b>/<b>RT</b> shoot, <b>LT</b> aim, <b>X</b> reload, <b>B</b> next gun (G17, AK, M4, M9, P08, MP5), <b>LB</b>/<b>RB</b> lean, click <b>L3</b> sprint, <b>Y</b> place NPC (<b>X</b> while placing: SWAT / soldier), click <b>R3</b> draw / holster, <b>View</b> clear, <b>Start</b> pause. Press <b>A</b> to start.</div>
@@ -155,6 +156,7 @@
   <button class="btn" id="resumeBtn">RESUME</button>
   <button class="btn alt" id="mapBtn">MAP: SANDBOX</button>
   <button class="btn alt" id="dieBtn">DIE TO NPCs: OFF</button>
+  <button class="btn alt" id="skinBtn">GLOCK SKIN: ORIGINAL</button>
   <button class="btn alt" id="fxBtn">BODYCAM LENS: ON</button>
   <button class="btn alt" id="blurBtn">FACE BLUR: ON</button>
   <button class="btn alt" id="clearBtn">CLEAR ALL NPCs</button>
@@ -4067,6 +4069,7 @@ $("resumeBtn").addEventListener("click", resumeGame);
 $("fxBtn").addEventListener("click", () => { fx = !fx; $("fxBtn").textContent = "BODYCAM LENS: " + (fx ? "ON" : "OFF"); });
 $("clearBtn").addEventListener("click", () => { clearNPCs(); resumeGame(); });
 for (const id of ["dieBtn", "dieBtn2"]) $(id).addEventListener("click", () => setCanDie(!canDie));
+for (const id of ["skinBtn", "skinBtn2"]) $(id).addEventListener("click", () => { const i = G17_SKINS.findIndex(k => k.id === g17Skin); setG17Skin(G17_SKINS[(i + 1) % G17_SKINS.length].id); });
 $("respawnBtn").addEventListener("click", respawn);
 setCanDie(canDie);
 
@@ -4102,6 +4105,38 @@ function updateBits(dt) {
 // Rig, meshes and the six clips (Idle, Fire, Reload, ReloadEmpty, Holster, Draw) are decoded from the packed buffer above.
 // The rig hangs in gun space so the kit's own camera joint sits on the game camera: at the hip it looks exactly as authored.
 const G17_BUF = (() => { const b = atob(G17_B64), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; })();
+// ---- Glock skins: the kit's own texture (tan frame, black slide), all black, or OD green frame with the black
+// slide. The frame colour is swapped on a canvas copy of the original texture so wear, grip stipple and edges stay.
+const G17_MATS = [], G17_SKINS = [{ id: "orig", label: "ORIGINAL" }, { id: "black", label: "BLACK", col: [36, 36, 38] }, { id: "green", label: "BLACK / GREEN", col: [74, 80, 56] }];
+let g17Skin = (() => { try { const v = localStorage.getItem("bcG17Skin"); return G17_SKINS.some(k => k.id === v) ? v : "orig"; } catch (e) { return "orig"; } })();
+const g17SkinTex = {};
+function g17SkinTexture(skin, done) {
+  if (g17SkinTex[skin.id]) return done(g17SkinTex[skin.id]);
+  const img = new Image();
+  img.onload = () => {
+    const W = img.width, H = img.height, c = document.createElement("canvas"); c.width = W; c.height = H;
+    const x = c.getContext("2d"); x.drawImage(img, 0, 0); const d = x.getImageData(0, 0, W, H), p = d.data, [tr, tg, tb] = skin.col;
+    for (let y = 0; y < H; y++) for (let i = 0; i < W; i++) {
+      if (i < W * 0.19 && y > H * 0.225 && y < H * 0.34) continue;           // brass cartridge
+      const k = (y * W + i) * 4, r = p[k], g = p[k + 1], b = p[k + 2];
+      const sat = (r - b) / Math.max(r, 1), m = smooth((sat - 0.05) / 0.09) * smooth((r - 22) / 30);   // tan polymer only
+      if (m <= 0) continue;
+      const L = Math.min(1.6, (0.3 * r + 0.59 * g + 0.11 * b) / 165);       // keep the texture's light/dark detail
+      p[k] = lerp(r, tr * L, m); p[k + 1] = lerp(g, tg * L, m); p[k + 2] = lerp(b, tb * L, m);
+    }
+    x.putImageData(d, 0, 0);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+    done(g17SkinTex[skin.id] = t);
+  };
+  img.src = G17_TEX.gcol;
+}
+function setG17Skin(id) {
+  const skin = G17_SKINS.find(k => k.id === id) || G17_SKINS[0]; g17Skin = skin.id;
+  try { localStorage.setItem("bcG17Skin", skin.id); } catch (e) {}
+  for (const b of ["skinBtn", "skinBtn2"]) { const el = document.getElementById(b); if (el) el.textContent = "GLOCK SKIN: " + skin.label; }
+  const apply = t => { if (g17Skin !== skin.id) return; for (const m of G17_MATS) { m.map = t; m.needsUpdate = true; } };
+  if (!skin.col) apply(G17_MATS.origMap); else g17SkinTexture(skin, apply);
+}
 function buildG17() {
   const tex = (k, srgb) => { const t = new THREE.TextureLoader().load(G17_TEX[k]); t.anisotropy = 8; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
   const MT = {
@@ -4111,6 +4146,7 @@ function buildG17() {
     Glove_D: new THREE.MeshStandardMaterial({ map: tex("glcol", true), normalMap: tex("glnrm", false), roughness: 0.82, metalness: 0 }),
     sleeve: new THREE.MeshStandardMaterial({ color: 0x2c2d31, roughness: 0.92, metalness: 0 })   // SWAT long sleeves
   };
+  G17_MATS.push(MT.Glock_D); if (!G17_MATS.origMap) G17_MATS.origMap = MT.Glock_D.map;
   const D = G17, nodes = D.nodes.map(([n, , t, q, s, k]) => { const o = k === "bone" ? new THREE.Bone() : new THREE.Object3D(); o.name = n; o.position.fromArray(t); o.quaternion.fromArray(q); o.scale.fromArray(s); return o; });
   const rig = new THREE.Group();
   D.nodes.forEach(([, p], i) => (p < 0 ? rig : nodes[p]).add(nodes[i]));
@@ -4473,7 +4509,7 @@ function setRifleSkin(id) {
 // ---------------------------------------------------------------- the same gloved arms (G17 kit) on the AK
 // The kit has no rifle clips, so its arms are posed by two-bone IK each frame: the right hand takes the kit's own
 // pistol grip, moved onto the AK grip; the left hand follows the AK's reload choreography (handguard, mag, charging handle).
-const akArms = buildG17(); akArms.hideGun();
+const akArms = buildG17(); akArms.hideGun(); setG17Skin(g17Skin);
 const AN = akArms.N;
 vm.add(akArms.gun); akArms.gun.visible = false;   // rig hangs off the camera: shoulders stay with the body, hands follow the rifle
 for (const o of [lhAInner, lmAInner, rkAInner, RH_AK.rh]) o.traverse(m => { if (m.isMesh && m !== handMagA) m.visible = false; });
@@ -4946,7 +4982,7 @@ state = "menu"; setFocus(0);
 $("loading").classList.add("hidden");
 requestAnimationFrame(loop);
 
-window.__bc = { GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
+window.__bc = { setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
   wallHoles, audio: { get AC() { return AC; }, shotBuf, shotBufs, foleySet, foleyBufs, FOLEY }, setFx(v) { fx = v; } };
 </script>
 <script type="text/plain" id="cannon-lib">/* cannon-es 0.20.0 (MIT License, Copyright (c) 2015 cannon.js Authors, pmndrs) */
