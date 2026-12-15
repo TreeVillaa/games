@@ -1600,7 +1600,6 @@ function hitZone(n, part, hp) {
   if (part === "torso") {
     const c = Math.cos(n.yaw), s = Math.sin(n.yaw), dx = hp.x - n.pos.x, dz = hp.z - n.pos.z;
     const lx = (dx * c - dz * s) / n.s, ly = hp.y / n.s;
-    if (n.alive && n.react && n.react.kind === "stomach") return { kind: "chest" };
     if (ly > 1.36 && Math.abs(lx) > 0.1) return { kind: "shoulder", side: Math.sign(lx) || 1, a: lx > 0 ? P.LS : P.RS, b: lx > 0 ? P.LS : P.RS, wt: 0 };
     if (ly < 1.17) return { kind: "stomach", side: Math.sign(lx) || 1 };
     return { kind: "chest" };
@@ -2164,7 +2163,7 @@ class NPC {
     this.hdir = [new V3(0, -1, 0), new V3(0, -1, 0)];
     this.pos = new V3(x, 0, z); this.yaw = yaw; this.t = rr(0, 100);
     this.p = new Float32Array(NP * 3); this.tp = new Float32Array(NP * 3); this._fl = new Float32Array(NP * 3);
-    this.alive = true; this.deadT = 0; this.headYaw = 0; this.mode = "anim"; this.blend = null; this.bal = null; this.fall = null; this.flail = 0; this.buckle = null; this.dazedHits = 0; this.lastHit = null;
+    this.alive = true; this.coreHits = 0; this.grit = 0; this.deadT = 0; this.headYaw = 0; this.mode = "anim"; this.blend = null; this.bal = null; this.fall = null; this.flail = 0; this.buckle = null; this.dazedHits = 0; this.lastHit = null;
     this.crumple = null; this.limp = 0; this.stagger = 0; this.pool = null; this.thudded = false;
     this.L = REST.map(() => new V3()); this.lastP = new Float32Array(NP * 3); this.lastDt = 0; this.react = null; this.hurt = null; this.slideV = new V3(); this.pendingDown = null; this.groanT = 0;
     this.handAim = [new V3(), new V3()]; this.handW = [0, 0];
@@ -2243,8 +2242,9 @@ class NPC {
       L[P.H].z += 0.03 * inA * out; L[P.H].y -= 0.015 * inA * out; r.headYaw = sx * 0.2 * out;
       if (t > r.dur) this.react = null;
     } else if (r.kind === "stomach") {
-      const K = smooth((t - 0.14) / 0.42), k1 = smooth(t / 0.18);
-      bendAll(0.3 * k1 + 0.32 * K + 0.12 * fl, sx * 0.04 * k1);
+      const back = r.stay ? 1 - smooth((t - 0.75) / 0.6) : 1;
+      const K = smooth((t - 0.14) / 0.42) * back * (r.stay ? 0.55 : 1), k1 = smooth(t / 0.18) * back;
+      bendAll(0.3 * k1 + 0.32 * K + 0.12 * fl * back, sx * 0.04 * k1);
       const drop = 0.5 * K;
       for (const i of UPPER) L[i].y -= drop;
       for (const i of [P.LP, P.RP]) { L[i].y -= drop; L[i].z -= 0.03 * K; }
@@ -2254,7 +2254,8 @@ class NPC {
         clutch(S, E, H, W.clone(), k1, x * 0.6);
       }
       L[P.H].z += 0.05 * k1; L[P.H].y -= 0.03 * k1; r.headYaw = 0;
-      if (t > 0.95) { this.downInfo = r; this.react = null; this.pendingDown = "stomach"; }
+      if (r.stay) { if (t > 1.4) this.react = null; }
+      else if (t > 0.95) { this.downInfo = r; this.react = null; this.pendingDown = "stomach"; }
     } else if (r.kind === "leg") {
       // the leg gives out: hurt knee folds toward the floor, body sags and twists to that side, hand goes to the wound
       const K = smooth(t / 0.5), hipH = sx > 0 ? P.LP : P.RP, kH = sx > 0 ? P.LK : P.RK, fH = sx > 0 ? P.LF : P.RF;
@@ -2307,6 +2308,13 @@ class NPC {
     if (this.mode !== "phys") this.activate();
     this.rag.wake(); this.impulse(hp, dir, part, weak);
     if (weak) { this.weakHit(z, dir, hp); return; }
+    // gut shots: a man takes several before he's finished (grit = how many: 3 or 4). A face shot is still one.
+    const core = z.kind === "stomach";
+    if (core) this.coreHits = (this.coreHits || 0) + 1;
+    const ch = this.coreHits || 0, grit = this.grit || (this.grit = Math.random() < 0.5 ? 3 : 4);
+    if (!this.alive && this.hurt && core && ch <= grit) {   // down and hurt, still hanging on
+      this.hurt.t = Math.min(this.hurt.t, 1); this.joltHit("stomach", z.side || 1); this.voice(1.1); return;
+    }
     if (!this.alive) {
       if (this.hurt && (z.kind === "head" || z.kind === "chest" || z.kind === "stomach")) { this.hurt = null; this.deadT = 0; }
       else if (this.hurt) { this.hurt.t = Math.min(this.hurt.t, 1); this.voice(1.1); }
@@ -2314,6 +2322,7 @@ class NPC {
     }
     this.lastHit = { t: timeNow, kind: z.kind, side: z.side || 1, a: z.a, b: z.b, wt: z.wt };
     if (z.kind === "head") { this.react = null; this.kill(hp, dir, part); return; }
+    if (z.kind === "stomach" && ch > grit) { this.react = null; this.kill(hp, dir, part); return; }
     if (z.kind === "chest") {
       // not every chest round drops a man where he stands: some recoil, stagger and fight to stay up
       const ck = this.react && (this.react.kind === "chest" || this.react.kind === "stomach");
@@ -2344,7 +2353,7 @@ class NPC {
     if (z.kind === "leg" && this.react && this.react.kind === "leg") return;
     const cur = this.react;
     if (cur && (cur.kind === "stomach" || cur.kind === "foot") && (z.kind === "arm" || z.kind === "shoulder")) { cur.t = Math.min(cur.t, cur.kind === "foot" ? cur.t : cur.t); this.voice(); return; }
-    this.react = { ...z, t: 0, fx, headYaw: 0, groan: 0.05, up: false, wa: rr(-1, 1) };
+    this.react = { ...z, t: 0, fx, headYaw: 0, groan: 0.05, up: false, wa: rr(-1, 1), stay: z.kind === "stomach" && ch < grit };   // early gut shots: doubles over, then straightens up
   }
   // the instant of impact: muscles near the hit lose tone for a moment, so the head, shoulders and arms are
   // thrown by the physics independently of each other, then tone comes back (subtle, never a whip)
