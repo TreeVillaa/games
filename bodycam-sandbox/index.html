@@ -509,7 +509,7 @@ function initAudio() {
       lp += k * ((Math.random() * 2 - 1) - lp); d[i] = lp * Math.exp(-t * 3.0) * (t < 0.01 ? t / 0.01 : 1) * 1.6; }
     for (const [dt, g] of [[0.011, 0.5], [0.023, 0.35], [0.041, 0.3], [0.067, 0.2]]) { const i = Math.floor((dt + Math.random() * 0.004) * sr); d[i] += g * (ch ? -1 : 1); d[i + 1] += g * 0.5; } }
   conv.buffer = ir; revIn = AC.createGain(); revIn.gain.value = 0.32; revIn.connect(conv); conv.connect(master);
-  setTimeout(() => { shotBuf(0); setTimeout(() => { shotBuf(1); warmFoley(); }, 30); }, 0);
+  setTimeout(() => { shotBuf(0); setTimeout(() => { shotBuf(1); warmFoley(); let i = 0; const ids = Object.keys(GUN_SND), go = () => { if (i < ids.length) { shotBuf(ids[i++]); setTimeout(go, 40); } }; setTimeout(go, 400); }, 30); }, 0);
 }
 function nz(t, dur, type, f0, f1, vol, q = 0.7, rev = 0) {
   const s = AC.createBufferSource(); s.buffer = noiseBuf; s.playbackRate.value = rr(0.9, 1.1);
@@ -536,62 +536,91 @@ function biq(type, f, Q, sr) {   // RBJ biquad, returns an in-place filter for F
   a0 = 1 + al; a1 = -2 * c; a2 = 1 - al;
   return x => { let x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (let i = 0; i < x.length; i++) { const x0 = x[i], y0 = (b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2) / a0; x2 = x1; x1 = x0; y2 = y1; y1 = y0; x[i] = y0; } return x; };
 }
-function makeShotBuffer(variant, kind = 0) {
-  if (kind === 1) return makeRifleBuffer(variant);
-  const sr = AC.sampleRate, N = Math.floor(sr * 1.5), out = new Float32Array(N);
-  const rnd = (() => { let z = 1234567 + variant * 7919; return () => ((z = (z * 16807) % 2147483647) / 2147483647) * 2 - 1; })();
+// ---- gunshots, one voice per gun: rendered offline once (6 takes each) from a physical recipe -
+// the muzzle pressure wave, blast noise, the low gas "punch", the gun's own action (slide, toggle,
+// roller bolt, carrier + buffer spring), ground bounce, an outdoor tail and far reflections,
+// all through an overdriven body-cam mic. Each gun's numbers below give it its own character.
+const GUN_SND = {
+  // Glock 17: 9mm from a 4.5" barrel, polymer frame - a sharp snap and a light, plasticky slide clack
+  g17: { dur: 1.5, seed: 1234567, seedK: 7919, tau: 0.0011, tauV: 0.00008, tauLen: 0.012, tauK: 1.5, tauAmp: 1.0,
+    bn: [0.03, 0.0042, 1100, 0.6, 2.2], hn: [0.012, 0.0016, 3500, 0.9], punch: [0.2, 55, 85, 0.02, 0.05, 0.42], lb: [0.4, 0.055, 700, 1.1],
+    clack: [0.06, 1.51, 2.23, 0.009, 0.9], clacks: [[0.12, 2650, 60, 0.012], [0.2, 2150, 40, 0.046]],
+    tail: [1.4, 0.33, 0.03, 37, 650, 900, 0.34], sl: [0.06, 0.009, 1700, 0.35, 0.052],
+    echo: [[0.21, 0.01, 0.12], [0.5, 0, 0.06]], echoLen: 0.25, echoDec: 0.05, echoLp: 900, drive: 3.2, hp: 85, lp: 8500, vol: 1.15, rev: 0.18 },
+  // Beretta M9: same round, but a heavier all-steel open slide and an alloy frame - fuller, with a deeper,
+  // ringing double clank (locking block dropping, slide slamming home)
+  m9: { dur: 1.5, seed: 2468013, seedK: 6007, tau: 0.00125, tauV: 0.00007, tauLen: 0.013, tauK: 1.45, tauAmp: 1.05,
+    bn: [0.032, 0.0047, 980, 0.6, 2.3], hn: [0.012, 0.0015, 3300, 0.8], punch: [0.22, 52, 80, 0.022, 0.055, 0.46], lb: [0.42, 0.06, 650, 1.2],
+    clack: [0.08, 1.47, 2.18, 0.014, 0.75], clacks: [[0.1, 2900, 50, 0.011], [0.08, 3900, 60, 0.024], [0.26, 1750, 35, 0.05]],
+    tail: [1.45, 0.35, 0.03, 33, 620, 880, 0.36], sl: [0.06, 0.01, 1550, 0.35, 0.056],
+    echo: [[0.22, 0.01, 0.13], [0.52, 0, 0.065]], echoLen: 0.26, echoDec: 0.05, echoLp: 880, drive: 3.3, hp: 80, lp: 8300, vol: 1.18, rev: 0.19 },
+  // Luger P08: short 4" barrel, a crisp high crack, and the toggle-lock's signature quick knuckle
+  // clatter - the toggle breaking up, hitting the stop, then snapping back down flat
+  p08: { dur: 1.4, seed: 1357911, seedK: 5003, tau: 0.00095, tauV: 0.00006, tauLen: 0.011, tauK: 1.6, tauAmp: 1.0,
+    bn: [0.026, 0.0036, 1300, 0.65, 2.1], hn: [0.012, 0.0014, 3900, 1.15], punch: [0.17, 60, 90, 0.016, 0.042, 0.36], lb: [0.36, 0.048, 760, 0.95],
+    clack: [0.05, 1.58, 2.41, 0.007, 1.0], clacks: [[0.13, 3400, 70, 0.009], [0.16, 2950, 60, 0.023], [0.11, 4100, 80, 0.031], [0.2, 2500, 50, 0.052]],
+    tail: [1.3, 0.3, 0.025, 41, 700, 950, 0.3], sl: [0.05, 0.008, 1900, 0.3, 0.05],
+    echo: [[0.2, 0.01, 0.11], [0.48, 0, 0.055]], echoLen: 0.24, echoDec: 0.048, echoLp: 950, drive: 3.1, hp: 95, lp: 8800, vol: 1.1, rev: 0.17 },
+  // AK-47: 7.62x39 from a 16" barrel - a big, long blast with lots of low end, the heavy carrier
+  // slamming back and forward under it, and a long rolling tail
+  ak: { dur: 1.9, seed: 7654321, seedK: 104729, tau: 0.0017, tauV: 0.0001, tauLen: 0.016, tauK: 1.4, tauAmp: 1.2,
+    bn: [0.05, 0.0065, 780, 0.55, 2.6], hn: [0.02, 0.0022, 3000, 0.8], punch: [0.3, 44, 76, 0.025, 0.075, 0.6], lb: [0.5, 0.08, 560, 1.5],
+    clack: [0.07, 1.43, 2.31, 0.011, 1.0], clacks: [[0.1, 1750, 50, 0.022], [0.17, 1350, 30, 0.078]],
+    tail: [1.8, 0.45, 0.04, 29, 520, 800, 0.48], sl: [0.08, 0.012, 1400, 0.45, 0.055],
+    echo: [[0.24, 0.012, 0.16], [0.58, 0, 0.09], [0.95, 0, 0.05]], echoLen: 0.3, echoDec: 0.06, echoLp: 750, drive: 3.6, hp: 75, lp: 8000, vol: 1.3, rev: 0.24 },
+  // M4: 5.56 from a 14.5" barrel - a very sharp, high, ear-splitting crack with less low boom than the AK,
+  // a lighter, quicker bolt carrier, and the AR's tell-tale "sproing" of the buffer spring in the stock
+  m4: { dur: 1.8, seed: 9182736, seedK: 86243, tau: 0.0014, tauV: 0.00008, tauLen: 0.014, tauK: 1.55, tauAmp: 1.25,
+    bn: [0.042, 0.0052, 1250, 0.6, 2.6], hn: [0.022, 0.0026, 3700, 1.35], punch: [0.24, 50, 72, 0.02, 0.058, 0.44], lb: [0.45, 0.065, 680, 1.15],
+    clack: [0.06, 1.55, 2.38, 0.008, 1.0], clacks: [[0.09, 2350, 50, 0.019], [0.13, 1950, 40, 0.062]],
+    twang: [0.018, 0.09, 0.05, [1180, 1715, 2560, 3420], 31], sl: [0.07, 0.01, 1700, 0.4, 0.05],
+    tail: [1.7, 0.4, 0.035, 34, 640, 980, 0.44],
+    echo: [[0.23, 0.012, 0.15], [0.56, 0, 0.085], [0.92, 0, 0.045]], echoLen: 0.28, echoDec: 0.055, echoLp: 900, drive: 3.7, hp: 90, lp: 9000, vol: 1.3, rev: 0.23 },
+  // MP5: 9mm from an 8.9" barrel - the longer barrel burns more powder, so a rounder, thumpier "chuff"
+  // with less crack, and the roller-delayed bolt's fast, hard steel "ka-chack" right on top of it
+  mp5: { dur: 1.5, seed: 5647382, seedK: 33331, tau: 0.0013, tauV: 0.00007, tauLen: 0.013, tauK: 1.4, tauAmp: 1.0,
+    bn: [0.036, 0.0052, 900, 0.55, 2.2], hn: [0.012, 0.0014, 3300, 0.6], punch: [0.22, 58, 78, 0.022, 0.05, 0.5], lb: [0.42, 0.06, 680, 1.2],
+    clack: [0.07, 1.39, 2.12, 0.012, 0.9], clacks: [[0.17, 2050, 45, 0.011], [0.08, 4200, 60, 0.016], [0.24, 1650, 30, 0.036]],
+    tail: [1.4, 0.34, 0.03, 35, 620, 880, 0.36], sl: [0.06, 0.01, 1500, 0.35, 0.048],
+    echo: [[0.22, 0.01, 0.13], [0.52, 0, 0.065]], echoLen: 0.26, echoDec: 0.05, echoLp: 880, drive: 3.3, hp: 80, lp: 8200, vol: 1.15, rev: 0.2 },
+};
+function makeGunBuffer(P, variant) {
+  const sr = AC.sampleRate, N = Math.floor(sr * P.dur), out = new Float32Array(N);
+  const rnd = (() => { let z = P.seed + variant * P.seedK; return () => ((z = (z * 16807) % 2147483647) / 2147483647) * 2 - 1; })();
   const layer = (dur, fn) => { const n = Math.min(N, Math.floor(sr * dur)), a = new Float32Array(N); for (let i = 0; i < n; i++) a[i] = fn(i / sr); return a; };
   const add = (a, g, off = 0) => { const o = Math.floor(off * sr); for (let i = 0; i + o < N; i++) out[i + o] += a[i] * g; };
-  // 1) blast pressure wave (Friedlander-like): sharp positive spike, then a negative suction phase
-  const tau = 0.0011 + variant * 0.00008;
-  add(layer(0.012, t => (1 - t / tau) * Math.exp(-1.5 * t / tau)), 1.0);
-  // 2) broadband blast noise, strongest 0.5-2 kHz, ~4 ms
-  let bn = layer(0.03, t => rnd() * Math.exp(-t / 0.0042)); biq("bp", 1100, 0.6, sr)(bn); add(bn, 2.2);
-  let hn = layer(0.012, t => rnd() * Math.exp(-t / 0.0016)); biq("hp", 3500, 0.7, sr)(hn); add(hn, 0.9);
-  // 3) low punch of the expanding gas + body: falling 140 -> 55 Hz
-  let ph = 0; add(layer(0.2, t => { ph += 2 * Math.PI * (55 + 85 * Math.exp(-t / 0.02)) / sr; return Math.sin(ph) * Math.exp(-t / 0.05); }), 0.42);
-  let lb = layer(0.4, t => rnd() * Math.exp(-t / 0.055)); biq("lp", 700, 0.7, sr)(lb); add(lb, 1.1);
+  // 1) muzzle pressure wave (Friedlander-like): sharp positive spike, then a negative suction phase
+  const tau = P.tau + variant * P.tauV;
+  add(layer(P.tauLen, t => (1 - t / tau) * Math.exp(-P.tauK * t / tau)), P.tauAmp);
+  // 2) broadband blast noise, then the bright crack on top
+  { const [len, dec, f, q, g] = P.bn; const bn = layer(len, t => rnd() * Math.exp(-t / dec)); biq("bp", f, q, sr)(bn); add(bn, g); }
+  { const [len, dec, f, g] = P.hn; const hn = layer(len, t => rnd() * Math.exp(-t / dec)); biq("hp", f, 0.7, sr)(hn); add(hn, g); }
+  // 3) low punch of the expanding gas: a falling sine, plus low rumble noise
+  { const [len, f0, f1, fd, dec, g] = P.punch; let ph = 0; add(layer(len, t => { ph += 2 * Math.PI * (f0 + f1 * Math.exp(-t / fd)) / sr; return Math.sin(ph) * Math.exp(-t / dec); }), g); }
+  { const [len, dec, f, g] = P.lb; const lb = layer(len, t => rnd() * Math.exp(-t / dec)); biq("lp", f, 0.7, sr)(lb); add(lb, g); }
   { const g = out.slice(); biq("lp", 2600, 0.7, sr)(g); add(g, 0.55, 0.0032 + variant * 0.0002); }   // ground bounce a few ms behind: the thick, doubled "boom" of a real report
-  // 4) slide: unlock clack at ~12 ms, slam into battery at ~45 ms (metal resonances)
-  const clack = (amp, f1) => layer(0.06, t => (Math.sin(2 * Math.PI * f1 * t) * 0.6 + Math.sin(2 * Math.PI * f1 * 1.51 * t) * 0.3 + Math.sin(2 * Math.PI * f1 * 2.23 * t) * 0.2 + rnd() * 0.9) * Math.exp(-t / 0.009) * amp);
-  add(clack(0.12, 2650 + variant * 60), 1, 0.012); add(clack(0.2, 2150 + variant * 40), 1, 0.046);
-  // 5) outdoor tail: rolling low rumble, two far reflections off the horizon
-  let tl = layer(1.4, t => rnd() * Math.exp(-t / 0.33) * Math.min(1, t / 0.03) * (1 + 0.5 * Math.sin(t * 37 + variant))); biq("lp", 650, 0.6, sr)(tl); biq("lp", 900, 0.6, sr)(tl); add(tl, 0.34, 0.02);
-  { let sl = layer(0.06, t => rnd() * Math.exp(-t / 0.009)); biq("bp", 1700, 0.8, sr)(sl); add(sl, 0.35, 0.052 + variant * 0.004); }
-  for (const [d, g] of [[0.21 + variant * 0.01, 0.12], [0.5, 0.06]]) { let e = layer(0.25, t => rnd() * Math.exp(-t / 0.05)); biq("lp", 900, 0.7, sr)(e); add(e, g, d); }
+  // 4) the action: metal parts striking (inharmonic partials over a noisy contact)
+  const [cl, r1, r2, cd, cn] = P.clack;
+  const clack = (amp, f1) => layer(cl, t => (Math.sin(2 * Math.PI * f1 * t) * 0.6 + Math.sin(2 * Math.PI * f1 * r1 * t) * 0.3 + Math.sin(2 * Math.PI * f1 * r2 * t) * 0.2 + rnd() * cn) * Math.exp(-t / cd) * amp);
+  for (const [a, f, fv, t] of P.clacks) add(clack(a, f + variant * fv), 1, t);
+  // AR buffer spring: a coiled spring ringing with a fast flutter as the buffer slams back in the stock tube
+  if (P.twang) { const [t0, dec, g, fs, fl] = P.twang;
+    add(layer(dec * 5, t => { const w = 1 + 0.018 * Math.sin(2 * Math.PI * fl * t + variant); let s = 0; fs.forEach((f, k) => s += Math.sin(2 * Math.PI * f * (1 + variant * 0.004) * w * t + k) / (1 + k * 0.7));
+      return s * Math.exp(-t / dec) * Math.min(1, t / 0.002) * (0.75 + 0.25 * Math.sin(2 * Math.PI * 23 * t)); }), g, t0); }
+  // 5) outdoor tail: rolling low rumble, a slap off the nearest surface, far reflections off the horizon
+  { const [len, dec, att, mod, l1, l2, g] = P.tail; const tl = layer(len, t => rnd() * Math.exp(-t / dec) * Math.min(1, t / att) * (1 + 0.5 * Math.sin(t * mod + variant))); biq("lp", l1, 0.6, sr)(tl); biq("lp", l2, 0.6, sr)(tl); add(tl, g, 0.02); }
+  { const [len, dec, f, g, t] = P.sl; const s = layer(len, t => rnd() * Math.exp(-t / dec)); biq("bp", f, 0.8, sr)(s); add(s, g, t + variant * 0.004); }
+  for (const [d, dv, g] of P.echo) { const e = layer(P.echoLen, t => rnd() * Math.exp(-t / P.echoDec)); biq("lp", P.echoLp, 0.7, sr)(e); add(e, g, d + variant * dv); }
   // 6) body-cam mic: overdriven capsule (soft then hard clip), tiny diaphragm (no deep lows, rolled-off top)
-  for (let i = 0; i < N; i++) { const v = Math.tanh(out[i] * 3.2); out[i] = Math.max(-0.93, Math.min(0.93, v * 1.05)); }
-  biq("hp", 85, 0.7, sr)(out); biq("lp", 8500, 0.7, sr)(out);
+  for (let i = 0; i < N; i++) { const v = Math.tanh(out[i] * P.drive); out[i] = Math.max(-0.93, Math.min(0.93, v * 1.05)); }
+  biq("hp", P.hp, 0.7, sr)(out); biq("lp", P.lp, 0.7, sr)(out);
   let pk = 0; for (let i = 0; i < N; i++) pk = Math.max(pk, Math.abs(out[i])); for (let i = 0; i < N; i++) out[i] *= 0.98 / pk;
   const buf = AC.createBuffer(1, N, sr); buf.copyToChannel(out, 0); return buf;
 }
-// ---- AK-47 report: 7.62x39 from a 16" barrel - a much bigger, longer blast with more low end, the heavy bolt
-// carrier slamming back and forward under it, and a long rolling outdoor tail.
-function makeRifleBuffer(variant) {
-  const sr = AC.sampleRate, N = Math.floor(sr * 1.9), out = new Float32Array(N);
-  const rnd = (() => { let z = 7654321 + variant * 104729; return () => ((z = (z * 16807) % 2147483647) / 2147483647) * 2 - 1; })();
-  const layer = (dur, fn) => { const n = Math.min(N, Math.floor(sr * dur)), a = new Float32Array(N); for (let i = 0; i < n; i++) a[i] = fn(i / sr); return a; };
-  const add = (a, g, off = 0) => { const o = Math.floor(off * sr); for (let i = 0; i + o < N; i++) out[i + o] += a[i] * g; };
-  const tau = 0.0017 + variant * 0.0001;
-  add(layer(0.016, t => (1 - t / tau) * Math.exp(-1.4 * t / tau)), 1.2);
-  let bn = layer(0.05, t => rnd() * Math.exp(-t / 0.0065)); biq("bp", 780, 0.55, sr)(bn); add(bn, 2.6);
-  let hn = layer(0.02, t => rnd() * Math.exp(-t / 0.0022)); biq("hp", 3000, 0.7, sr)(hn); add(hn, 0.8);
-  let ph = 0; add(layer(0.3, t => { ph += 2 * Math.PI * (44 + 76 * Math.exp(-t / 0.025)) / sr; return Math.sin(ph) * Math.exp(-t / 0.075); }), 0.6);
-  let lb = layer(0.5, t => rnd() * Math.exp(-t / 0.08)); biq("lp", 560, 0.7, sr)(lb); add(lb, 1.5);
-  { const g = out.slice(); biq("lp", 2600, 0.7, sr)(g); add(g, 0.55, 0.0032 + variant * 0.0002); }   // ground bounce a few ms behind: the thick, doubled "boom" of a real report
-  const clack = (amp, f1) => layer(0.07, t => (Math.sin(2 * Math.PI * f1 * t) * 0.6 + Math.sin(2 * Math.PI * f1 * 1.43 * t) * 0.35 + Math.sin(2 * Math.PI * f1 * 2.31 * t) * 0.2 + rnd() * 1.0) * Math.exp(-t / 0.011) * amp);
-  add(clack(0.1, 1750 + variant * 50), 1, 0.022); add(clack(0.17, 1350 + variant * 30), 1, 0.078);
-  let tl = layer(1.8, t => rnd() * Math.exp(-t / 0.45) * Math.min(1, t / 0.04) * (1 + 0.5 * Math.sin(t * 29 + variant))); biq("lp", 520, 0.6, sr)(tl); biq("lp", 800, 0.6, sr)(tl); add(tl, 0.48, 0.02);
-  { let sl = layer(0.08, t => rnd() * Math.exp(-t / 0.012)); biq("bp", 1400, 0.8, sr)(sl); add(sl, 0.45, 0.055 + variant * 0.004); }
-  for (const [d, g] of [[0.24 + variant * 0.012, 0.16], [0.58, 0.09], [0.95, 0.05]]) { let e = layer(0.3, t => rnd() * Math.exp(-t / 0.06)); biq("lp", 750, 0.7, sr)(e); add(e, g, d); }
-  for (let i = 0; i < N; i++) { const v = Math.tanh(out[i] * 3.6); out[i] = Math.max(-0.93, Math.min(0.93, v * 1.05)); }
-  biq("hp", 75, 0.7, sr)(out); biq("lp", 8000, 0.7, sr)(out);
-  let pk = 0; for (let i = 0; i < N; i++) pk = Math.max(pk, Math.abs(out[i])); for (let i = 0; i < N; i++) out[i] *= 0.98 / pk;
-  const buf = AC.createBuffer(1, N, sr); buf.copyToChannel(out, 0); return buf;
-}
-const shotBufs = [];
+const shotBufs = {};
 const SCREAM_CURVE = (() => { const n = 1024, c = new Float32Array(n); for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(x * 3.2) / Math.tanh(3.2); } return c; })();
-const shotBuf = kind => shotBufs[kind] || (shotBufs[kind] = [0, 1, 2, 3, 4, 5].map(v => makeShotBuffer(v, kind)));
+const sndId = k => typeof k === "number" ? (k ? "ak" : "g17") : GUN_SND[k] ? k : "g17";   // NPCs pass 0 (pistol) / 1 (rifle)
+const shotBuf = k => { const id = sndId(k); return shotBufs[id] || (shotBufs[id] = [0, 1, 2, 3, 4, 5].map(v => makeGunBuffer(GUN_SND[id], v))); };
 // ---- foley: mags, slide, bolt, brass - rendered offline once from struck-metal resonances (inharmonic partials),
 // impact clicks, friction noise and low thumps, a few takes of each so repeats never sound identical
 const foleyBufs = {};
@@ -656,8 +685,25 @@ const FOLEY = {
   case9: F => { F.hit(0, 0.5, F.ur(5000, 6600), [1, 1.53, 2.27, 2.93], F.ur(0.05, 0.11), 0.7); F.hit(F.ur(0.003, 0.008), 0.22, F.ur(3600, 4400), [1, 1.61, 2.5], 0.03, 0.3); },
   // the bigger 7.62x39 case (often lacquered steel): lower and duller
   case762: F => { F.hit(0, 0.5, F.ur(3100, 3900), [1, 1.49, 2.2, 2.86], F.ur(0.035, 0.07), 0.8); F.hit(F.ur(0.004, 0.01), 0.2, F.ur(2200, 2700), [1, 1.6, 2.5], 0.025, 0.3); },
+  // M4: the button drops the light aluminium mag free; the new one seats with a crisp high click;
+  // a slap on the bolt catch sends the carrier home with a quick clank and a little buffer-spring ring
+  m4MagOut: F => { F.hit(0, 0.4, F.ur(3100, 3500), [1, 1.6, 2.5], 0.008); F.scrape(0.01, 0.07, 0.2, 2300, 1.3, 0.45); F.hit(0.07, 0.25, F.ur(1150, 1300), [1, 2.3, 3.6], 0.018, 0.5); },
+  m4MagIn: F => { F.scrape(0, 0.045, 0.2, 1700, 1.2, 0.55); F.hit(0.048, 0.85, F.ur(1950, 2200), [1, 1.58, 2.47, 3.4], 0.018, 1); F.thump(0.048, 0.35, 210, 0.02); F.hit(0.06, 0.3, F.ur(4400, 4900), [1, 1.6], 0.005); },
+  m4Catch: F => { F.hit(0, 0.35, F.ur(3600, 4000), [1, 1.7], 0.006); F.scrape(0.006, 0.02, 0.25, 3400, 1.5, 0.4); F.hit(0.026, 1.0, F.ur(1250, 1400), [1, 1.45, 2.05, 2.9, 3.8], 0.04, 1); F.thump(0.026, 0.55, 150, 0.03); F.hit(0.03, 0.12, F.ur(1150, 1250), [1, 1.45, 2.17], 0.07, 0.1); },
+  m4MagDrop: F => { F.thump(0, 0.5, 240, 0.025); F.hit(0, 0.5, F.ur(1050, 1250), [1, 2.6, 4.3, 6.1], 0.03, 0.9); F.hit(F.ur(0.01, 0.02), 0.22, F.ur(2000, 2400), [1, 2.4, 3.9], 0.018); },
+  // MP5: the steel curved mag rocked out past the paddle; snapped in with a solid clack; then the "HK slap"
+  // - the bolt flying forward down the steel tube with a big hollow clang
+  mp5MagOut: F => { F.hit(0, 0.4, F.ur(2700, 3000), [1, 1.6, 2.35], 0.009); F.scrape(0.01, 0.1, 0.26, 1250, 1.1, 0.65); F.rattle(0.05, 0.05, 0.08, 2700, 2); },
+  mp5MagIn: F => { F.scrape(0, 0.05, 0.22, 1350, 1.1, 0.6); F.hit(0.055, 0.95, F.ur(1500, 1700), [1, 1.7, 2.6, 3.5], 0.022, 1); F.thump(0.055, 0.45, 180, 0.022); F.rattle(0.06, 0.03, 0.08, 3100, 2); },
+  mp5Catch: F => { F.hit(0, 0.4, F.ur(3000, 3300), [1, 1.6], 0.006); F.scrape(0.004, 0.035, 0.3, 2800, 1.2, 0.5); F.hit(0.038, 1.1, F.ur(1000, 1150), [1, 1.41, 2.02, 2.77, 3.6], 0.05, 1); F.thump(0.038, 0.65, 135, 0.035); F.hit(0.04, 0.2, F.ur(620, 700), [1, 2.76, 5.4], 0.09, 0.2); F.rattle(0.05, 0.05, 0.12, 3300, 3); },
+  // Beretta: the heavier steel slide slamming home - lower, longer ringing clank
+  m9Slide: F => { F.scrape(0, 0.03, 0.3, 2900, 2.2, 0.3); F.hit(0.029, 1.05, F.ur(1000, 1150), [1, 1.44, 2.02, 2.76, 3.65], 0.06, 1); F.thump(0.029, 0.6, 140, 0.035); F.rattle(0.035, 0.04, 0.1, 3300, 2); },
+  // Luger: the toggle knuckle tugged up and let go - a quick snap-snap as it breaks down flat
+  p08Toggle: F => { F.scrape(0, 0.02, 0.25, 3600, 2.5, 0.3); F.hit(0.02, 0.6, F.ur(2700, 3000), [1, 1.58, 2.41], 0.012, 1); F.hit(0.042, 0.9, F.ur(1600, 1800), [1, 1.52, 2.2, 3.1], 0.028, 1); F.thump(0.042, 0.4, 170, 0.02); },
+  // brass 5.56 case: a bottlenecked tube between the 9mm's glassy ping and the big 7.62's clunk
+  case556: F => { F.hit(0, 0.5, F.ur(4000, 5000), [1, 1.51, 2.24, 2.9], F.ur(0.045, 0.09), 0.75); F.hit(F.ur(0.003, 0.009), 0.22, F.ur(2900, 3400), [1, 1.6, 2.5], 0.028, 0.3); },
 };
-const foleyDur = { case9: 0.5, case762: 0.4, akBoltFwd: 0.5, gSlide: 0.4, akMagDrop: 0.4 };
+const foleyDur = { case9: 0.5, case762: 0.4, case556: 0.45, akBoltFwd: 0.5, gSlide: 0.4, akMagDrop: 0.4, m4Catch: 0.5, mp5Catch: 0.55, m9Slide: 0.45, m4MagDrop: 0.4 };
 const foleySet = name => foleyBufs[name] || (foleyBufs[name] = [0, 1, 2, 3, 4, 5].map(s => foleyRender(foleyDur[name] || 0.35, s * 31 + name.length, FOLEY[name])));
 function foley(name, vol = 1, rev = 0.12, rate = 1) {
   if (!AC) return;
@@ -669,26 +715,29 @@ function foley(name, vol = 1, rev = 0.12, rate = 1) {
 }
 function warmFoley() { const ks = Object.keys(FOLEY); let i = 0; const go = () => { if (i < ks.length) { foleySet(ks[i++]); setTimeout(go, 30); } }; go(); }
 const SFX = {
-  shot(kind = 0) { if (!AC) return; const t = AC.currentTime, bufs = shotBuf(kind);
-    const src = AC.createBufferSource(); src.buffer = bufs[(Math.random() * bufs.length) | 0]; src.playbackRate.value = rr(0.96, 1.04);
-    const g = AC.createGain(); g.gain.value = kind ? 1.3 : 1.15; src.connect(g); g.connect(master);
-    const r = AC.createGain(); r.gain.value = kind ? 0.24 : 0.18; g.connect(r); r.connect(revIn);
+  shot(kind = 0) { if (!AC) return; const t = AC.currentTime, bufs = shotBuf(kind), P = GUN_SND[sndId(kind)];
+    // never the same take twice in a row, a slightly different pitch and level each time
+    let k = (Math.random() * bufs.length) | 0; if (k === this._lastK) k = (k + 1) % bufs.length; this._lastK = k;
+    const src = AC.createBufferSource(); src.buffer = bufs[k]; src.playbackRate.value = rr(0.965, 1.035);
+    const g = AC.createGain(); g.gain.value = P.vol * rr(0.93, 1.05); src.connect(g); g.connect(master);
+    const r = AC.createGain(); r.gain.value = P.rev; g.connect(r); r.connect(revIn);
     src.start(t);
   },
-  akMagOut() { foley("akMagOut", 0.9); },
-  akMagIn() { foley("akMagIn", 1); },
+  akMagOut() { const id = cur && cur.id; foley(id === "m4" ? "m4MagOut" : id === "mp5" ? "mp5MagOut" : "akMagOut", 0.9); },
+  akMagIn() { const id = cur && cur.id; foley(id === "m4" ? "m4MagIn" : id === "mp5" ? "mp5MagIn" : "akMagIn", 1); },
   boltBack() { foley("akBoltBack", 0.9); },
-  boltFwd() { foley("akBoltFwd", 1.1, 0.2); },
+  boltFwd() { const id = cur && cur.id; foley(id === "m4" ? "m4Catch" : id === "mp5" ? "mp5Catch" : "akBoltFwd", 1.1, 0.2); },
   pouch() { if (!AC) return; const t = AC.currentTime; nz(t, 0.1, "bandpass", 1800, 900, 0.12, 1); nz(t + 0.05, 0.05, "bandpass", 3600, 3000, 0.06, 3); },
   cloth(v = 1) { if (!AC) return; const t = AC.currentTime; nz(t, 0.22, "bandpass", 1100, 650, 0.1 * v, 0.8); },
   holster() { if (!AC) return; const t = AC.currentTime; nz(t, 0.25, "bandpass", 900, 600, 0.14, 0.8); nz(t + 0.1, 0.04, "bandpass", 2600, 2200, 0.18, 3); },
   dry() { if (!AC) return; const t = AC.currentTime; nz(t, 0.025, "bandpass", 3800, 3000, 0.35, 4); tone(t, 0.03, 2200, 1800, 0.05, "square"); },
   click(f = 2600, v = 0.3) { if (!AC) return; const t = AC.currentTime; nz(t, 0.03, "bandpass", f, f * 0.8, v, 4); tone(t, 0.025, f * 0.7, f * 0.6, v * 0.15, "triangle"); },
-  magOut() { foley("gMagOut", 0.9); },
-  magIn() { foley("gMagIn", 1); },
-  slideRelease() { foley("gSlide", 1.1, 0.2); },
-  tink(v, big) { foley(big ? "case762" : "case9", 0.55 * v, 0.06, v < 0.35 ? 1.06 : 1); },
-  magDrop(v = 1, ak) { foley(ak ? "akMagDrop" : "gMagDrop", 0.9 * v, 0.1); },
+  // the M9 and Luger take steel mags: a touch lower and more metallic than the Glock's polymer one
+  magOut() { const id = cur && cur.id; foley("gMagOut", 0.9, 0.12, id === "m9" ? 0.9 : id === "p08" ? 1.1 : 1); },
+  magIn() { const id = cur && cur.id; foley("gMagIn", 1, 0.12, id === "m9" ? 0.92 : id === "p08" ? 1.08 : 1); },
+  slideRelease() { const id = cur && cur.id; foley(id === "m9" ? "m9Slide" : id === "p08" ? "p08Toggle" : "gSlide", 1.1, 0.2); },
+  tink(v, big, id) { foley(id === "m4" ? "case556" : big ? "case762" : "case9", 0.55 * v, 0.06, v < 0.35 ? 1.06 : 1); },
+  magDrop(v = 1, ak, id) { foley(id === "m4" ? "m4MagDrop" : ak ? "akMagDrop" : "gMagDrop", 0.9 * v, 0.1, id === "mp5" ? 1.12 : id === "m9" || id === "p08" ? 1.15 : 1); },
   flesh(v = 1) { if (!AC) return; const t = AC.currentTime; nz(t, 0.09, "lowpass", 1100, 200, 0.5 * v, 1); tone(t, 0.07, 120, 60, 0.4 * v); },
   thud(v) { if (!AC) return; const t = AC.currentTime; nz(t, 0.18, "lowpass", 380, 90, 0.5 * v, 1); tone(t, 0.12, 90, 45, 0.35 * v); },
   ping(v) { if (!AC) return; const t = AC.currentTime; nz(t, 0.05, "highpass", 3000, 3000, 0.2 * v, 1); tone(t, 0.18, rr(2000, 2800), 1500, 0.05 * v, "triangle"); },
@@ -3333,7 +3382,7 @@ function fire(auto) {
   W.last = timeNow; W.mag--; W.slideT = 0; W.flashT = 0; W.trigT = 0; W.wisp = 1.8; W.wispT = 0;
   if (W.mag === 0 && cur.lock) W.slideLocked = true;
   updateAmmo();
-  SFX.shot(cur.snd);
+  SFX.shot(cur.id);
   lastPlayerShot = timeNow; npcHear(player.pos.x, player.pos.z, 75);
   if (W.sprinting) W.runShot = timeNow;
   cur.recoil(lerp(1, cur.adsRec, W.aim) * (1 + 0.4 * (vmS.run || 0)));
@@ -3353,7 +3402,7 @@ function fire(auto) {
   const c = casings[caseK]; caseK = (caseK + 1) % casings.length;
   const en = cur.epNode || cur.gun; _ep.copy(cur.ep); en.localToWorld(_ep);
   en.getWorldQuaternion(_gq);
-  c.m.geometry = cur.caseGeo; c.r = cur.caseR;
+  c.m.geometry = cur.caseGeo; c.r = cur.caseR; c.snd = cur.id;
   c.m.position.copy(_ep); c.m.quaternion.copy(_gq); c.m.visible = true; c.rest = false; c.bounces = 0;
   cur.eject(c.v).applyQuaternion(_gq).add(player.vel);
   c.w.set(rr(-30, 30), rr(-10, 10), rr(15, 40));
@@ -3467,7 +3516,7 @@ function dropMagazine() {
   glock.mag.getWorldPosition(m.position); glock.mag.getWorldQuaternion(m.quaternion);
   scene.add(m);
   const v = MAG_AXIS_DOWN.clone().applyQuaternion(glock.gun.getWorldQuaternion(_gq)).multiplyScalar(1.4).add(player.vel);
-  drops.push({ m, v, w: new V3(rr(-4, 4), rr(-2, 2), rr(-4, 4)), rest: false, bounced: 0 });
+  drops.push({ m, v, w: new V3(rr(-4, 4), rr(-2, 2), rr(-4, 4)), rest: false, bounced: 0, snd: cur.id });
   if (drops.length > 10) { scene.remove(drops[0].m); drops.shift(); }
 }
 const _kp = new V3(), _kr = new V3();
@@ -3518,7 +3567,7 @@ function dropMagAK() {
   const c = new V3(0, -0.11, -0.07); m.position.copy(c).negate(); g.position.add(c.applyQuaternion(g.quaternion));
   scene.add(g);
   const v = new V3(-0.5, -1.4, -0.3).applyQuaternion(cur.gun.getWorldQuaternion(_gq)).add(player.vel);
-  drops.push({ m: g, v, w: new V3(rr(-5, 5), rr(-2, 2), rr(-5, 5)), rest: false, bounced: 0, ak: true });
+  drops.push({ m: g, v, w: new V3(rr(-5, 5), rr(-2, 2), rr(-5, 5)), rest: false, bounced: 0, ak: true, snd: cur.id });
   if (drops.length > 10) { scene.remove(drops[0].m); drops.shift(); }
 }
 function updateReloadAK(dt) {
@@ -3750,7 +3799,7 @@ function updateBits(dt) {
     c.m.rotation.x += c.w.x * dt; c.m.rotation.y += c.w.y * dt; c.m.rotation.z += c.w.z * dt;
     if (c.m.position.y < (c.r || 0.005)) {
       c.m.position.y = c.r || 0.005;
-      if (Math.abs(c.v.y) > 0.4) { const d = c.m.position.distanceTo(player.pos); SFX.tink(clamp(Math.abs(c.v.y) / 3, 0.15, 1) * clamp(4 / (d + 1), 0.2, 1), c.r > 0.0055); }
+      if (Math.abs(c.v.y) > 0.4) { const d = c.m.position.distanceTo(player.pos); SFX.tink(clamp(Math.abs(c.v.y) / 3, 0.15, 1) * clamp(4 / (d + 1), 0.2, 1), c.r > 0.0055, c.snd); }
       c.v.y = -c.v.y * 0.42; c.v.x *= 0.6; c.v.z *= 0.6; c.w.multiplyScalar(0.55); c.bounces++;
       if (c.bounces > 4 || Math.abs(c.v.y) < 0.15) { c.rest = true; c.m.position.y = c.r || 0.00495; c.m.rotation.set(0, c.m.rotation.y, 0); c.m.rotateX(0); c.m.rotation.z = 0; c.m.rotation.x = 0; }
     }
@@ -3762,7 +3811,7 @@ function updateBits(dt) {
     const fl = d.ak ? 0.03 : 0.02;
     if (d.m.position.y < fl) {
       d.m.position.y = fl;
-      if (d.bounced < 2) SFX.magDrop(d.bounced ? 0.45 : 1, d.ak);
+      if (d.bounced < 2) SFX.magDrop(d.bounced ? 0.45 : 1, d.ak, d.snd);
       d.v.y = -d.v.y * 0.3; d.v.x *= 0.5; d.v.z *= 0.5; d.w.multiplyScalar(0.4); d.bounced++;
       if (d.bounced > 2 || Math.abs(d.v.y) < 0.3) { d.rest = true; if (d.g17) { d.m.rotation.set(0, d.m.rotation.y, Math.PI / 2); d.m.position.y = 0.0125; } else if (d.ak) { d.m.rotation.set(0, d.m.rotation.y, Math.PI / 2); d.m.position.y = 0.0135; } else { d.m.rotation.set(Math.PI / 2, d.m.rotation.y, 0); d.m.position.y = 0.0135; } }
     }
@@ -3909,7 +3958,7 @@ function dropMagG17() {
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
   scene.add(g);
   const v = new V3(0, -1.3, 0).applyQuaternion(g.quaternion).add(player.vel);
-  drops.push({ m: g, v, w: new V3(rr(-4, 4), rr(-2, 2), rr(-4, 4)), rest: false, bounced: 0, g17: true });
+  drops.push({ m: g, v, w: new V3(rr(-4, 4), rr(-2, 2), rr(-4, 4)), rest: false, bounced: 0, g17: true, snd: cur.id });
   if (drops.length > 10) { scene.remove(drops[0].m); drops.shift(); }
 }
 function updateReloadG17(dt) {
