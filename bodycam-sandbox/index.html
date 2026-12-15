@@ -3962,14 +3962,46 @@ function gun3Geo(name, T, keep) {
   g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(Nn, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(U, 2));
   return g;
 }
-// no textures came inside the FBX (it points at image files on the maker's PC), so: finishes by part
+// no textures came inside the FBX (it points at image files on the maker's PC), so each part gets the finish the
+// real gun has, with procedural grain: anodised aluminium, parkerised steel, stippled polymer, Bruniton, deep bluing, walnut
+const g3Noise = (N, oct, seed) => { let r = seed; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
+  const v = new Float32Array(N * N);
+  for (let o = 0; o < oct; o++) { const c = 4 << o, G = Array.from({ length: (c + 1) * (c + 1) }, rnd), a = 1 / (1 << o);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const fx = x / N * c, fy = y / N * c, ix = fx | 0, iy = fy | 0, ux = fx - ix, uy = fy - iy, sx = ux * ux * (3 - 2 * ux), sy = uy * uy * (3 - 2 * uy);
+      const g = (i, j) => G[((j % c) * (c + 1)) + (i % c)];
+      v[y * N + x] += a * ((g(ix, iy) * (1 - sx) + g(ix + 1, iy) * sx) * (1 - sy) + (g(ix, iy + 1) * (1 - sx) + g(ix + 1, iy + 1) * sx) * sy); } }
+  let lo = Infinity, hi = -Infinity; for (const x of v) { lo = Math.min(lo, x); hi = Math.max(hi, x); } for (let i = 0; i < v.length; i++) v[i] = (v[i] - lo) / (hi - lo); return v; };
+function g3Tex(N, fn, srgb) { const c = document.createElement("canvas"); c.width = c.height = N; const g = c.getContext("2d"), im = g.createImageData(N, N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const p = fn(x, y), k = (y * N + x) * 4; im.data[k] = p[0]; im.data[k + 1] = p[1]; im.data[k + 2] = p[2]; im.data[k + 3] = 255; }
+  g.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 4; return t; }
+const G3N = 256;
+const g3Grain = g3Noise(G3N, 6, 7), g3Mottle = g3Noise(G3N, 3, 99), g3Fine = new Float32Array(G3N * G3N).map(() => Math.random());
+// normal map from a height field
+const g3Nrm = (h, k) => g3Tex(G3N, (x, y) => { const H = (i, j) => h[((j + G3N) % G3N) * G3N + ((i + G3N) % G3N)];
+  const dx = (H(x + 1, y) - H(x - 1, y)) * k, dy = (H(x, y + 1) - H(x, y - 1)) * k, l = Math.hypot(dx, dy, 1);
+  return [(-dx / l * 0.5 + 0.5) * 255, (-dy / l * 0.5 + 0.5) * 255, (1 / l * 0.5 + 0.5) * 255]; }, false);
+const g3Stipple = g3Fine.map((v, i) => v * 0.6 + g3Grain[i] * 0.4);
+const NRM_STIPPLE = g3Nrm(g3Stipple, 2.2), NRM_GRAIN = g3Nrm(g3Grain, 1.2);
+// roughness/metal variation: worn, handled patches are a bit smoother (G = roughness for three.js)
+const ROUGH_VAR = g3Tex(G3N, (x, y) => { const m = g3Mottle[y * G3N + x], f = g3Fine[y * G3N + x]; return [255, 150 + m * 80 + f * 25, 255]; }, false);
+// walnut: long wavy grain with darker pores
+const WALNUT = g3Tex(G3N, (x, y) => { const n = g3Grain[y * G3N + x], w = Math.sin((x * 0.18 + n * 9 + Math.sin(y * 0.03) * 3)) * 0.5 + 0.5, p = g3Fine[y * G3N + x] > 0.93 ? 0.6 : 1;
+  const k = (0.55 + 0.45 * w) * p; return [92 * k + 18, 52 * k + 8, 26 * k + 4]; }, true);
+const WALNUT_N = g3Nrm(g3Grain.map((v, i) => v * 0.3 + (g3Fine[i] > 0.93 ? 0.4 : 0)), 1.5);
+const g3M = (o) => new THREE.MeshPhysicalMaterial(Object.assign({ roughnessMap: ROUGH_VAR, normalScale: new THREE.Vector2(0.25, 0.25) }, o));
 const GM = {
-  blued: new THREE.MeshPhysicalMaterial({ color: 0x23262b, roughness: 0.34, metalness: 0.85, clearcoat: 0.2, clearcoatRoughness: 0.4 }),
-  black: new THREE.MeshPhysicalMaterial({ color: 0x1c1d1f, roughness: 0.5, metalness: 0.55, clearcoat: 0.1, clearcoatRoughness: 0.6 }),
-  anod: new THREE.MeshPhysicalMaterial({ color: 0x1e1f21, roughness: 0.62, metalness: 0.35 }),
-  poly: new THREE.MeshStandardMaterial({ color: 0x202122, roughness: 0.85, metalness: 0.0 }),
-  walnut: new THREE.MeshStandardMaterial({ color: 0x4a2a16, roughness: 0.55, metalness: 0.0 })
+  anod: g3M({ color: 0x323334, roughness: 0.74, metalness: 0.22, normalMap: NRM_GRAIN, clearcoat: 0.08, clearcoatRoughness: 0.5 }),       // M4 receivers: hard-coat anodised
+  park: g3M({ color: 0x2f3030, roughness: 0.8, metalness: 0.5, normalMap: NRM_STIPPLE, normalScale: new THREE.Vector2(0.12, 0.12) }),   // parkerised barrel, sights, pins
+  poly: g3M({ color: 0x222223, roughness: 0.92, metalness: 0.0, normalMap: NRM_STIPPLE, normalScale: new THREE.Vector2(0.45, 0.45) }),    // stippled polymer furniture
+  magAl: g3M({ color: 0x3b3b37, roughness: 0.68, metalness: 0.3, normalMap: NRM_GRAIN }),                                                // aluminium mag
+  brun: g3M({ color: 0x1e1f21, roughness: 0.52, metalness: 0.42, normalMap: NRM_GRAIN, normalScale: new THREE.Vector2(0.1, 0.1), clearcoat: 0.18, clearcoatRoughness: 0.45 }),   // Bruniton slide
+  alloy: g3M({ color: 0x242527, roughness: 0.6, metalness: 0.3, normalMap: NRM_GRAIN, normalScale: new THREE.Vector2(0.12, 0.12) }),     // anodised frame
+  grip: g3M({ color: 0x161617, roughness: 0.78, metalness: 0.0, normalMap: NRM_STIPPLE, normalScale: new THREE.Vector2(0.9, 0.9) }),      // checkered grip panels
+  blued: g3M({ color: 0x141a26, roughness: 0.2, metalness: 0.92, normalMap: NRM_GRAIN, normalScale: new THREE.Vector2(0.05, 0.05), clearcoat: 0.5, clearcoatRoughness: 0.12 }),   // deep rust bluing
+  straw: g3M({ color: 0xb48b3e, roughness: 0.28, metalness: 0.95, clearcoat: 0.3, clearcoatRoughness: 0.2 }),                          // fire-straw small parts
+  walnut: new THREE.MeshPhysicalMaterial({ map: WALNUT, normalMap: WALNUT_N, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 0.5, metalness: 0, clearcoat: 0.45, clearcoatRoughness: 0.35 })
 };
+GM.black = GM.brun;
 
 // ---- pistols: carried by the same Glock-kit hands and animations; the kit's own Glock is swapped out for them
 const KIT_GLOCK = []; g17.rig.traverse(o => { if (o.isMesh && !o.isSkinnedMesh) { let p = o, mag = false; while (p) { if (/^Mag[12]/.test(p.name)) mag = true; p = p.parent; } if (!mag) KIT_GLOCK.push(o); } });
@@ -4004,13 +4036,16 @@ function setPistolSkin(node) { for (const m of KIT_GLOCK) m.visible = !node; for
 const M9 = pistolSkin("9mm", { s: 0.2833, xs: 1.75, yaw: Math.atan2(0.05, 0.74) },
   [[-0.0298, -0.4045, 0.2473], [0.0105, 0.1378, 0.2585]],
   [-0.0103, -0.0745, 0.02],
-  [[GM.black, null]],
+  (() => { const c = Math.cos(Math.atan2(0.05, 0.74)), sn = Math.sin(Math.atan2(0.05, 0.74)), R = (x, y) => [x * c - y * sn, x * sn + y * c];
+    const part = (x, y, z) => { const [x1, y1] = R(x, y); if (z > 0.108) return "slide"; if (y1 > 0.05 && z < 0.07 && Math.abs(x1 + 0.008) > 0.019) return "grip"; return "frame"; };
+    return [[GM.brun, (x, y, z) => part(x, y, z) === "slide"], [GM.alloy, (x, y, z) => part(x, y, z) === "frame"], [GM.grip, (x, y, z) => part(x, y, z) === "grip"]]; })(),
   [-0.0366, -0.4629, 0.193]);
 // Luger P08: its grip rakes back more than the Glock's, so it sits a little muzzle-up in the same hand
 const P08 = pistolSkin("LUGER", { s: 0.2643, xs: 1.45, tilt: 0.0, piv: [0, 0.03, 0.06] },
   [[0.004, -0.38, 0.254], [0, 0.383, 0.253]],
   [0, 0.025, 0.06],
-  [[GM.blued, (x, y, z, i) => !(i === 0 && z < 0.1 && y > 0.12 && Math.abs(x) > 0.018)], [GM.walnut, (x, y, z, i) => i === 0 && z < 0.1 && y > 0.12 && Math.abs(x) > 0.018]],
+  (() => { const wood = (x, y, z, i) => i === 0 && z < 0.1 && y > 0.12 && Math.abs(x) > 0.018, straw = (x, y, z, i) => i === 2 || i === 4 || i === 7;
+    return [[GM.blued, (x, y, z, i) => !wood(x, y, z, i) && !straw(x, y, z, i)], [GM.walnut, wood], [GM.straw, straw]]; })(),
   [0, -0.406, 0.212]);
 
 // ---- M4: on the AK's arm rig and reload choreography (same gun space, magwell on the AK's mag lug)
@@ -4018,8 +4053,18 @@ const M4T = { s: 0.3017, xs: 1, off: new V3(0, -0.0792, 0.0447) };
 const isM4Mag = (x, y, z, i) => i === 3 && y < -0.19 && z < 0.06;
 const m4 = (() => {
   const body = new THREE.Group();
-  for (const [mat, keep] of [[GM.anod, (x, y, z, i) => !isM4Mag(x, y, z, i) && i !== 2], [GM.poly, (x, y, z, i) => i === 2]]) { const m = new THREE.Mesh(gun3Geo("M4", M4T, keep), mat); body.add(m); }
-  const magGeo = gun3Geo("M4", M4T, isM4Mag), mag = new THREE.Mesh(magGeo, GM.anod); mag.position.copy(AK_LUG).negate();
+  const part = (x, y, z, i) => {
+    if (isM4Mag(x, y, z, i)) return "mag";
+    if (i === 2) return "poly";                                   // stock
+    if (i === 3) return y > -0.06 && z < 0.12 ? "poly" : "anod";   // lower: polymer pistol grip
+    if (i === 5) return "anod";                                   // top rail
+    if (i === 0) { if (y < -0.98) return "park";                   // barrel, front sight
+      if (y < -0.47) return "poly";                                // handguard
+      return "anod"; }                                             // upper, buffer tube
+    return "park";                                                 // rear sight, trigger, swivel, pins
+  };
+  for (const k of ["anod", "poly", "park"]) body.add(new THREE.Mesh(gun3Geo("M4", M4T, (x, y, z, i) => part(x, y, z, i) === k), GM[k]));
+  const magGeo = gun3Geo("M4", M4T, isM4Mag), mag = new THREE.Mesh(magGeo, GM.magAl); mag.position.copy(AK_LUG).negate();
   body.visible = false; mag.visible = false; ak.gun.add(body); ak.mag.add(mag);
   const p = f => gun3Map(M4T, f[0], f[1], f[2], new V3());
   const rs = p([-0.013, 0.1, 0.47]), fs = p([0.005, -1.126, 0.497]);   // rear aperture centre, front post tip
@@ -4031,7 +4076,7 @@ const AK_OWN = [ak.gun.children[0], ak.gun.children[1], ak.bolt.children[0], ak.
 function setRifleSkin(isM4) {
   for (const o of AK_OWN) o.visible = !isM4;
   m4.body.visible = isM4; m4.mag.visible = isM4;
-  handMagA.geometry = isM4 ? m4.magGeo : akMagGeo; handMagA.material = isM4 ? GM.anod : M.akMag;
+  handMagA.geometry = isM4 ? m4.magGeo : akMagGeo; handMagA.material = isM4 ? GM.magAl : M.akMag;
 }
 
 // ---------------------------------------------------------------- the same gloved arms (G17 kit) on the AK
