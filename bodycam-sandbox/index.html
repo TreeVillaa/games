@@ -1711,8 +1711,46 @@ const VM_MAT = (() => {
     mask: new THREE.MeshStandardMaterial({ map: T("mcol", true), normalMap: T("mnrm", false), roughnessMap: T("mrgh", false), roughness: 1, metalness: 0, side: THREE.DoubleSide })
   };
 })();
+// skin a carried piece (vest) like the torso under it: each vertex borrows the bone weights of the nearest soldier
+// vest / shirt vertices, so it bends with the spine in a ragdoll instead of riding one chest bone and sliding off
+function skinLikeTorso(g) {
+  if (g.attributes.skinIndex) return g;
+  const C = 5, grid = new Map(), SP = [], SI = [], SW = [], key = (x, y, z) => x + "," + y + "," + z;
+  for (const s of [SOL_GEO.vest, SOL_GEO.shirt]) {
+    const p = s.attributes.position, si = s.attributes.skinIndex, sw = s.attributes.skinWeight;
+    for (let i = 0; i < p.count; i++) {
+      const k = SP.length / 3, x = p.getX(i), y = p.getY(i), z = p.getZ(i); SP.push(x, y, z);
+      for (let q = 0; q < 4; q++) { SI.push(si.getComponent(i, q)); SW.push(sw.getComponent(i, q)); }
+      const h = key(Math.floor(x / C), Math.floor(y / C), Math.floor(z / C)); (grid.get(h) || grid.set(h, []).get(h)).push(k);
+    }
+  }
+  const pos = g.attributes.position, n = pos.count, oI = new Uint16Array(n * 4), oW = new Float32Array(n * 4), acc = new Map(), best = [];
+  for (let i = 0; i < n; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), cx = Math.floor(x / C), cy = Math.floor(y / C), cz = Math.floor(z / C);
+    best.length = 0;
+    for (let r = 1; r <= 8 && best.length < 6; r++) {
+      best.length = 0;
+      for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) for (let c = -r; c <= r; c++) {
+        const L = grid.get(key(cx + a, cy + b, cz + c)); if (!L) continue;
+        for (const k of L) { const d = Math.hypot(SP[k * 3] - x, SP[k * 3 + 1] - y, SP[k * 3 + 2] - z); best.push([d, k]); }
+      }
+    }
+    best.sort((u, v) => u[0] - v[0]); acc.clear();
+    for (let j = 0; j < Math.min(6, best.length); j++) { const [d, k] = best[j], f = 1 / ((d + 1) * (d + 1));
+      for (let q = 0; q < 4; q++) { const w = SW[k * 4 + q]; if (w > 0) acc.set(SI[k * 4 + q], (acc.get(SI[k * 4 + q]) || 0) + w * f); } }
+    const top = [...acc].sort((u, v) => v[1] - u[1]).slice(0, 4); let t = 0; for (const [, w] of top) t += w;
+    top.forEach(([b, w], q) => { oI[i * 4 + q] = b; oW[i * 4 + q] = w / (t || 1); });
+  }
+  g.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(oI, 4)); g.setAttribute("skinWeight", new THREE.Float32BufferAttribute(oW, 4));
+  return g;
+}
+function wearSkinned(sol, geo, mat) {
+  const m = new THREE.SkinnedMesh(skinLikeTorso(geo), mat); m.bind(sol.meshes[0].skeleton, SOL_I4); m.bindMode = "detached";
+  m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.userData.armor = true; sol.group.add(m); sol.extra.push(m); return m;
+}
 function addVestMask(sol) {
-  for (const k of ["vest", "mask"]) {
+  wearSkinned(sol, vmGeo("vest"), VM_MAT.vest);
+  for (const k of ["mask"]) {
     const bi = SBN[VM_FIT[k].bone], m = new THREE.Mesh(vmGeo(k), VM_MAT[k]);
     m.matrixAutoUpdate = false; m.matrix.copy(SOL_INV[bi]); m.castShadow = m.receiveShadow = true; m.frustumCulled = false;
     m.userData.armor = k === "vest"; sol.bones[bi].add(m); sol.extra.push(m);
@@ -1732,7 +1770,7 @@ const BA_TEX = {"v3":{"col":"data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/
 // whose texture zips were too big to upload), carried rigidly by the chest bone like the Operator's vest.
 // The atlas is recoloured per loadout on a canvas: fabric / hardware / cord cells keep their own shading detail.
 const BA_FIT = {
-  v5: { s: 1.0, sz: 1.0, top: 157, zc: 7 }, v6: { s: 1.0, sz: 1.0, top: 160, zc: -1 }, v3: { s: 1.2, sz: 1.45, top: 163, zc: -3.6 },
+  v5: { s: 1.0, sz: 1.0, top: 157, zc: 7 }, v6: { s: 1.0, sz: 0.84, top: 160, zc: -5, rx: 0.12 }, v3: { s: 1.1, sz: 1.4, top: 162, zc: -3.6 },
   v7: { s: 1.0, sz: 1.06, top: 163, zc: -3.6 }, vls: { s: 1.0, sz: 1.12, top: 163, zc: -3.6 }, vrf: { s: 1.0, sz: 1.17, top: 163, zc: -3.9 }
 };
 const BA_GEO = {};
@@ -1740,9 +1778,11 @@ function baGeo(v) {
   if (BA_GEO[v]) return BA_GEO[v];
   const D = BA_VESTS[v], F = BA_FIT[v], dec = b => { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; };
   const q = new Uint16Array(dec(D.pos)), uq = new Uint16Array(dec(D.uv)), pos = new Float32Array(D.n * 3), uv = new Float32Array(D.n * 2);
-  for (let i = 0; i < D.n * 3; i++) {
-    const a = i % 3, w = D.lo[a] + q[i] / 65535 * (D.hi[a] - D.lo[a]);
-    pos[i] = a === 0 ? w * F.s : a === 1 ? F.top + w * (F.sy || F.s) : F.zc + w * F.sz;
+  const rc = Math.cos(F.rx || 0), rs = Math.sin(F.rx || 0), W = a => D.lo[a] + q[i3 + a] / 65535 * (D.hi[a] - D.lo[a]);
+  let i3 = 0;
+  for (let i = 0; i < D.n; i++, i3 += 3) {       // scale, then tilt about a point 25 cm below the shoulders to follow the chest's slope
+    const y = W(1) * (F.sy || F.s) + 25, z = W(2) * F.sz;
+    pos[i3] = W(0) * F.s; pos[i3 + 1] = F.top - 25 + y * rc + z * rs; pos[i3 + 2] = F.zc + z * rc - y * rs;
   }
   for (let i = 0; i < D.n * 2; i++) uv[i] = uq[i] / 65535;
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
@@ -1808,9 +1848,7 @@ function baMat(v, scheme) {
   });
 }
 function addArmor(sol, v, scheme, mask) {
-  const bi = SBN.spine_03, m = new THREE.Mesh(baGeo(v), baMat(v, scheme));
-  m.matrixAutoUpdate = false; m.matrix.copy(SOL_INV[bi]); m.castShadow = m.receiveShadow = true; m.frustumCulled = false;
-  m.userData.armor = true; sol.bones[bi].add(m); sol.extra.push(m);
+  wearSkinned(sol, baGeo(v), baMat(v, scheme));
   if (mask) { const hi = SBN[VM_FIT.mask.bone], mm = new THREE.Mesh(vmGeo("mask"), VM_MAT.mask); mm.matrixAutoUpdate = false; mm.matrix.copy(SOL_INV[hi]); mm.castShadow = mm.receiveShadow = true; mm.frustumCulled = false; sol.bones[hi].add(mm); sol.extra.push(mm); }
 }
 // ten loadouts: carrier + dye, uniform, headwear
