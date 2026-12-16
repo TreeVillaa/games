@@ -1585,9 +1585,9 @@ function buildSoldier(kit, ghost) {
   for (const k in kit.parts) {
     const geo = G[k], mat = ghost ? ghostMat : kit.parts[k];
     const m = new THREE.SkinnedMesh(geo, Array.isArray(mat) ? mat : ghost && geo.groups.length > 2 ? [mat, mat, mat] : [mat, mat]); m.bind(skel, SOL_I4); m.bindMode = "detached";
-    m.frustumCulled = false; m.castShadow = !ghost; m.receiveShadow = !ghost; group.add(m); meshes.push(m);
+    m.frustumCulled = false; m.castShadow = !ghost; m.receiveShadow = !ghost; m.userData.armor = k === "vest" || k === "packv" || k === "pack"; group.add(m); meshes.push(m);
   }
-  return { rig: R, group, bones, meshes, Pw: R.names.map(() => new V3()), Qw: R.names.map(() => new THREE.Quaternion()) };
+  return { rig: R, group, bones, meshes, extra: [], Pw: R.names.map(() => new V3()), Qw: R.names.map(() => new THREE.Quaternion()) };
 }
 const _sq = new THREE.Quaternion(), _sq2 = new THREE.Quaternion(), _sv = new V3(), _sv2 = new V3();
 // pose the soldier's bones from the particle body (called from place())
@@ -1715,7 +1715,7 @@ function addVestMask(sol) {
   for (const k of ["vest", "mask"]) {
     const bi = SBN[VM_FIT[k].bone], m = new THREE.Mesh(vmGeo(k), VM_MAT[k]);
     m.matrixAutoUpdate = false; m.matrix.copy(SOL_INV[bi]); m.castShadow = m.receiveShadow = true; m.frustumCulled = false;
-    sol.bones[bi].add(m);
+    m.userData.armor = k === "vest"; sol.bones[bi].add(m); sol.extra.push(m);
   }
 }
 function operatorKit() {
@@ -1810,8 +1810,8 @@ function baMat(v, scheme) {
 function addArmor(sol, v, scheme, mask) {
   const bi = SBN.spine_03, m = new THREE.Mesh(baGeo(v), baMat(v, scheme));
   m.matrixAutoUpdate = false; m.matrix.copy(SOL_INV[bi]); m.castShadow = m.receiveShadow = true; m.frustumCulled = false;
-  sol.bones[bi].add(m);
-  if (mask) { const hi = SBN[VM_FIT.mask.bone], mm = new THREE.Mesh(vmGeo("mask"), VM_MAT.mask); mm.matrixAutoUpdate = false; mm.matrix.copy(SOL_INV[hi]); mm.castShadow = mm.receiveShadow = true; mm.frustumCulled = false; sol.bones[hi].add(mm); }
+  m.userData.armor = true; sol.bones[bi].add(m); sol.extra.push(m);
+  if (mask) { const hi = SBN[VM_FIT.mask.bone], mm = new THREE.Mesh(vmGeo("mask"), VM_MAT.mask); mm.matrixAutoUpdate = false; mm.matrix.copy(SOL_INV[hi]); mm.castShadow = mm.receiveShadow = true; mm.frustumCulled = false; sol.bones[hi].add(mm); sol.extra.push(mm); }
 }
 // ten loadouts: carrier + dye, uniform, headwear
 const BA_LOADOUTS = [
@@ -3806,8 +3806,9 @@ function addBodyWound(npc, sh, R) {
   const T = new V3().crossVectors(Math.abs(N.y) < 0.9 ? new V3(0, 1, 0) : new V3(1, 0, 0), N).normalize();
   T.applyAxisAngle(N, rr(0, TAU)); const Bt = new V3().crossVectors(N, T);
   const w = { meshes: [], R: Rb, t: 0, grow: rr(5, 8), npc, centre: P.clone(), hm, vi: sh.face.a };
-  for (const m of S.meshes) {
+  for (const m of S.meshes.concat((S.extra || []).filter(e => !e.userData.armor))) {
     const g = m.geometry, ps = g.attributes.position, ns = g.attributes.normal, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, ix = g.index.array;
+    if (m.userData.armor) continue;                          // the round stopped in the plate carrier: nothing soaks through
     const map = new Map(), oP = [], oN = [], oSI = [], oSW = [], oC = [], oI = [];
     const lo = [0, 0, 0], hi = [0, 0, 0];
     const near = (a, b, c) => {
@@ -3827,7 +3828,7 @@ function addBodyWound(npc, sh, R) {
           o = oP.length / 3; map.set(v, o);
           _wn.fromBufferAttribute(ns, v).normalize(); _wp.fromBufferAttribute(ps, v).addScaledVector(_wn, lift);
           oP.push(_wp.x, _wp.y, _wp.z); oN.push(_wn.x, _wn.y, _wn.z);
-          for (let q = 0; q < 4; q++) { oSI.push(si.getComponent(v, q)); oSW.push(sw.getComponent(v, q)); }
+          if (si) for (let q = 0; q < 4; q++) { oSI.push(si.getComponent(v, q)); oSW.push(sw.getComponent(v, q)); }
           _wp.sub(P); oC.push(_wp.dot(T), _wp.dot(Bt));
         }
         oI.push(o);
@@ -3836,10 +3837,12 @@ function addBodyWound(npc, sh, R) {
     if (!oI.length) continue;
     const dg = new THREE.BufferGeometry();
     dg.setAttribute("position", new THREE.Float32BufferAttribute(oP, 3)); dg.setAttribute("normal", new THREE.Float32BufferAttribute(oN, 3));
-    dg.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(oSI, 4)); dg.setAttribute("skinWeight", new THREE.Float32BufferAttribute(oSW, 4));
+    if (si) { dg.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(oSI, 4)); dg.setAttribute("skinWeight", new THREE.Float32BufferAttribute(oSW, 4)); }
     dg.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array(oC.length), 2)); dg.setIndex(oI);
-    const dm = new THREE.SkinnedMesh(dg, NM.wound); dm.bind(m.skeleton, SOL_I4); dm.bindMode = "detached"; dm.frustumCulled = false; dm.renderOrder = 2; dm.userData.decal = true;
-    S.group.add(dm); w.meshes.push({ dm, dg, C: new Float32Array(oC) });
+    let dm;
+    if (si) { dm = new THREE.SkinnedMesh(dg, NM.wound); dm.bind(m.skeleton, SOL_I4); dm.bindMode = "detached"; S.group.add(dm); }
+    else { dm = new THREE.Mesh(dg, NM.wound); dm.matrixAutoUpdate = false; dm.matrix.copy(m.matrix); m.parent.add(dm); }   // rigid cloth (balaclava): ride the same bone
+    dm.frustumCulled = false; dm.renderOrder = 2; dm.userData.decal = true; w.meshes.push({ dm, dg, C: new Float32Array(oC) });
   }
   if (!w.meshes.length) return;
   setWoundSize(w, 0.3); (npc.woundList || (npc.woundList = [])).push(w); bodyWounds.push(w);
@@ -3869,7 +3872,27 @@ const _ray2 = new THREE.Raycaster();
 function solSurface(n, o, d) {
   const S = n.sol; S.group.updateMatrixWorld(true);
   for (const m of S.meshes) { m.boundingSphere = null; m.boundingBox = null; }
-  _ray2.set(o, d); _ray2.far = 300; const hs = _ray2.intersectObjects(S.meshes, false); return hs[0] || null;
+  _ray2.set(o, d); _ray2.far = 300; const h = _ray2.intersectObjects(S.extra && S.extra.length ? S.meshes.concat(S.extra) : S.meshes, false)[0] || null;
+  if (h && solArmor(S, h)) h.armor = true;
+  return h;
+}
+// did the round strike a vest or helmet? (the plate carriers, packs, and the SWAT kit's own vest and helmet)
+const _ab = new V3(), _ac = new V3();
+let SWAT_HELMET_Y = null;
+function solArmor(S, h) {
+  const m = h.object; if (m.userData.armor) return true;
+  if (S.rig !== SWAT_RIG || !h.face) return false;
+  const g = m.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, f = h.face;
+  let bone = 0, bw = -1; for (let q = 0; q < 4; q++) { const w = sw.getComponent(f.a, q); if (w > bw) { bw = w; bone = si.getComponent(f.a, q); } }
+  const nm = S.rig.names[bone];
+  if (nm === "Spine" || nm === "Spine1") return true;                      // chest and back: the SWAT plate carrier
+  if (f.materialIndex === 1 && (nm === "Head" || nm === "HeadTop_End")) {   // gear on the head: helmet above the brow, balaclava below
+    if (SWAT_HELMET_Y === null) { const R = S.rig, a = R.BWP[R.BN.Head].y, t = R.BWP[R.BN.HeadTop_End].y; SWAT_HELMET_Y = a + (t - a) * 0.55; }
+    const ps = g.attributes.position, bc = h.barycoord; if (!bc) return false;
+    const y = _ab.fromBufferAttribute(ps, f.a).y * bc.x + _ac.fromBufferAttribute(ps, f.b).y * bc.y + _ab.fromBufferAttribute(ps, f.c).y * bc.z;
+    return y > SWAT_HELMET_Y;
+  }
+  return false;
 }
 // holster / draw your sidearm: soldiers only turn on you once you show a gun
 function toggleHolster() {
@@ -3956,11 +3979,19 @@ function fire(auto) {
   }
 }
 // a round lands on a person (weak: it came through a wall first - a small wound, no kill)
+let lastShot = null;
 function shootNPC(h, o, d, weak) {
   const npc = h.object.userData.npc, part = h.object.userData.part, wasAlive = npc.alive, wasDown = !npc.alive;
+  const sh = solSurface(npc, o, d), fd = npc.fountainDue;
+  lastShot = { part, armor: !!(sh && sh.armor), mesh: sh ? sh.object.type : null };
   npc.hit(h.point, d, part, weak);
-  const sh = npc.wounds < 12 ? solSurface(npc, o, d) : null;
-  if (sh && sh.face) { npc.wounds++; addBodyWound(npc, sh, weak ? rr(0.007, 0.009) : (part === "head" ? rr(0.011, 0.014) : rr(0.017, 0.023))); }   // blood soaks out where the round went in
+  if (sh && sh.armor) {                                    // stopped by the vest / helmet: no wound, no blood - a puff of fibre and a smack
+    if (!fd) npc.fountainDue = false;
+    spawnSparks(sh.point, 4, _w.copy(d).negate(), 3);
+    for (let i = 0; i < 4; i++) dust.spawn(sh.point, _w.set(rr(-0.5, 0.5), rr(0.2, 0.9), rr(-0.5, 0.5)).addScaledVector(d, -0.8), 0.02, rr(0.15, 0.3), rr(0.4, 0.8), 0.3, 0.1, 2);
+    SFX.thud(clamp(5 / (h.distance + 2), 0.2, 0.8)); updateNpcCount(); return;
+  }
+  if (sh && sh.face && npc.wounds < 12) { npc.wounds++; addBodyWound(npc, sh, weak ? rr(0.007, 0.009) : (part === "head" ? rr(0.011, 0.014) : rr(0.017, 0.023))); }   // blood soaks out where the round went in
   SFX.flesh(clamp(8 / (h.distance + 2), 0.3, 1) * (weak ? 0.6 : 1));
   updateNpcCount();
   const nd = weak ? 3 : 12;
@@ -5216,7 +5247,7 @@ state = "menu"; setFocus(0);
 $("loading").classList.add("hidden");
 requestAnimationFrame(loop);
 
-window.__bc = { BA_FIT, BA_GEO, BA_LOADOUTS, VM_FIT, VM_GEO, plBody, plSol, plShadow, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
+window.__bc = { get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, VM_FIT, VM_GEO, plBody, plSol, plShadow, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
   wallHoles, audio: { get AC() { return AC; }, shotBuf, shotBufs, foleySet, foleyBufs, FOLEY }, setFx(v) { fx = v; } };
 </script>
 <script type="text/plain" id="cannon-lib">/* cannon-es 0.20.0 (MIT License, Copyright (c) 2015 cannon.js Authors, pmndrs) */
