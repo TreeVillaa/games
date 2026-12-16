@@ -225,10 +225,10 @@ scene.add(camera);
 const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
 rt.depthTexture = new THREE.DepthTexture(4, 4);
 const postMat = new THREE.ShaderMaterial({
-  uniforms: { tDiffuse: { value: rt.texture }, uTime: { value: 0 }, uFx: { value: 1 }, uAspect: { value: 1 }, uK: { value: 0.34 }, uFaces: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uFaceN: { value: 0 }, uFaceD: { value: new Array(8).fill(0) }, uFaceW: { value: new Array(8).fill(0) }, tDepth: { value: rt.depthTexture }, uNear: { value: 0.02 }, uFar: { value: 1600 }, uFlash: { value: 0 } },
+  uniforms: { tDiffuse: { value: rt.texture }, uTime: { value: 0 }, uFx: { value: 1 }, uAspect: { value: 1 }, uK: { value: 0.2 }, uFaces: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uFaceN: { value: 0 }, uFaceD: { value: new Array(8).fill(0) }, uFaceW: { value: new Array(8).fill(0) }, tDepth: { value: rt.depthTexture }, uNear: { value: 0.02 }, uFar: { value: 1600 }, uFlash: { value: 0 }, uTexel: { value: new THREE.Vector2(1e-3, 1e-3) } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float uTime, uFx, uAspect, uK; uniform vec4 uFaces[8]; uniform int uFaceN; uniform float uFaceD[8]; uniform float uFaceW[8]; uniform sampler2D tDepth; uniform float uNear, uFar, uFlash; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float uTime, uFx, uAspect, uK; uniform vec4 uFaces[8]; uniform int uFaceN; uniform float uFaceD[8]; uniform float uFaceW[8]; uniform sampler2D tDepth; uniform float uNear, uFar, uFlash; uniform vec2 uTexel; varying vec2 vUv;
     float rand(vec2 co){ return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }
     void main(){
       vec2 c = vUv - 0.5;
@@ -257,6 +257,11 @@ const postMat = new THREE.ShaderMaterial({
       col.r = texture2D(tDiffuse, 0.5 + d * (1.0 + ca)).r;
       col.g = texture2D(tDiffuse, 0.5 + d).g;
       col.b = texture2D(tDiffuse, 0.5 + d * (1.0 - ca)).b;
+      // light unsharp mask: wins back the crispness lost to the lens resample (and to any resolution scaling)
+      vec2 sp = 0.5 + d;
+      vec3 nb = texture2D(tDiffuse, sp + vec2(uTexel.x, 0.0)).rgb + texture2D(tDiffuse, sp - vec2(uTexel.x, 0.0)).rgb
+              + texture2D(tDiffuse, sp + vec2(0.0, uTexel.y)).rgb + texture2D(tDiffuse, sp - vec2(0.0, uTexel.y)).rgb;
+      col = max(col + (col - nb * 0.25) * 0.45, 0.0);
       if (fm > 0.0) {
         // coarse soft blocks + wide blur: reads clearly as a censor, not as a smooth face
         vec2 qs = (suv - 0.5) * vec2(uAspect, 1.0), bs = vec2(fr * 0.6);
@@ -275,7 +280,7 @@ const postMat = new THREE.ShaderMaterial({
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       float g = rand(vUv * 1000.0 + fract(uTime) * 37.0) - 0.5;
-      gl_FragColor.rgb += g * 0.05 * uFx;
+      gl_FragColor.rgb += g * 0.03 * uFx;
       gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114))), 0.08 * uFx);
     }`,
   depthTest: false, depthWrite: false
@@ -290,7 +295,7 @@ function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setPixelRatio(pixelRatio);
   renderer.setSize(w, h, false);
-  rt.setSize(Math.floor(w * pixelRatio), Math.floor(h * pixelRatio));
+  rt.setSize(Math.floor(w * pixelRatio), Math.floor(h * pixelRatio)); postMat.uniforms.uTexel.value.set(1 / Math.floor(w * pixelRatio), 1 / Math.floor(h * pixelRatio));
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   postMat.uniforms.uAspect.value = w / h;
@@ -4920,7 +4925,7 @@ function render() {
 // ---- auto graphics: climb to the sharpest resolution (and then high-res shadows) the device can hold at its
 // full refresh rate, and step back down the moment frames start dropping. A level that stuttered is not retried
 // for a while, so it settles at "max but smooth" instead of see-sawing.
-const GFX = { maxPR: Math.min(window.devicePixelRatio || 1, 3), minPR: 0.75, base: 1 / 60, last: 0, n: 0, sum: 0, slow: 0, good: 0,
+const GFX = { maxPR: Math.min(window.devicePixelRatio || 1, 3), minPR: Math.min(window.devicePixelRatio || 1, isTouch ? 1.25 : 1), bad: 0, base: 1 / 60, last: 0, n: 0, sum: 0, slow: 0, good: 0,
   skip: 2, ceil: 9, ceilT: 0, fails: 0, hiShadow: false, canHiShadow: renderer.capabilities.maxTextureSize >= 4096 };
 function setShadowRes(hi) {
   GFX.hiShadow = hi; const S = hi ? 4096 : 2048; sun.shadow.mapSize.set(S, S);
@@ -4935,16 +4940,16 @@ function gfxTick(now) {
   if (GFX.sum < 1.2) return;
   const avg = GFX.sum / GFX.n, slowF = GFX.slow / GFX.n; GFX.n = GFX.sum = GFX.slow = 0;
   if (GFX.skip > 0) { GFX.skip--; return; }               // first window after a change: shader warm-up hitches
-  if (avg > GFX.base * 1.2 || slowF > 0.07) {             // dropping frames: back off
-    GFX.good = 0; GFX.ceilT = now + 40000 * 2 ** Math.min(GFX.fails++, 4);
+  if (avg > GFX.base * 1.25 || slowF > 0.12) {            // dropping frames: back off (one hitchy window alone is ignored)
+    GFX.good = 0; if (++GFX.bad < 2 && avg < GFX.base * 1.6) return; GFX.bad = 0; GFX.ceilT = now + 40000 * 2 ** Math.min(GFX.fails++, 4);
     if (GFX.hiShadow) { setShadowRes(false); GFX.ceil = pixelRatio; GFX.skip = 1; return; }
-    GFX.ceil = pixelRatio - 0.05; if (pixelRatio > GFX.minPR) gfxApply(pixelRatio - (avg > GFX.base * 1.6 ? 0.3 : 0.15));
-  } else if (avg < GFX.base * 1.06 && slowF < 0.025) {    // smooth: try a notch sharper after a smooth window
+    GFX.ceil = pixelRatio - 0.05; if (pixelRatio > GFX.minPR) gfxApply(pixelRatio - (avg > GFX.base * 1.6 ? 0.25 : 0.1));
+  } else if (avg < GFX.base * 1.06 && slowF < 0.025) { GFX.bad = 0;    // smooth: try a notch sharper after a smooth window
     if (++GFX.good < 1) return;
     if (now > GFX.ceilT) GFX.ceil = 9;
     if (pixelRatio < GFX.maxPR - 0.01 && pixelRatio + 0.05 <= GFX.ceil) gfxApply(Math.min(pixelRatio + 0.15, GFX.ceil));
     else if (!GFX.hiShadow && GFX.canHiShadow && pixelRatio >= Math.min(GFX.maxPR, GFX.ceil) - 0.11 && now > GFX.ceilT) { setShadowRes(true); GFX.skip = 1; GFX.good = 0; }
-  } else GFX.good = 0;
+  } else { GFX.good = 0; GFX.bad = 0; }
 }
 function loop(now) {
   let dt = window.__bcFreeze ? 0 : Math.min(0.05, (now - last) / 1000); last = now;
