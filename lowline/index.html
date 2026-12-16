@@ -109,7 +109,7 @@
     background: linear-gradient(90deg, rgba(0,0,0,.82) 0%, rgba(0,0,0,.55) 34%, rgba(0,0,0,0) 56%); font-family: ui-monospace, Menlo, Consolas, monospace; }
   #loadout.hidden { display: none; }
   #loadout > * { pointer-events: auto; }
-  #loPanel { width: min(470px, 52vw); display: flex; flex-direction: column; gap: 6px; }
+  #loPanel { width: min(470px, 52vw); display: flex; flex-direction: column; gap: 6px; max-height: 100%; overflow-y: auto; scrollbar-width: none; }
   #loHead { color: #ff3a2a; font-weight: 800; letter-spacing: .28em; font-size: 12px; display: flex; gap: 10px; align-items: center; }
   #loHead i { width: 9px; height: 9px; border-radius: 50%; background: #ff2a14; box-shadow: 0 0 10px #ff2a14; animation: loBlink 1.2s steps(2) infinite; }
   @keyframes loBlink { 50% { opacity: .15; } }
@@ -136,7 +136,7 @@
     #loadout { justify-content: flex-end; background: linear-gradient(0deg, rgba(0,0,0,.9) 0%, rgba(0,0,0,.7) 55%, rgba(0,0,0,0) 72%); }
     #loPanel { width: 100%; gap: 4px; } .loRow { height: 33px; } #loRows { gap: 3px; } #loTitle { font-size: 24px; } #loStamp { display: none; }
   }
-  @media (max-height: 520px) and (min-aspect-ratio: 1/1) { .loRow { height: 27px; font-size: 12px; } #loRows { gap: 3px; } #loBtns { margin-top: 4px; } #loBtns button { height: 38px; } #loHint { display: none; } #loTitle { font-size: 20px; } #loName { margin: 0; font-size: 10px; } #loPanel { gap: 3px; } #loHead { font-size: 10px; } }
+  @media (max-height: 520px) and (min-aspect-ratio: 1/1) { .loRow { height: 25px; font-size: 12px; } .loRow .k { font-size: 10px; } #loRows { gap: 2px; } #loBtns { margin-top: 3px; } #loBtns button { height: 36px; } #loHint { display: none; } #loHead { display: none; } #loTitle { font-size: 18px; } #loName { margin: 0; font-size: 10px; } #loPanel { gap: 2px; } }
   #loading { position: fixed; inset: 0; z-index: 40; background: #0b0d10; display: flex; align-items: center; justify-content: center; font-weight: 700; letter-spacing: .2em; font-size: 14px; }
 </style>
 </head>
@@ -1747,7 +1747,7 @@ function vmGeo(k) {
   for (let i = 0; i < D.n * 2; i++) uv[i] = uq[i] / 4096;
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
   g.setIndex(new THREE.BufferAttribute(new Uint16Array(dec(D.idx)), 1)); g.computeVertexNormals(); g.computeBoundingSphere();
-  return VM_GEO[k] = g;
+  return VM_GEO[k] = k === "vest" ? fitOut(g) : g;
 }
 const VM_MAT = (() => {
   const T = (k, srgb, rep) => { const t = new THREE.TextureLoader().load(VM_TEX[k]); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; if (rep) t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
@@ -1789,6 +1789,73 @@ function skinLikeTorso(g) {
     top.forEach(([b, w], q) => { oI[i * 4 + q] = b; oW[i * 4 + q] = w / (t || 1); });
   }
   g.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(oI, 4)); g.setAttribute("skinWeight", new THREE.Float32BufferAttribute(oW, 4));
+  return g;
+}
+// keep a carried piece (vest) outside the body it is worn on: wherever it dips under the soldier's shirt surface it is pushed
+// out along the surface normal. The push is spread to every vertex within 4 cm, so the vest keeps its thickness (outer
+// shell and inner lining move together) instead of collapsing onto the chest.
+let FIT_BODY = null;
+function fitBody() {
+  if (FIT_BODY) return FIT_BODY;
+  const g = SOL_GEO.shirt, p = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, idx = g.index.array;
+  const arm = new Set(SB.map((n, i) => /^(upperarm|lowerarm|hand|index|middle|pinky|ring|thumb)/.test(n) ? i : -1).filter(i => i >= 0));
+  const isArm = v => { let w = 0; for (let q = 0; q < 4; q++) if (arm.has(si.getComponent(v, q))) w += sw.getComponent(v, q); return w > 0.5; };
+  const T = [], C = 6, grid = new Map(), a = new V3(), b = new V3(), c = new V3(), n = new V3(), m = new V3();
+  // the torso's centre line, to make every normal face outward
+  let cx = 0, cz = 0, k = 0; for (let v = 0; v < p.count; v++) if (!isArm(v)) { cx += p.getX(v); cz += p.getZ(v); k++; } cx /= k; cz /= k;
+  for (let t = 0; t < idx.length; t += 3) {
+    if (isArm(idx[t]) && isArm(idx[t + 1]) && isArm(idx[t + 2])) continue;
+    a.fromBufferAttribute(p, idx[t]); b.fromBufferAttribute(p, idx[t + 1]); c.fromBufferAttribute(p, idx[t + 2]);
+    n.subVectors(b, a).cross(m.subVectors(c, a)); if (n.lengthSq() < 1e-10) continue; n.normalize();
+    m.addVectors(a, b).add(c).multiplyScalar(1 / 3); if (n.x * (m.x - cx) + n.z * (m.z - cz) < 0) n.negate();
+    const tri = { a: a.clone(), b: b.clone(), c: c.clone(), n: n.clone() }, ti = T.push(tri) - 1;
+    const lo = a.clone().min(b).min(c), hi = a.clone().max(b).max(c);
+    for (let x = Math.floor(lo.x / C) - 1; x <= Math.floor(hi.x / C) + 1; x++) for (let y = Math.floor(lo.y / C) - 1; y <= Math.floor(hi.y / C) + 1; y++) for (let z = Math.floor(lo.z / C) - 1; z <= Math.floor(hi.z / C) + 1; z++) {
+      const h = x + "," + y + "," + z; (grid.get(h) || grid.set(h, []).get(h)).push(ti);
+    }
+  }
+  return FIT_BODY = { T, C, grid, cx, cz };
+}
+const _ftri = new THREE.Triangle(), _fcp = new V3(), _ffv = new V3();
+function fitOut(g, margin = 1.3, spread = 7) {
+  if (g.userData.fitted) return g;
+  const { T, C, grid } = fitBody(), FB = FIT_BODY, pos = g.attributes.position, N = pos.count, need = new Float32Array(N * 3), mag = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    _ffv.fromBufferAttribute(pos, i);
+    const L = grid.get(Math.floor(_ffv.x / C) + "," + Math.floor(_ffv.y / C) + "," + Math.floor(_ffv.z / C)); if (!L) continue;
+    let best = 1e9, bt = null;
+    for (const ti of L) { const t = T[ti]; _ftri.set(t.a, t.b, t.c).closestPointToPoint(_ffv, _fcp); const d = _fcp.distanceToSquared(_ffv); if (d < best) { best = d; bt = t; } }
+    if (!bt || best > 36) continue;
+    _ftri.set(bt.a, bt.b, bt.c).closestPointToPoint(_ffv, _fcp);
+    const d = _ffv.clone().sub(_fcp).dot(bt.n);
+    if (d < margin) { const k = margin - d; mag[i] = k; need[i * 3] = bt.n.x * k; need[i * 3 + 1] = bt.n.y * k; need[i * 3 + 2] = bt.n.z * k; }
+  }
+  // turn the pushes into a smooth radial swell about the torso's axis (per height band and direction round the body):
+  // a monotonic scale, so the outer shell stays outside the lining and nothing folds
+  const NA = 24, BY = 2.5, cx = FIT_BODY.cx, cz = FIT_BODY.cz;
+  let y0 = Infinity, y1 = -Infinity; for (let i = 0; i < N; i++) { const y = pos.getY(i); if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  const NB = Math.max(1, Math.ceil((y1 - y0) / BY) + 1), F = new Float32Array(NA * NB).fill(1);
+  const ang = (x, z) => (Math.atan2(x - cx, z - cz) / (Math.PI * 2) + 1) % 1 * NA, band = y => (y - y0) / BY;
+  for (let i = 0; i < N; i++) if (mag[i] > 0) {
+    const x = pos.getX(i), z = pos.getZ(i), r = Math.hypot(x - cx, z - cz); if (r < 6) continue;
+    const nx = x + need[i * 3], nz = z + need[i * 3 + 2], f = Math.min(1.18, Math.hypot(nx - cx, nz - cz) / r);
+    const k = Math.floor(ang(x, z)) % NA + Math.min(NB - 1, Math.max(0, Math.round(band(pos.getY(i))))) * NA; if (f > F[k]) F[k] = f;
+  }
+  // grow then soften: max over neighbours, then a blur (wraps round the body)
+  const at = (A, a, b) => A[((a % NA) + NA) % NA + Math.min(NB - 1, Math.max(0, b)) * NA];
+  let G = new Float32Array(NA * NB);
+  for (let b = 0; b < NB; b++) for (let a = 0; a < NA; a++) { let m = 1; for (let db = -2; db <= 2; db++) for (let da = -1; da <= 1; da++) m = Math.max(m, at(F, a + da, b + db)); G[a + b * NA] = m; }
+  for (let it = 0; it < 3; it++) { const H = new Float32Array(NA * NB);
+    for (let b = 0; b < NB; b++) for (let a = 0; a < NA; a++) H[a + b * NA] = (at(G, a, b) * 4 + at(G, a - 1, b) + at(G, a + 1, b) + at(G, a, b - 1) + at(G, a, b + 1)) / 8;
+    for (let k = 0; k < G.length; k++) G[k] = Math.max(G[k], H[k] * 0 + H[k]); G = H; }
+  const out = new Float32Array(pos.array.length); out.set(pos.array);
+  for (let i = 0; i < N; i++) {
+    const x = pos.getX(i), z = pos.getZ(i), A = ang(x, z), B = band(pos.getY(i));
+    const a0 = Math.floor(A), fa = A - a0, b0 = Math.floor(B), fb = B - b0;
+    const f = (at(G, a0, b0) * (1 - fa) + at(G, a0 + 1, b0) * fa) * (1 - fb) + (at(G, a0, b0 + 1) * (1 - fa) + at(G, a0 + 1, b0 + 1) * fa) * fb;
+    out[i * 3] = cx + (x - cx) * f; out[i * 3 + 2] = cz + (z - cz) * f;
+  }
+  pos.array.set(out); pos.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere(); g.userData.fitted = true;
   return g;
 }
 function wearSkinned(sol, geo, mat) {
@@ -1834,7 +1901,7 @@ function baGeo(v) {
   for (let i = 0; i < D.n * 2; i++) uv[i] = uq[i] / 65535;
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
   g.setIndex(new THREE.BufferAttribute(new Uint16Array(dec(D.idx)), 1)); g.computeVertexNormals(); g.computeBoundingSphere();
-  return BA_GEO[v] = g;
+  return BA_GEO[v] = fitOut(g);
 }
 // a camo swatch as raw sRGB pixels (same blob generator as the uniforms)
 function baCamoPx(cols, scale, N) {
@@ -5334,34 +5401,49 @@ function loop(now) {
 // Soldier is fully dressed from the options (uniform, plate carrier + colour, helmet, balaclava, skin); SWAT is a fixed operator.
 // The pistol + rifle you pick are the two guns you carry. The soldier stands next to the options holding his rifle up.
 const LO_ROWS = [
-  { k: "char", label: "CHARACTER", opts: [["soldier", "SOLDIER"], ["swat", "SWAT"], ["swatc", "SWAT CAMO"]] },
+  { k: "char", label: "CHARACTER", opts: [["soldier", "SOLDIER"], ["swat", "SWAT"]] },
   { k: "uniform", label: "UNIFORM", soldier: 1, opts: [["ranger", "RANGER GREEN"], ["black", "BLACK"], ["multicam", "MULTICAM"], ["woodland", "WOODLAND"], ["desert", "DESERT"], ["acu", "ACU DIGITAL"], ["desdig", "DESERT DIGITAL"], ["urban", "URBAN"], ["fleck", "FLECKTARN"]] },
-  { k: "vest", label: "VEST", soldier: 1, opts: [["v6", "ASSAULT RIG"], ["v5", "PLATE CARRIER"], ["v3", "HEAVY REINFORCED"], ["vrf", "BREACHER CARRIER"], ["v7", "RECON CARRIER"], ["vls", "SCOUT CARRIER"], ["op", "OPERATOR CARRIER"], ["none", "NONE"]] },
+  { k: "swUni", label: "UNIFORM", swat: 1, opts: [["black", "BLACK"], ["camo", "SWAT CAMO"], ["multicam", "MULTICAM"], ["woodland", "WOODLAND"], ["desert", "DESERT"], ["urban", "URBAN"], ["fleck", "FLECKTARN"], ["acu", "ACU DIGITAL"], ["desdig", "DESERT DIGITAL"], ["ranger", "RANGER GREEN"], ["navy", "NAVY"], ["tan", "TAN"]] },
+  { k: "vest", label: "VEST", soldier: 1, opts: [["v6", "ASSAULT RIG"], ["v5", "PLATE CARRIER"], ["v3", "HEAVY REINFORCED"], ["vrf", "BREACHER CARRIER"], ["v7", "RECON CARRIER"], ["vls", "SCOUT CARRIER"], ["op", "OPERATOR CARRIER"], ["swat", "SWAT VEST"], ["none", "NONE"]] },
   { k: "vcol", label: "VEST COLOR", soldier: 1, opts: [["orig", "ORIGINAL"], ["black", "BLACK"], ["coyote", "COYOTE"], ["ranger", "RANGER GREEN"], ["tan", "TAN"], ["wolf", "WOLF GREY"], ["multicam", "MULTICAM"], ["woodland", "WOODLAND"], ["urban", "URBAN"]] },
-  { k: "helmet", label: "HELMET", soldier: 1, opts: [["helm", "TACTICAL + NVG"], ["helmt", "TACTICAL TAN + NVG"], ["cap", "PATROL CAP"], ["none", "NONE"]] },
+  { k: "helmet", label: "HELMET", soldier: 1, opts: [["helm", "SWAT HELMET + NVG"], ["cap", "PATROL CAP"], ["none", "NONE"]] },
+  { k: "gear", label: "GEAR COLOR", opts: [["black", "BLACK"], ["tan", "TAN"], ["coyote", "COYOTE"], ["ranger", "RANGER GREEN"], ["od", "OD GREEN"], ["wolf", "WOLF GREY"], ["navy", "NAVY"]] },
   { k: "face", label: "FACE", soldier: 1, opts: [["mask", "BALACLAVA"], ["bare", "NONE"]] },
   { k: "skin", label: "SKIN TONE", soldier: 1, opts: SOL_SKINS.map((c, i) => [String(i), "TONE " + (i + 1)]) },
   { k: "pistol", label: "PISTOL", opts: [["g17", "GLOCK 17"], ["m9", "M9"], ["p08", "P08 LUGER"]] },
   { k: "rifle", label: "ASSAULT", opts: [["ak", "AK-47"], ["m4", "M4"], ["mp5", "MP5"]] }
 ];
-const LO_DEF = { char: "soldier", uniform: "black", vest: "v6", vcol: "black", helmet: "helm", face: "mask", skin: "0", pistol: "g17", rifle: "ak" };
+const LO_DEF = { char: "soldier", uniform: "black", swUni: "black", vest: "v6", vcol: "black", helmet: "helm", gear: "black", face: "mask", skin: "0", pistol: "g17", rifle: "ak" };
 let LO = (() => { let v = {}; try { v = JSON.parse(localStorage.getItem("llLoadout") || "{}") || {}; } catch (e) {}
+  if (v.char === "swatc") { v.char = "swat"; v.swUni = "camo"; v.gear = "tan"; }       // older saves
+  if (v.helmet === "helmt") { v.helmet = "helm"; v.gear = v.gear || "tan"; }
   const o = Object.assign({}, LO_DEF); for (const r of LO_ROWS) if (r.opts.some(p => p[0] === v[r.k])) o[r.k] = v[r.k]; return o; })();
 function saveLO() { try { localStorage.setItem("llLoadout", JSON.stringify(LO)); } catch (e) {} }
-const loRowOn = r => !(r.soldier && LO.char !== "soldier") && !(r.k === "vcol" && (LO.vest === "none" || LO.vest === "op"));
+// which rows apply to the current pick (the others are hidden)
+const loRowOn = r => !(r.soldier && LO.char !== "soldier") && !(r.swat && LO.char !== "swat")
+  && !(r.k === "vcol" && (LO.vest === "none" || LO.vest === "op" || LO.vest === "swat"))
+  && !(r.k === "gear" && LO.char === "soldier" && LO.vest !== "swat" && LO.helmet !== "helm");
 
 // ---- tactical helmet: the SWAT model's own helmet + NVG, lifted off its head and fitted onto the soldier's
 const HELM_FIT = { s: 1.0, dy: 0.4, dz: 0.6 };
-const HELM_GEO = (() => {
+let HELM_GEO = null, HELM_FULL = false;
+function helmGeo() {
+  if (HELM_GEO && (HELM_FULL || !SWAT_PX.ok)) return HELM_GEO;
+  HELM_FULL = !!SWAT_PX.ok; return HELM_GEO = helmBuild(HELM_FULL);
+}
+function helmBuild(full) {
   const R = SWAT_RIG, g0 = R.geo.swat, pos = g0.attributes.position, nrm = g0.attributes.normal, uv = g0.attributes.uv, si = g0.attributes.skinIndex, sw = g0.attributes.skinWeight, idx = g0.index.array;
   const hB = R.BN.Head, tB = R.BN.HeadTop_End, Hs = R.BWP[hB], Ts = R.BWP[tB], cut = Hs.y + (Ts.y - Hs.y) * 0.5;
   const dom = v => { let b = 0, w = -1; for (let q = 0; q < 4; q++) { const x = sw.getComponent(v, q); if (x > w) { w = x; b = si.getComponent(v, q); } } return b; };
-  const ok = v => { const b = dom(v); return (b === hB || b === tB) && pos.getY(v) > cut; };
+  // with the gear mask read: every helmet / NVG triangle (the face and eyes share the atlas but are not gear); before that, the dome only
+  const gm = full && SWAT_PX.gearM.data, gear = (a, b, c) => { const u = (uv.getX(a) + uv.getX(b) + uv.getX(c)) / 3, w = (uv.getY(a) + uv.getY(b) + uv.getY(c)) / 3;
+    return gm[(Math.min(1023, Math.max(0, Math.floor((1 - w) * 1024))) * 1024 + Math.min(1023, Math.max(0, Math.floor(u * 1024)))) * 4] > 140; };
+  const ok = v => { const b = dom(v); return (b === hB || b === tB) && (full || pos.getY(v) > cut); };
   const gr = g0.groups.find(g => g.materialIndex === 1), map = new Map(), P = [], N = [], U = [], I = [];
   const Ho = SOL_RIG.BWP[SBN.head]; let top = -Infinity; { const hp = SOL_GEO.head.attributes.position; for (let v = 0; v < hp.count; v++) top = Math.max(top, hp.getY(v)); }
   const k = (top - Ho.y) / (Ts.y - Hs.y) * HELM_FIT.s;
   for (let t = gr.start; t < gr.start + gr.count; t += 3) {
-    const a = idx[t], b = idx[t + 1], c = idx[t + 2]; if (!ok(a) || !ok(b) || !ok(c)) continue;
+    const a = idx[t], b = idx[t + 1], c = idx[t + 2]; if (!ok(a) || !ok(b) || !ok(c) || (full && !gear(a, b, c))) continue;
     for (const v of [a, b, c]) {
       let o = map.get(v);
       if (o === undefined) { o = P.length / 3; map.set(v, o);
@@ -5372,7 +5454,134 @@ const HELM_GEO = (() => {
   }
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(N, 3));
   g.setAttribute("uv", new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeBoundingSphere(); return g;
-})();
+}
+// ---- SWAT recolours: the SWAT model's uniform (its camo cloth) and its gear (vest, helmet) repainted on canvases.
+// Which texels are cloth and which are gear comes from masks made off the model's own black / camo texture pairs.
+const SWAT_MASK = {"cloth": "data:image/png;base64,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", "gear": "data:image/png;base64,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"};
+const SWAT_PX = {};
+function swatImg(src, N) {
+  return new Promise(res => { const im = new Image(); im.onload = () => { const c = document.createElement("canvas"); c.width = c.height = N; const x = c.getContext("2d"); x.drawImage(im, 0, 0, N, N); res(x.getImageData(0, 0, N, N)); }; im.onerror = () => res(null); im.src = src; });
+}
+const SWAT_READY = Promise.all([
+  ...["body_black", "body_camo", "hg_black"].map(k => swatImg(SWAT_TEX[k], 1024).then(d => { SWAT_PX[k] = d; })),
+  swatImg(SWAT_MASK.cloth, 1024).then(d => { SWAT_PX.cloth = d; }), swatImg(SWAT_MASK.gear, 1024).then(d => { SWAT_PX.gearM = d; }),
+  swatImg(TAC_CAMO.acu, 256).then(d => { SWAT_PX.tacacu = d; }), swatImg(TAC_CAMO.des, 256).then(d => { SWAT_PX.tacdes = d; })
+]).then(() => { SWAT_PX.ok = !!(SWAT_PX.body_black && SWAT_PX.cloth); swatPaintAll(); });
+// uniform patterns and gear colours
+const SW_UNI = { black: null, camo: "orig", multicam: { cam: CAMO.multicam }, woodland: { cam: CAMO.woodland }, desert: { cam: CAMO.desert }, urban: { cam: CAMO.urban },
+  fleck: { cam: CAMO.flecktarn }, acu: { tac: "acu" }, desdig: { tac: "des" }, ranger: { col: "#4b5233" }, navy: { col: "#262d3d" }, tan: { col: "#9c8862" } };
+const GEAR_COL = { black: null, tan: "#9c8862", coyote: "#7a6649", ranger: "#4b5233", od: "#565a3a", wolf: "#6c6e6d", navy: "#2a3142" };
+// the SWAT model's vest: body triangles on the chest / belly / shoulders that are kit, not camo cloth
+let SWAT_VEST = null;
+function swatVest() {
+  if (SWAT_VEST || !SWAT_PX.ok) return SWAT_VEST;
+  const R = SWAT_RIG, g = R.geo.swat, pos = g.attributes.position, uv = g.attributes.uv, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, idx = g.index.array;
+  const ok = new Set(["Hips", "Spine", "Spine1", "LeftShoulder", "RightShoulder"].map(n => R.BN[n]));
+  const dom = v => { let b = 0, w = -1; for (let q = 0; q < 4; q++) { const x = sw.getComponent(v, q); if (x > w) { w = x; b = si.getComponent(v, q); } } return b; };
+  const cl = SWAT_PX.cloth.data, cloth = (u, v) => cl[(Math.min(1023, Math.max(0, Math.floor((1 - v) * 1024))) * 1024 + Math.min(1023, Math.max(0, Math.floor(u * 1024)))) * 4] / 255;
+  const hy = R.BWP[R.BN.Hips].y + 3, ny = R.BWP[R.BN.Neck].y + 4, gr = g.groups.find(x => x.materialIndex === 0), tris = [];
+  for (let t = gr.start; t < gr.start + gr.count; t += 3) {
+    const a = idx[t], b = idx[t + 1], c = idx[t + 2];
+    if (!ok.has(dom(a)) || !ok.has(dom(b)) || !ok.has(dom(c))) continue;
+    const cy = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3; if (cy < hy || cy > ny) continue;
+    const cu = (uv.getX(a) + uv.getX(b) + uv.getX(c)) / 3, cv = (uv.getY(a) + uv.getY(b) + uv.getY(c)) / 3;
+    if (cloth(cu, cv) > 0.4 || cloth(uv.getX(a), uv.getY(a)) > 0.6 || cloth(uv.getX(b), uv.getY(b)) > 0.6 || cloth(uv.getX(c), uv.getY(c)) > 0.6) continue;
+    tris.push(a, b, c);
+  }
+  // where the vest sits in the body texture (to dye it with the gear colour)
+  const cv = document.createElement("canvas"); cv.width = cv.height = 1024; const x = cv.getContext("2d");
+  x.fillStyle = x.strokeStyle = "#fff"; x.lineWidth = 3; x.lineJoin = "round";
+  for (let i = 0; i < tris.length; i += 3) { x.beginPath(); for (let k = 0; k < 3; k++) { const v = tris[i + k], px = uv.getX(v) * 1024, py = (1 - uv.getY(v)) * 1024; k ? x.lineTo(px, py) : x.moveTo(px, py); } x.closePath(); x.fill(); x.stroke(); }
+  return SWAT_VEST = { tris, uvMask: x.getImageData(0, 0, 1024, 1024).data };
+}
+// that vest, moved onto the soldier: each vertex follows its own SWAT bones to the matching soldier bones
+let SWAT_VEST_GEO = null;
+function swatVestGeo() {
+  if (SWAT_VEST_GEO) return SWAT_VEST_GEO;
+  const V = swatVest(); if (!V) return null;
+  const R = SWAT_RIG, g = R.geo.swat, pos = g.attributes.position, nrm = g.attributes.normal, uv = g.attributes.uv, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+  const MAP = { Hips: "pelvis", Spine: "spine_01", Spine1: "spine_02", Neck: "neck_01", LeftShoulder: "clavicle_l", RightShoulder: "clavicle_r", LeftArm: "upperarm_l", RightArm: "upperarm_r" };
+  // torso size of each model (body around the chest) for the scale
+  const box = (P, pick) => { const lo = new V3(1e9, 1e9, 1e9), hi = new V3(-1e9, -1e9, -1e9), v = new V3(); for (let i = 0; i < P.count; i++) if (pick(i)) { v.fromBufferAttribute(P, i); lo.min(v); hi.max(v); } return hi.sub(lo); };
+  const sB = box(pos, i => Math.abs(pos.getY(i) - 128) < 6), sp = SOL_GEO.shirt.attributes.position, oB = box(sp, i => Math.abs(sp.getY(i) - 132) < 6 && Math.abs(sp.getX(i)) < 22);
+  const ky = (SOL_RIG.BWP[SBN.neck_01].y - SOL_RIG.BWP[SBN.pelvis].y) / (R.BWP[R.BN.Neck].y - R.BWP[R.BN.Hips].y);
+  const K = new V3(clamp(oB.x / Math.max(1, sB.x), 0.8, 1.25), ky, clamp(oB.z / Math.max(1, sB.z), 0.8, 1.3));
+  const map = new Map(), P = [], N = [], U = [], I = [], p = new V3(), o = new V3();
+  for (const v of V.tris) {
+    let j = map.get(v);
+    if (j === undefined) {
+      j = P.length / 3; map.set(v, j); p.fromBufferAttribute(pos, v); o.set(0, 0, 0); let wt = 0;
+      for (let q = 0; q < 4; q++) {
+        const w = sw.getComponent(v, q); if (w <= 0) continue; const bn = R.names[si.getComponent(v, q)], sn = MAP[bn] || "spine_02", rb = R.BWP[R.BN[MAP[bn] ? bn : "Spine1"]];
+        o.x += (SOL_RIG.BWP[SBN[sn]].x + (p.x - rb.x) * K.x) * w; o.y += (SOL_RIG.BWP[SBN[sn]].y + (p.y - rb.y) * K.y) * w; o.z += (SOL_RIG.BWP[SBN[sn]].z + (p.z - rb.z) * K.z) * w; wt += w;
+      }
+      o.multiplyScalar(1 / (wt || 1)); P.push(o.x, o.y, o.z); N.push(nrm.getX(v), nrm.getY(v), nrm.getZ(v)); U.push(uv.getX(v), uv.getY(v));
+    }
+    I.push(j);
+  }
+  const G = new THREE.BufferGeometry(); G.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); G.setAttribute("normal", new THREE.Float32BufferAttribute(N, 3));
+  G.setAttribute("uv", new THREE.Float32BufferAttribute(U, 2)); G.setIndex(I); G.computeVertexNormals();
+  return SWAT_VEST_GEO = fitOut(G);
+}
+// paint one body / gear texture (the shading is the black original's, relative to its average in that region)
+const _sRGB = new THREE.Color();
+function meanLum(B, M) { let s = 0, n = 0; for (let i = 0; i < B.length; i += 16) if (M[i] > 128) { s += (B[i] * 0.3 + B[i + 1] * 0.59 + B[i + 2] * 0.11) / 255; n++; } return n ? s / n : 0.18; }
+function swatPaintBody(cv, uni, gear) {
+  const B = SWAT_PX.body_black.data, Cm = SWAT_PX.body_camo.data, M = SWAT_PX.cloth.data, VM = gear !== "black" && swatVest() ? SWAT_VEST.uvMask : null;
+  const x = cv.getContext("2d"), img = x.createImageData(1024, 1024), o = img.data, U = SW_UNI[uni];
+  let pat = null, pN = 256, col = null;
+  if (U && U.cam) { pat = cached("swPat" + U.cam.key, () => baCamoPx(U.cam.cols, U.cam.scale * 0.8, 256)); }
+  else if (U && U.tac) { const d = SWAT_PX["tac" + U.tac]; if (d) { pat = new Uint8ClampedArray(256 * 256 * 3); for (let i = 0; i < 256 * 256; i++) { pat[i * 3] = d.data[i * 4]; pat[i * 3 + 1] = d.data[i * 4 + 1]; pat[i * 3 + 2] = d.data[i * 4 + 2]; } } }
+  else if (U && U.col) { _sRGB.set(U.col); col = [_sRGB.r * 255, _sRGB.g * 255, _sRGB.b * 255]; }
+  let gc = null; if (VM) { _sRGB.set(GEAR_COL[gear]); gc = [_sRGB.r * 255, _sRGB.g * 255, _sRGB.b * 255]; }
+  const lum = i => (B[i] * 0.3 + B[i + 1] * 0.59 + B[i + 2] * 0.11) / 255;
+  const mC = SWAT_PX.mC || (SWAT_PX.mC = meanLum(B, M)), mV = VM ? SWAT_PX.mV || (SWAT_PX.mV = meanLum(B, VM)) : 1;
+  for (let y = 0; y < 1024; y++) for (let xx = 0; xx < 1024; xx++) {
+    const i = (y * 1024 + xx) * 4, m = M[i] / 255; let r = B[i], g = B[i + 1], b = B[i + 2];
+    if (m > 0 && U) {
+      let pr, pg, pb;
+      if (U === "orig") { pr = Cm[i]; pg = Cm[i + 1]; pb = Cm[i + 2]; }
+      else { const sh = clamp(lum(i) / mC, 0.5, 1.5) * 0.9;
+        if (pat) { const k = ((y & 255) * 256 + (xx & 255)) * 3; pr = pat[k] * sh; pg = pat[k + 1] * sh; pb = pat[k + 2] * sh; } else { pr = col[0] * sh; pg = col[1] * sh; pb = col[2] * sh; } }
+      r += (pr - r) * m; g += (pg - g) * m; b += (pb - b) * m;
+    }
+    if (VM && VM[i] > 0 && m < 1) { const k = VM[i] / 255 * (1 - m), sh = clamp(lum(i) / mV, 0.35, 1.8);
+      r += (gc[0] * sh - r) * k; g += (gc[1] * sh - g) * k; b += (gc[2] * sh - b) * k; }
+    o[i] = r; o[i + 1] = g; o[i + 2] = b; o[i + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+}
+function swatPaintGear(cv, gear) {
+  const B = SWAT_PX.hg_black.data, M = SWAT_PX.gearM.data, x = cv.getContext("2d"), img = x.createImageData(1024, 1024), o = img.data;
+  _sRGB.set(GEAR_COL[gear]); const gc = [_sRGB.r * 255, _sRGB.g * 255, _sRGB.b * 255], mG = SWAT_PX.mG || (SWAT_PX.mG = meanLum(B, M));
+  for (let i = 0; i < o.length; i += 4) {
+    const m = M[i] / 255, sh = clamp((B[i] * 0.3 + B[i + 1] * 0.59 + B[i + 2] * 0.11) / 255 / mG, 0.3, 2);
+    o[i] = B[i] + (gc[0] * sh - B[i]) * m; o[i + 1] = B[i + 1] + (gc[1] * sh - B[i + 1]) * m; o[i + 2] = B[i + 2] + (gc[2] * sh - B[i + 2]) * m; o[i + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+}
+// materials for a SWAT look; the canvases are painted as soon as the source textures have been read
+const SW_TEX = new Map(), SW_JOBS = [];
+function swatTex(key, paint) {
+  if (SW_TEX.has(key)) return SW_TEX.get(key);
+  const cv = document.createElement("canvas"); cv.width = cv.height = 1024; const ctx = cv.getContext("2d"); ctx.fillStyle = "#2a2b2e"; ctx.fillRect(0, 0, 1024, 1024);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; SW_TEX.set(key, t);
+  const job = () => { paint(cv); t.needsUpdate = true; };
+  if (SWAT_PX.ok) job(); else SW_JOBS.push(job);
+  return t;
+}
+function swatPaintAll() { if (!SWAT_PX.ok) return; for (const j of SW_JOBS.splice(0)) j(); if (state === "loadout") loBuildPreview(); }
+function swatMats(uni, gear) {
+  if (uni === "black" && gear === "black") return SWAT_MATS.black;
+  if (uni === "camo" && gear === "tan") return SWAT_MATS.camo;
+  return solMat("swat" + uni + gear, () => {
+    const b0 = SWAT_MATS.black[0], g0 = SWAT_MATS.black[1];
+    const body = new THREE.MeshStandardMaterial({ name: "swatBody", map: swatTex("b" + uni + gear, cv => swatPaintBody(cv, uni, gear)), normalMap: b0.normalMap, roughness: 0.88, metalness: 0 });
+    const gearM = gear === "black" ? g0 : gear === "tan" ? SWAT_MATS.camo[1] : new THREE.MeshStandardMaterial({ name: "swatGear", map: swatTex("g" + gear, cv => swatPaintGear(cv, gear)), normalMap: g0.normalMap, roughnessMap: g0.roughnessMap, roughness: 1, metalness: 0.05 });
+    return [body, gearM, SWAT_MATS.black[2]];
+  });
+}
+function swatVestMat(gear) { return solMat("swVest" + gear, () => { const m = swatMats("black", gear)[0].clone(); m.side = THREE.DoubleSide; return m; }); }
 function addRigid(sol, geo, mat, bone, armor) {
   const bi = SBN[bone], m = new THREE.Mesh(geo, mat); m.matrixAutoUpdate = false; m.matrix.copy(SOL_INV[bi]); m.castShadow = m.receiveShadow = true; m.frustumCulled = false;
   m.userData.armor = !!armor; sol.bones[bi].add(m); sol.extra.push(m); return m;
@@ -5395,7 +5604,7 @@ function loUniform(u) {
 }
 // the soldier kit for a loadout. fp: the first-person copy (no head / arms / headgear; the vest cut below the collar)
 function loKit(L, fp) {
-  if (L.char !== "soldier") return { rig: SWAT_RIG, parts: { swat: L.char === "swatc" ? SWAT_MATS.camo : SWAT_MATS.black } };
+  if (L.char !== "soldier") return { rig: SWAT_RIG, parts: { swat: swatMats(L.swUni, L.gear) } };
   const skin = SOL_SKINS[+L.skin] || SOL_SKINS[0], [shirt, pants] = loUniform(L.uniform), mask = L.face === "mask";
   const boot = L.uniform === "desert" || L.uniform === "desdig" ? "#7a6146" : "#1b1a19";
   const parts = { shirt, pants, boots: solMat("boot" + boot, () => new THREE.MeshStandardMaterial({ color: boot, roughness: 0.62, normalMap: poreTex, normalScale: new THREE.Vector2(0.3, 0.3) })) };
@@ -5406,9 +5615,10 @@ function loKit(L, fp) {
   }
   const extra = sol => {
     if (L.vest === "op") { const g = fp ? plCutGeo(skinLikeTorso(vmGeo("vest"))) : vmGeo("vest"); wearSkinned(sol, g, VM_MAT.vest); }
+    else if (L.vest === "swat") { const g0 = swatVestGeo(); if (g0) wearSkinned(sol, fp ? plCutGeo(skinLikeTorso(g0)) : g0, swatVestMat(L.gear)); }
     else if (L.vest !== "none") { const g = fp ? plCutGeo(skinLikeTorso(baGeo(L.vest))) : baGeo(L.vest); wearSkinned(sol, g, baMat(L.vest, L.vcol === "orig" ? null : L.vcol)); }
     if (fp) return;
-    if (L.helmet === "helm" || L.helmet === "helmt") addRigid(sol, HELM_GEO, (L.helmet === "helmt" ? SWAT_MATS.camo : SWAT_MATS.black)[1], "head", true);
+    if (L.helmet === "helm") addRigid(sol, helmGeo(), swatMats("black", L.gear)[1], "head", true);
     if (mask) addRigid(sol, vmGeo("mask"), VM_MAT.mask, VM_FIT.mask.bone, false);
   };
   return { rig: fp ? PL_SOL_RIG : SOL_RIG, parts, skin, extra };
@@ -5434,7 +5644,7 @@ function applyLoadout(boot) {
     const k = loKit(LO, true); plSol = buildSoldier(k, false); k.extra(plSol);
     const ks = loKit(LO, false); plShadow = buildSoldier(ks, false); ks.extra(plShadow);
   } else {
-    const mats = (LO.char === "swatc" ? SWAT_MATS.camo : SWAT_MATS.black).map(m => cached("plds" + m.uuid, () => { const c = m.clone(); c.side = THREE.DoubleSide; return c; }));
+    const mats = swatMats(LO.swUni, LO.gear).map(m => cached("plds" + m.uuid, () => { const c = m.clone(); c.side = THREE.DoubleSide; return c; }));
     plSol = buildSoldier({ rig: Object.assign({}, SWAT_RIG, { geo: { swat: PL_GEO } }), parts: { swat: mats } }, false);
     plShadow = buildSoldier({ rig: SWAT_RIG, parts: { swat: [plBodyShadowMat, plBodyShadowMat, plBodyShadowMat] } }, false);
   }
@@ -5442,7 +5652,8 @@ function applyLoadout(boot) {
   plShadow.group.traverse(m => { if (m.isMesh) { m.material = Array.isArray(m.material) ? m.material.map(() => plBodyShadowMat) : plBodyShadowMat; m.castShadow = true; m.receiveShadow = false; } });
   scene.add(plSol.group, plShadow.group); plBody.sol = plSol;
   // first-person sleeves match the uniform (SWAT: black)
-  const sl = LO.char === "soldier" ? loUniform(LO.uniform)[2] : LO.char === "swatc" ? { color: "#6d6450" } : { color: "#2c2d31" };
+  const su = LO.swUni, sl = LO.char === "soldier" ? loUniform(LO.uniform)[2] : su === "black" ? { color: "#2c2d31" } : su === "camo" ? { camo: CAMO.multicam }
+    : su === "navy" ? { color: "#262d3d" } : su === "tan" ? { color: "#9c8862" } : loUniform(su)[2];
   const map = sl.camo ? camoTex(sl.camo.cols, sl.camo.scale, sl.camo.key) : sl.tac ? tacCamo(sl.tac) : null;
   const rep = map && cached("fpSl" + map.uuid, () => { const t = map.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 4); t.needsUpdate = true; return t; });
   for (const m of [M.sleeve, ...FP_SLEEVES]) { m.map = map ? (m === M.sleeve ? map : rep) : (m === M.sleeve ? fabricNoise : null); m.color.set(map ? "#ffffff" : sl.color === "#232427" ? "#2c2d31" : sl.color); m.needsUpdate = true; }
@@ -5552,13 +5763,14 @@ function loRender() {
 function loDraw() {
   const box = $("loRows"); box.innerHTML = "";
   LO_ROWS.forEach((r, i) => {
-    const on = loRowOn(r), val = r.opts.find(p => p[0] === LO[r.k]);
-    const d = document.createElement("div"); d.className = "loRow" + (i === loSel ? " sel" : "") + (on ? "" : " off");
-    d.innerHTML = `<span class="k">${r.label}</span><button class="arr" data-d="-1">◀</button><span class="v">${on ? val[1] : r.soldier ? "PRESET" : "—"}</span><button class="arr" data-d="1">▶</button>`;
+    if (!loRowOn(r)) return;
+    const val = r.opts.find(p => p[0] === LO[r.k]);
+    const d = document.createElement("div"); d.className = "loRow" + (i === loSel ? " sel" : "");
+    d.innerHTML = `<span class="k">${r.label}</span><button class="arr" data-d="-1">◀</button><span class="v">${val[1]}</span><button class="arr" data-d="1">▶</button>`;
     d.addEventListener("click", e => { const b = e.target.closest(".arr"); loSel = i; if (b) loChange(i, +b.dataset.d); else if (e.target.classList.contains("v")) loChange(i, 1); else loDraw(); });
     box.appendChild(d);
   });
-  $("loName").textContent = LO.char === "soldier" ? "SOLDIER · CUSTOM" : LO.char === "swat" ? "SWAT · PRESET" : "SWAT CAMO · PRESET";
+  $("loName").textContent = LO.char === "soldier" ? "SOLDIER · CUSTOM" : "SWAT · CUSTOM";
 }
 function loChange(i, d) {
   const r = LO_ROWS[i]; if (!loRowOn(r)) return;
@@ -5620,7 +5832,7 @@ state = "menu"; setFocus(0);
 $("loading").classList.add("hidden");
 requestAnimationFrame(loop);
 
-window.__bc = { get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, VM_FIT, VM_GEO, SOL_GEO, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
+window.__bc = { get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, VM_FIT, VM_GEO, SOL_GEO, SOL_RIG, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
   wallHoles, audio: { get AC() { return AC; }, shotBuf, shotBufs, foleySet, foleyBufs, FOLEY }, setFx(v) { fx = v; } };
 </script>
 <script type="text/plain" id="cannon-lib">/* cannon-es 0.20.0 (MIT License, Copyright (c) 2015 cannon.js Authors, pmndrs) */
