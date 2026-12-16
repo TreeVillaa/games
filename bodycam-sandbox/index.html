@@ -3758,7 +3758,8 @@ scene.add(plSol.group, plShadow.group);
 const plBody = { p: new Float32Array(NP * 3), L: REST.map(() => new V3()), s: 1, alive: false, headYaw: 0, yaw: 0, pos: new V3(), hdir: [new V3(0, -1, 0), new V3(0, -1, 0)],
   fwd: new V3(), origin: new V3(), bx: new V3(), by: new V3(), bz: new V3(), parts: buildProxies().parts, walkV: new V3(), walkK: 0, walkU: 0, bobY: 0, byaw: 0,
   get: NPC.prototype.get, frame: NPC.prototype.frame, walkPose: NPC.prototype.walkPose, place: NPC.prototype.place, sol: plSol };
-const PL_LEGS = 0.32, PL_BACK = 0.06, PL_BACK_DOWN = 0.24;   // the body sits this far behind the eyes, so looking down shows the vest and legs, not the inside of the chest
+const PL_LEGS = 0.4, PL_BACK = 0.06, PL_BACK_DOWN = 0.32;   // the body sits this far behind the eyes, so looking down shows the vest and legs, not the inside of the chest
+let plStanceDrop = 0;
 function updatePlayerBody(dt, lth) {
   const B = plBody, show = state !== "dead" && state !== "menu";
   plSol.group.visible = plShadow.group.visible = show; if (!show) return;
@@ -3769,6 +3770,9 @@ function updatePlayerBody(dt, lth) {
   const back = PL_BACK + clamp(-player.pitch - 0.25, 0, 1) * PL_BACK_DOWN;   // looking down, the eyes are out over the chest, so you see down your front to your boots
   B.pos.set(player.pos.x - fx * back, player.pos.y, player.pos.z - fz * back);
   const L = B.L; for (let i = 0; i < NP; i++) L[i].set(REST[i][0], REST[i][1], REST[i][2]);
+  // the same combat stance as the soldiers: soft knees holstered, a fighting crouch with the gun up and deeper when aiming
+  B.ai = B.ai || { aimK: 0 }; B.ai.aimK = W.holstered ? 0 : 0.35 + 0.65 * W.aim; B.hurt = null;
+  NPC.prototype.stancePose.call(B, dt); plStanceDrop = 0.085 * B.stK * 0.85;
   // walking: velocity into body space
   const vx = player.vel.x, vz = player.vel.z, spd = Math.hypot(vx, vz);
   B.walkV.set(vx * c - vz * sn, 0, vx * sn + vz * c);
@@ -5060,6 +5064,7 @@ function step(dt) {
   camera.position.y += rec.camY * 0.9 + vmS.stepY;
   camera.position.x += Math.cos(player.yaw) * Math.sin(lth) * LL; camera.position.z -= Math.sin(player.yaw) * Math.sin(lth) * LL;
   camera.position.y -= (1 - Math.cos(lth)) * LL;
+  camera.position.y -= plStanceDrop;   // your eyes sink with your stance
   camera.rotation.z -= lth * 0.45;
   if (state === "dead") {   // you go down: the camera drops to the floor and rolls onto its side
     life.deadT += dt; const k = smooth(clamp(life.deadT / 0.9, 0, 1));
