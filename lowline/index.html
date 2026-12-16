@@ -66,8 +66,6 @@
   #tSprint.on { background: rgba(80,200,255,.4); border-color: #7fd8ff; }
   .tb.lean.on { background: rgba(255,210,63,.42); border-color: #ffd23f; }
   #tAim.on { background: rgba(255,210,63,.42); border-color: #ffd23f; }
-  #tLight { width: 44px; height: 44px; border-radius: 12px; font-size: 20px; right: calc(max(12px, env(safe-area-inset-right)) + 252px); top: max(10px, env(safe-area-inset-top)); }
-  #tLight.on { background: rgba(255,240,180,.4); border-color: #fff3b0; }
   #tReload { width: 62px; height: 62px; right: calc(max(22px, env(safe-area-inset-right)) + 18px); bottom: calc(max(34px, env(safe-area-inset-bottom)) + 112px); }
   #tNpc { width: auto; height: 44px; padding: 0 14px; border-radius: 12px; right: calc(max(12px, env(safe-area-inset-right)) + 58px); top: max(10px, env(safe-area-inset-top)); }
   #tClear { width: auto; height: 44px; padding: 0 12px; border-radius: 12px; right: calc(max(12px, env(safe-area-inset-right)) + 166px); top: max(10px, env(safe-area-inset-top)); }
@@ -162,7 +160,6 @@
   <div class="tb" id="tFire">FIRE</div>
   <div class="tb" id="tAim">AIM</div>
   <div class="tb" id="tReload">R</div>
-  <div class="tb" id="tLight">🔦</div>
   <div class="tb" id="tSwap">⇄ AK</div>
   <div class="tb" id="tHol">DRAW</div>
   <div class="tb" id="tCancel">✕</div>
@@ -180,12 +177,11 @@
   <div class="sub">Two maps: a flat steel sandbox, or an abandoned house on an overgrown lot (tap MAP to change). Pick your character, kit, pistol and assault rifle on the loadout screen, then switch between the two guns any time. The soldiers are armed: they leave you alone while your gun is holstered and open fire the moment you draw. They can't kill you.</div>
   <button class="btn" id="playBtn">PLAY</button>
   <button class="btn alt" id="mapBtn2">MAP: SANDBOX</button>
-  <button class="btn alt" id="wxBtn2">WEATHER: CLEAR</button>
   <button class="btn alt" id="dieBtn2">DIE TO NPCs: OFF</button>
   <button class="btn alt" id="blurBtn2">FACE BLUR: ON</button>
-  <div class="hint">👆 Touch: left side moves, drag right side to look, <b>FIRE</b>, <b>AIM</b>, <b>R</b> reload, <b>DRAW</b>/<b>HOLSTER</b> your gun, <b>⇄</b> switch gun, <b>◣ ◢</b> lean, <b>SPRINT</b> (push the stick forward), <b>＋ NPC</b> to place people, <b>🔦</b> weapon light</div>
-  <div class="hint">🎮 Controller: left stick move, right stick look, <b>A</b>/<b>RT</b> shoot, <b>LT</b> aim, <b>X</b> reload, <b>B</b> switch pistol / rifle, <b>LB</b>/<b>RB</b> lean, click <b>L3</b> sprint, <b>Y</b> place NPC (<b>X</b> while placing: SWAT / soldier), click <b>R3</b> draw / holster, <b>View</b> weapon light (hold: clear NPCs), <b>Start</b> pause. Press <b>A</b> to start.</div>
-  <div class="hint">⌨️ Keyboard: WASD, mouse, click shoot (hold for full auto on the AK), right-click aim, R reload, H draw / holster, 1/2 or wheel switch gun, Shift sprint, Q/E lean, F place NPC, C clear, L weapon light</div>
+  <div class="hint">👆 Touch: left side moves, drag right side to look, <b>FIRE</b>, <b>AIM</b>, <b>R</b> reload, <b>DRAW</b>/<b>HOLSTER</b> your gun, <b>⇄</b> switch gun, <b>◣ ◢</b> lean, <b>SPRINT</b> (push the stick forward), <b>＋ NPC</b> to place people</div>
+  <div class="hint">🎮 Controller: left stick move, right stick look, <b>A</b>/<b>RT</b> shoot, <b>LT</b> aim, <b>X</b> reload, <b>B</b> switch pistol / rifle, <b>LB</b>/<b>RB</b> lean, click <b>L3</b> sprint, <b>Y</b> place NPC (<b>X</b> while placing: SWAT / soldier), click <b>R3</b> draw / holster, <b>View</b> clear, <b>Start</b> pause. Press <b>A</b> to start.</div>
+  <div class="hint">⌨️ Keyboard: WASD, mouse, click shoot (hold for full auto on the AK), right-click aim, R reload, H draw / holster, 1/2 or wheel switch gun, Shift sprint, Q/E lean, F place NPC, C clear</div>
 </div>
 
 <div id="loadout" class="hidden">
@@ -205,7 +201,6 @@
   <button class="btn" id="resumeBtn">RESUME</button>
   <button class="btn alt" id="loadBtn">LOADOUT</button>
   <button class="btn alt" id="mapBtn">MAP: SANDBOX</button>
-  <button class="btn alt" id="wxBtn">WEATHER: CLEAR</button>
   <button class="btn alt" id="dieBtn">DIE TO NPCs: OFF</button>
   <button class="btn alt" id="fxBtn">BODYCAM LENS: ON</button>
   <button class="btn alt" id="blurBtn">FACE BLUR: ON</button>
@@ -565,46 +560,10 @@ const bloodTex = bloodTexL(BLOOD_TEX.col, true), bloodAlpha = bloodTexL(BLOOD_TE
 // which map: the steel sandbox or the abandoned house (chosen in the menu, remembered between visits)
 const MAPS = ["sandbox", "house"], MAP_NAMES = { sandbox: "SANDBOX", house: "HOUSE" };
 const MAP = (() => { let m = null; try { m = new URLSearchParams(location.search).get("map") || localStorage.getItem("bcMap"); } catch (e) {} return MAPS.includes(m) ? m : "sandbox"; })();
-// weather / time of day (chosen in the menu, remembered; switches live - nothing reloads)
-const WXS = ["clear", "overcast", "rain", "night"], WX_NAMES = { clear: "CLEAR", overcast: "OVERCAST", rain: "RAIN", night: "NIGHT" };
-let WX = (() => { let w = null; try { w = new URLSearchParams(location.search).get("wx") || localStorage.getItem("bcWx"); } catch (e) {} return WXS.includes(w) ? w : "clear"; })();
-// cloud: overcast amount, dark: how heavy the cloud is, night; fog density + colour; sun (moon) / sky light / reflections
-const WX_P = {
-  clear:    { cloud: 0, dark: 0, night: 0, fog: 0.0031, fogC: [0.7, 0.76, 0.84], sun: 3.1, sunC: 0xfff1de, hemi: 0.35, env: 0.85, wet: 0 },
-  overcast: { cloud: 1, dark: 0.15, night: 0, fog: 0.0062, fogC: [0.6, 0.63, 0.67], sun: 0.75, sunC: 0xe8ecf2, hemi: 1.05, env: 0.95, wet: 0 },
-  rain:     { cloud: 1, dark: 0.55, night: 0, fog: 0.0115, fogC: [0.43, 0.46, 0.5], sun: 0.32, sunC: 0xdfe6ee, hemi: 0.9, env: 0.75, wet: 1 },
-  night:    { cloud: 0.35, dark: 0, night: 1, fog: 0.0075, fogC: [0.016, 0.018, 0.026], sun: 0.13, sunC: 0x9db3ff, hemi: 0.05, env: 0.07, wet: 0 },
-};
-let WXP = WX_P[WX];
-// house interior (for rain / puddles / dust / sound); the sandbox has no roof anywhere
+// the weather: overcast and foggy - a low grey sky, soft shadowless light, haze that swallows the distance
+const WXP = { cloud: 1, dark: 0.15, night: 0, fog: 0.0062, fogC: [0.6, 0.63, 0.67], sun: 0.75, sunC: 0xe8ecf2, hemi: 1.05, env: 0.95 };
+// house interior (for the dust); the sandbox has no roof anywhere
 const ROOF = MAP === "house" ? { x0: -6.4, x1: 6.45, z0: -17.5, z1: -9.0, y1: 7.5 } : { x0: 0, x1: 0, z0: 0, z1: 0, y1: -100 };
-const underRoof = (x, y, z) => x > ROOF.x0 && x < ROOF.x1 && z > ROOF.z0 && z < ROOF.z1 && y < ROOF.y1;
-// rain: every lit surface out in the open gets wet - darker, glossier, and pools of standing water on the ground
-// how wet everything is: one value shared by every lit material (a typed array is handed to each material's copy of the
-// uniforms by reference, so setting it here reaches them all - switching weather never rebuilds a shader)
-const WX_WET = new Float32Array(1);
-for (const k of ["standard", "physical"]) THREE.ShaderLib[k].uniforms.wxWet = { value: WX_WET };
-{
-  THREE.ShaderChunk.lights_pars_begin = "uniform float wxWet[1];\n" + THREE.ShaderChunk.lights_pars_begin;
-  THREE.ShaderChunk.common += `
-    float wxH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-    float wxN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
-      return mix(mix(wxH(i), wxH(i+vec2(1,0)), f.x), mix(wxH(i+vec2(0,1)), wxH(i+vec2(1,1)), f.x), f.y); }`;
-  THREE.ShaderChunk.lights_physical_fragment = `
-    if (wxWet[0] > 0.0) { vec3 wN = normalize((vec4(normal, 0.0) * viewMatrix).xyz), wP = cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz;
-      float roofd = (wP.x > ${ROOF.x0.toFixed(2)} && wP.x < ${ROOF.x1.toFixed(2)} && wP.z > ${ROOF.z0.toFixed(2)} && wP.z < ${ROOF.z1.toFixed(2)} && wP.y < ${ROOF.y1.toFixed(2)}) ? 0.0 : 1.0;
-      float wet = (0.3 + 0.7 * clamp(wN.y, 0.0, 1.0)) * roofd * wxWet[0];
-      float pn = wxN(wP.xz * 0.33) * 0.6 + wxN(wP.xz * 1.4 + 7.0) * 0.4;
-      float pud = 0.0;
-      #ifndef USE_SKINNING
-      pud = smoothstep(0.64, 0.7, pn) * step(0.88, wN.y) * step(wP.y, 0.3) * roofd * wxWet[0];
-      #endif
-      float damp = wet * (0.75 + 0.25 * smoothstep(0.3, 0.6, pn));
-      diffuseColor.rgb *= mix(1.0, 0.58, damp * 0.85) * mix(1.0, 0.4, pud);
-      roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.38, damp); roughnessFactor = mix(roughnessFactor, 0.035, pud);
-      normal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), pud * 0.9)); }
-  ` + THREE.ShaderChunk.lights_physical_fragment;
-}
 const ground = makeGroundTextures();
 const stippleTex = makeStipple();
 const clothTex = makeCloth();
@@ -612,7 +571,7 @@ const clothTex = makeCloth();
 // ---------------------------------------------------------------- sky, light, ground
 const sunDir = new V3();
 const setSunDir = night => { const el = night ? 0.62 : 0.92, az = night ? -0.9 : 0.62; sunDir.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)).normalize(); };
-setSunDir(WX === "night");
+setSunDir(false);
 const SKY_U = { uWC: { value: 0 }, uWD: { value: 0 }, uWN: { value: 0 }, uHZ: { value: new THREE.Color() } };
 const HOR = new THREE.Color().setRGB(0.66, 0.78, 0.95);
 function skyMaterial(envMode) {
@@ -648,17 +607,6 @@ function skyMaterial(envMode) {
         float on = fbm(uv * 0.55 + vec2(uTime * 0.012, uTime * 0.005)), on2 = fbm(uv * 1.7 - vec2(uTime * 0.02, 0.0));
         vec3 oc = mix(vec3(0.62, 0.65, 0.69), vec3(0.5, 0.53, 0.58), pow(h, 0.6)) * (0.82 + 0.3 * on - 0.12 * on2) * (1.0 - 0.45 * WD) + vec3(0.12, 0.11, 0.09) * pow(s, 6.0) * (1.0 - WD);
         col = mix(col, oc, WC);
-        // night: deep blue-black, stars, the moon, a sodium glow of town lights on the horizon and thin cloud over it all
-        if (WN > 0.5) {
-          vec3 nc = mix(vec3(0.016, 0.02, 0.034), vec3(0.003, 0.005, 0.013), pow(h, 0.5)) + vec3(0.06, 0.035, 0.015) * pow(1.0 - h, 6.0);
-          vec2 sp = vec2(atan(d.z, d.x) * 300.0, asin(clamp(d.y, -1.0, 1.0)) * 300.0); vec2 sc = floor(sp);
-          float hs = hash(sc), st = step(0.994, hs) * (hs - 0.994) * 170.0 * smoothstep(0.6, 0.1, length(fract(sp) - 0.5) * 2.0) * smoothstep(0.03, 0.3, d.y);
-          nc += vec3(0.8, 0.85, 1.0) * st * 1.6;
-          nc += vec3(0.7, 0.78, 1.0) * (smoothstep(0.99935, 0.9996, s) * (2.6 - 0.8 * noise(d.xz * 900.0)) + pow(s, 400.0) * 0.4 + pow(s, 30.0) * 0.04);
-          float nCl = smoothstep(0.45, 0.85, n) * smoothstep(0.02, 0.2, d.y) * WC * 1.6;
-          nc = mix(nc, vec3(0.02, 0.022, 0.03) + vec3(0.05, 0.055, 0.07) * pow(s, 8.0), clamp(nCl, 0.0, 0.9));
-          col = nc;
-        }
         ${envMode ? "if (d.y < 0.0) col = mix(WC + WN > 0.0 ? HZ : hor, vec3(0.30, 0.30, 0.31) * (1.0 - 0.95 * WN) * (1.0 - 0.4 * WD), smoothstep(0.0, -0.12, d.y));" : "if (d.y < 0.0) col = WC + WN > 0.0 ? HZ : hor;"}
         // the horizon melts into the haze so the far hills sit in the same air as the sky
         col = mix(col, HZ, (WC * 0.8 + WN * 0.6) * smoothstep(0.12, 0.0, d.y) * step(0.0, d.y));
@@ -2533,151 +2481,31 @@ function buildBackdrop() {
 }
 const BACKDROP = buildBackdrop();
 
-// ---------------------------------------------------------------- weapon light: a real spot light with a cookie (hot centre, soft
-// spill, the faint ring a reflector throws) and its own shadows, so walls, door frames and people cast them in the beam
-const FLASH = (() => {
-  const cookie = canvasTex(128, (g, N) => {
-    g.fillStyle = "#000"; g.fillRect(0, 0, N, N);
-    const r = g.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2);
-    r.addColorStop(0, "#fff"); r.addColorStop(0.16, "#f4f4f4"); r.addColorStop(0.3, "#8a8a8a"); r.addColorStop(0.42, "#a5a5a5"); r.addColorStop(0.5, "#4a4a4a"); r.addColorStop(0.85, "#191919"); r.addColorStop(1, "#000");
-    g.fillStyle = r; g.fillRect(0, 0, N, N);
-  });
-  const L = new THREE.SpotLight(0xf3f6ff, 0, 55, 0.5, 0.45, 2);
-  L.position.set(0.1, -0.1, 0); L.target.position.set(0.1, -0.12, -6); camera.add(L, L.target);
-  L.castShadow = true; L.map = cookie; L.shadow.mapSize.set(512, 512); L.shadow.bias = -0.0006; L.shadow.normalBias = 0.03;
-  L.shadow.camera.near = 0.85; L.shadow.camera.far = 40;   // starts past the gun, so the gun itself never shadows the beam
-  L.shadow.autoUpdate = false;
-  let on = false;
-  const set = v => { on = v; L.intensity = v ? 42 : 0; L.shadow.autoUpdate = v; if (!v) L.shadow.needsUpdate = false;
-    const b = document.getElementById("tLight"); if (b) b.classList.toggle("on", v); if (AC) tone(AC.currentTime, 0.03, 2400, 1800, 0.05, "square"); };
-  return { L, set, toggle: () => set(!on), get on() { return on; } };
-})();
-
-// ---------------------------------------------------------------- night lamps: a sodium floodlight over the yard, the porch light at the house
-// (always there, so switching to night never changes the light count = no shader rebuild; lit only at night)
-const LAMPS = { lights: [], glow: [] };
-{
-  if (MAP === "house") {
-    const pl = new THREE.PointLight(0xffc27a, 0, 14, 2); pl.position.set(1.6, 2.65, -8.3); scene.add(pl); pl.userData.on = 9; LAMPS.lights.push(pl);
-    const bm = new THREE.MeshBasicMaterial({ color: 0xffd9a0 }); bm.userData.on = new THREE.Color(0xffd9a0).multiplyScalar(40);
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), bm); bulb.position.copy(pl.position); scene.add(bulb); LAMPS.glow.push(bm);
-  } else {
-    const mx = 30, mz = -34;
-    const mast = new THREE.Group(); mast.position.set(mx, 0, mz);
-    const steel = new THREE.MeshStandardMaterial({ color: 0x6f7173, roughness: 0.6, metalness: 0.6 });
-    mast.add(new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.26, 15, 8).translate(0, 7.5, 0), steel));
-    const head = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.3, 0.7), steel); head.position.set(0, 15, 0); mast.add(head);
-    const lm = new THREE.MeshBasicMaterial({ color: 0x9a8a70, side: THREE.DoubleSide }); lm.userData.on = new THREE.Color(0xffb45a).multiplyScalar(60); LAMPS.glow.push(lm);
-    const lens = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.55), lm);
-    lens.rotation.x = Math.PI / 2; lens.position.set(0, 14.84, 0); mast.add(lens); scene.add(mast);
-    const sl = new THREE.SpotLight(0xffb764, 0, 0, 0.62, 0.7, 2); sl.userData.on = 1400; LAMPS.lights.push(sl); sl.position.set(mx, 14.8, mz); sl.target.position.set(0, 0, -6);
-    sl.castShadow = true; sl.shadow.mapSize.set(1024, 1024); sl.shadow.bias = -0.0004; sl.shadow.normalBias = 0.03; sl.shadow.camera.near = 5; sl.shadow.camera.far = 90;
-    scene.add(sl, sl.target);
-  }
-  for (const m of LAMPS.glow) m.userData.off = m.color.clone();
-}
-
-// ---------------------------------------------------------------- rain: streaks that fall round the camera, splashes on the ground
-const RAIN = (() => {
-  const N = 2600, BOX = 26, H = 14, seeds = new Float32Array(N * 2 * 3), ends = new Float32Array(N * 2);
-  for (let i = 0; i < N; i++) { const a = Math.random(), b = Math.random(), c = Math.random(); for (let k = 0; k < 2; k++) { seeds.set([a, b, c], (i * 2 + k) * 3); ends[i * 2 + k] = k; } }
-  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(seeds, 3)); g.setAttribute("aEnd", new THREE.BufferAttribute(ends, 1));
-  const U = { uT: { value: 0 }, uPx: { value: 300 }, uCam: { value: new V3() }, uWind: { value: new THREE.Vector2(0.9, 0.35) } };
-  const roofGL = `bool roofd(vec3 p){ return p.x > ${ROOF.x0.toFixed(2)} && p.x < ${ROOF.x1.toFixed(2)} && p.z > ${ROOF.z0.toFixed(2)} && p.z < ${ROOF.z1.toFixed(2)} && p.y < ${ROOF.y1.toFixed(2)} + 0.6; }`;
-  const mat = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
-    vertexShader: `uniform float uT; uniform vec3 uCam; uniform vec2 uWind; attribute float aEnd; varying float vA; ${roofGL}
-      void main(){
-        vec3 sd = position; float sp = 8.5 + sd.z * 2.5;
-        vec3 p; p.xz = uCam.xz + mod(sd.xy * ${BOX}.0 - uCam.xz + uWind * uT + ${BOX / 2}.0, ${BOX}.0) - ${BOX / 2}.0;
-        p.y = uCam.y + ${H * 0.6} - mod(sd.z * ${H}.0 + uT * sp, ${H}.0);
-        vec3 vel = vec3(uWind.x, -sp, uWind.y);
-        p -= vel * 0.042 * aEnd;
-        float dist = length(p - uCam);
-        vA = (p.y < 0.0 || roofd(p)) ? 0.0 : (0.16 + 0.1 * sd.x) * smoothstep(0.4, 1.6, dist) * (1.0 - smoothstep(9.0, 13.0, dist)) * (aEnd > 0.5 ? 0.25 : 1.0);
-        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
-      }`,
-    fragmentShader: `varying float vA; void main(){ if (vA <= 0.0) discard; gl_FragColor = vec4(vec3(0.62, 0.66, 0.72) * vA, 1.0); }` });
-  const lines = new THREE.LineSegments(g, mat); lines.frustumCulled = false; lines.renderOrder = 5; lines.visible = false; scene.add(lines);
-  // splashes: a little crown that pops up and fades, wherever it lands on the open ground near you
-  const NS = 360, sg = new THREE.BufferGeometry(), ss = new Float32Array(NS * 3);
-  for (let i = 0; i < NS * 3; i++) ss[i] = Math.random();
-  sg.setAttribute("position", new THREE.BufferAttribute(ss, 3));
-  const smat = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
-    vertexShader: `uniform float uT, uPx; uniform vec3 uCam; varying float vA, vPh; ${roofGL}
-      float h1(float n){ return fract(sin(n) * 43758.5453); }
-      void main(){
-        float rate = 2.2 + position.z * 1.5, t = uT * rate + position.x * 7.0, cyc = floor(t); vPh = fract(t);
-        vec2 o = vec2(h1(cyc * 13.1 + position.y * 91.0), h1(cyc * 7.7 + position.x * 57.0)) * 16.0 - 8.0;
-        vec3 p = vec3(uCam.x + o.x, 0.015, uCam.z + o.y);
-        vA = roofd(p) ? 0.0 : (1.0 - vPh) * 0.4;
-        vec4 mv = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
-        gl_PointSize = (0.06 + 0.12 * vPh) * uPx / max(0.5, -mv.z);
-      }`,
-    fragmentShader: `varying float vA, vPh; void main(){ vec2 q = gl_PointCoord - 0.5; q.y *= 1.6; float r = length(q) * 2.0;
-      float ring = smoothstep(0.55 + vPh * 0.3, 0.7 + vPh * 0.3, r) * (1.0 - smoothstep(0.75 + vPh * 0.25, 1.0, r));
-      float a = ring * vA; if (a < 0.01) discard; gl_FragColor = vec4(vec3(0.7, 0.74, 0.8) * a, 1.0); }` });
-  const spl = new THREE.Points(sg, smat); spl.frustumCulled = false; spl.visible = false; scene.add(spl);
-  let snd = null, on = false;
-  return {
-    set(v) { on = v; lines.visible = spl.visible = v; },
-    update(dt) { if (!on && !snd) return; U.uT.value += dt; camera.getWorldPosition(U.uCam.value);
-      U.uPx.value = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360));   // metres -> pixels at 1 m
-      if (AC && !snd && on) {   // the hiss of rain, and a darker drumming on the roof when you're inside
-        const src = AC.createBufferSource(); src.buffer = noiseBuf; src.loop = true; src.playbackRate.value = 0.7;
-        const hp = AC.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 350;
-        const lp = AC.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 7000;
-        const gn = AC.createGain(); gn.gain.value = 0; src.connect(hp); hp.connect(lp); lp.connect(gn); gn.connect(master); src.start();
-        snd = { lp, gn };
-      }
-      if (snd) { const ins = underRoof(U.uCam.value.x, U.uCam.value.y, U.uCam.value.z), k = 1 - Math.exp(-dt * 3);
-        snd.lp.frequency.value += ((ins ? 900 : 7000) - snd.lp.frequency.value) * k;
-        snd.gn.gain.value += ((!on ? 0 : state === "pause" ? 0.02 : ins ? 0.11 : 0.075) - snd.gn.gain.value) * k; }
-    }
-  };
-})();
-
 // ---------------------------------------------------------------- dust in the air inside the house: hangs and drifts, catches the light
-// from the windows by day and glitters in the beam of your light
+// from the windows
 const DUST = MAP === "house" ? (() => {
   const N = 420, a = new Float32Array(N * 3);
   for (let i = 0; i < N; i++) a.set([ROOF.x0 + Math.random() * (ROOF.x1 - ROOF.x0), 0.1 + Math.random() * 2.6, ROOF.z0 + Math.random() * (ROOF.z1 - ROOF.z0)], i * 3);
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(a, 3));
-  const U = { uT: { value: 0 }, uPx: { value: 300 }, uDay: { value: 1 }, uFP: { value: new V3() }, uFD: { value: new V3() }, uFOn: { value: 0 } };
+  const U = { uT: { value: 0 }, uPx: { value: 300 }, uDay: { value: 0.55 } };
   const m = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
-    vertexShader: `uniform float uT, uDay, uFOn, uPx; uniform vec3 uFP, uFD; varying float vA;
+    vertexShader: `uniform float uT, uDay, uPx; varying float vA;
       void main(){ vec3 p = position; float s = p.x * 3.1 + p.z * 1.7;
         p += vec3(sin(uT * 0.13 + s), sin(uT * 0.09 + s * 1.3) * 0.6, cos(uT * 0.11 + s * 0.7)) * 0.35;
-        vec3 tf = p - uFP; float dl = length(tf), cone = smoothstep(0.86, 0.95, dot(tf / max(dl, 1e-3), uFD));
         vec4 mv = modelViewMatrix * vec4(p, 1.0); float dc = -mv.z;
-        vA = (uDay * 0.06 + uFOn * cone * 0.6 / (1.0 + dl * dl * 0.15)) * smoothstep(0.3, 0.9, dc) * (1.0 - smoothstep(6.0, 9.0, dc)) * (0.5 + 0.5 * sin(uT * 0.7 + s * 4.0));
+        vA = uDay * 0.06 * smoothstep(0.3, 0.9, dc) * (1.0 - smoothstep(6.0, 9.0, dc)) * (0.5 + 0.5 * sin(uT * 0.7 + s * 4.0));
         gl_Position = projectionMatrix * mv; gl_PointSize = clamp(0.006 * uPx / dc, 1.0, 4.0); }`,
     fragmentShader: `varying float vA; void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = vA * (1.0 - smoothstep(0.2, 1.0, r)); if (a < 0.003) discard; gl_FragColor = vec4(vec3(1.0, 0.95, 0.85) * a, 1.0); }` });
   const pts = new THREE.Points(g, m); pts.frustumCulled = false; scene.add(pts);
-  return { U, update(dt) { U.uT.value += dt; U.uPx.value = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360)); FLASH.L.getWorldPosition(U.uFP.value); camera.getWorldDirection(U.uFD.value); U.uFOn.value = FLASH.on ? 1 : 0; } };
+  return { U, update(dt) { U.uT.value += dt; U.uPx.value = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360)); } };
 })() : null;
-// ---------------------------------------------------------------- switch the weather in place
-// Everything for every weather already exists, so this only changes values: no reload, no new shaders.
-function applyWeather(w, first) {
-  WX = w; WXP = WX_P[w]; const night = w === "night";
-  setSunDir(night);
-  SKY_U.uWC.value = WXP.cloud; SKY_U.uWD.value = WXP.dark; SKY_U.uWN.value = WXP.night; SKY_U.uHZ.value.setRGB(...WXP.fogC);
-  if (scene.environment) scene.environment.dispose();
-  scene.environment = pmrem.fromScene(envScene, 0.02).texture; scene.environmentIntensity = WXP.env;
-  scene.fog.color.setRGB(...WXP.fogC); scene.fog.density = WXP.fog;
-  sun.color.set(WXP.sunC); sun.intensity = WXP.sun; sun.shadow.needsUpdate = true;
-  hemi.color.set(night ? 0x6d82b8 : 0xc4dcff); hemi.intensity = WXP.hemi;
-  for (const l of LAMPS.lights) { l.intensity = night ? l.userData.on : 0; if (l.shadow) { l.shadow.autoUpdate = night; l.shadow.needsUpdate = night; } }
-  for (const m of LAMPS.glow) m.color.copy(night ? m.userData.on : m.userData.off);
-  RAIN.set(!!WXP.wet); WX_WET[0] = WXP.wet;
-  if (DUST) DUST.U.uDay.value = night ? 0 : w === "clear" ? 1 : 0.55;
-  if (!first) FLASH.set(night);
-  for (const id of ["wxBtn", "wxBtn2"]) { const el = document.getElementById(id); if (el) el.textContent = "WEATHER: " + WX_NAMES[w]; }
-  try { localStorage.setItem("bcWx", w); const u = new URL(location.href); if (u.searchParams.has("wx")) { u.searchParams.set("wx", w); history.replaceState(null, "", u.href); } } catch (e) {}
-}
-applyWeather(WX, true);
-function wxUpdate(dt) {
-  RAIN.update(dt); if (DUST) DUST.update(dt);
-}
+// set the sky, haze and light for the weather
+SKY_U.uWC.value = WXP.cloud; SKY_U.uWD.value = WXP.dark; SKY_U.uWN.value = WXP.night; SKY_U.uHZ.value.setRGB(...WXP.fogC);
+scene.environment = pmrem.fromScene(envScene, 0.02).texture; scene.environmentIntensity = WXP.env;
+scene.fog.color.setRGB(...WXP.fogC); scene.fog.density = WXP.fog;
+sun.color.set(WXP.sunC); sun.intensity = WXP.sun;
+hemi.intensity = WXP.hemi;
+function wxUpdate(dt) { if (DUST) DUST.update(dt); }
 // the yard's concrete: weathered the way poured concrete really goes - blotchy cure, rust and water streaks down from
 // the top, dark splash-back and soil along the foot, chipped patches
 concreteMat.onBeforeCompile = sh => {
@@ -4941,7 +4769,6 @@ window.addEventListener("keydown", e => {
   if (e.code === "KeyF") { if (placing) placeNPC(); else setPlacing(true); }
   if (e.code === "KeyT") cycleSpawnType();
   if (e.code === "KeyC") clearNPCs();
-  if (e.code === "KeyL") FLASH.toggle();
   if (e.code === "KeyP") pauseGame();
   if (e.code === "Escape" && placing) setPlacing(false);
 });
@@ -5005,7 +4832,6 @@ tbtn("tNpc", () => { if (placing) placeNPC(); else setPlacing(true); });
 tbtn("tCancel", () => setPlacing(false));
 tbtn("tType", () => cycleSpawnType());
 tbtn("tClear", () => clearNPCs());
-tbtn("tLight", () => FLASH.toggle());
 function setTouchLean(d) { touchLean = touchLean === d ? 0 : d; $("tLeanL").classList.toggle("on", touchLean < 0); $("tLeanR").classList.toggle("on", touchLean > 0); }
 tbtn("tLeanL", () => setTouchLean(-1));
 tbtn("tSprint", () => setSprintLatch(!sprintLatch));
@@ -5051,11 +4877,7 @@ function pollPad(dt) {
     if (pressed(2)) { if (placing) cycleSpawnType(); else startReload(); }
     if (pressed(3)) { if (placing) placeNPC(); else setPlacing(true); }
     if (pressed(1)) { if (placing) setPlacing(false); else switchWeapon(); }
-    // View: tap for the weapon light, hold for a second to clear all NPCs
-    if (pressed(8)) pollPad.viewT = performance.now();   // real time: dt is capped on slow frames
-    if (b(8) && pollPad.viewT >= 0 && performance.now() - pollPad.viewT > 800) { clearNPCs(); pollPad.viewT = -1; }
-    if (!b(8) && padPrev[8] && pollPad.viewT >= 0) FLASH.toggle();
-    if (!b(8)) pollPad.viewT = -1;
+    if (pressed(8)) clearNPCs();
     out.lean = (b(5) ? 1 : 0) - (b(4) ? 1 : 0);
     if (pressed(9)) pauseGame();
     if (pressed(10)) setSprintLatch(!sprintLatch);
@@ -5929,8 +5751,6 @@ for (const id of ["blurBtn", "blurBtn2"]) $(id).addEventListener("click", () => 
 for (const id of ["mapBtn", "mapBtn2"]) { const el = $(id); el.textContent = "MAP: " + MAP_NAMES[MAP];
   el.addEventListener("click", () => { const next = MAPS[(MAPS.indexOf(MAP) + 1) % MAPS.length]; try { localStorage.setItem("bcMap", next); } catch (e) {}
     el.textContent = "LOADING " + MAP_NAMES[next] + "…"; const u = new URL(location.href); u.searchParams.set("map", next); location.replace(u.href); }); }
-for (const id of ["wxBtn", "wxBtn2"]) $(id).addEventListener("click", () => applyWeather(WXS[(WXS.indexOf(WX) + 1) % WXS.length]));
-if (WX === "night") FLASH.set(true);   // starting at night: light on
 setFaceBlur(faceBlur);
 const FACE_BAND = [0.04, -0.04, 0.08, 0.075, 0.012];
 function updateFaceCensor() {
@@ -6509,8 +6329,7 @@ function loRender() {
   const D = asp < 1 ? 6.9 : 5.4, hf = Math.atan(Math.tan(loCam.fov * Math.PI / 360) * asp), shift = asp < 1 ? 0 : D * Math.tan(hf) * 0.4;
   const ty = asp < 1 ? -0.3 : 1.05;
   loCam.position.set(-shift + 0.15, ty + 0.12, D); loCam.lookAt(-shift, ty, 0);
-  const wet = WX_WET[0]; WX_WET[0] = 0;   // the staging room is indoors: dry whatever the weather
-  renderer.setRenderTarget(rt); renderer.render(loScene, loCam); WX_WET[0] = wet;
+  renderer.setRenderTarget(rt); renderer.render(loScene, loCam);
   const now = performance.now(), dtR = loRender.last ? Math.min(0.1, (now - loRender.last) / 1000) : 0; loRender.last = now;
   postPasses(dtR); postMat.uniforms.uMB.value = 0; postMat.uniforms.uEvMax.value = 1.25;   // the dark stage stays dark
   
@@ -6586,10 +6405,8 @@ spawnNPC(1.8, -6.5, -0.3, NPC_TYPES[2]);
   // compile every shader in parallel on the GPU driver's own threads (KHR_parallel_shader_compile) instead of one after
   // another on the page's thread - this was most of the wait on phones
   $("loading").textContent = "PREPARING GRAPHICS…";
-  RAIN.set(true);   // the rain's shaders too, so picking RAIN later is instant
   if (PAR_COMPILE) await renderer.compileAsync(scene, camera); else renderer.compile(scene, camera);
   render();
-  RAIN.set(!!WXP.wet);
   for (const o of shown) o.visible = false;
   kick.remove(ak.gun);
 }
@@ -6602,7 +6419,7 @@ requestAnimationFrame(loop);
 // while you're on the menu: build the loadout stage and compile its shaders in the background, so PLAY opens it at once
 setTimeout(() => { try { if (state === "menu") { loBuildPreview(); if (PAR_COMPILE) renderer.compileAsync(loScene, loCam).catch(() => {}); else renderer.compile(loScene, loCam); } } catch (e) { console.warn("loadout warm-up", e); } }, 600);
 
-window.__bc = { THREE, HGRIP, FLASH, get WX() { return WX; }, applyWeather, get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, get loGun() { return loGun; }, get loPistol() { return loPistol; }, loSwapGun, LO, LO_ROWS, openLoadout, loChange, get loAnim() { return loAnim; }, loBuildPreview, get loScene() { return loScene; }, VM_FIT, VM_GEO, SOL_GEO, SOL_RIG, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, playerHit, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
+window.__bc = { THREE, HGRIP, get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, get loGun() { return loGun; }, get loPistol() { return loPistol; }, loSwapGun, LO, LO_ROWS, openLoadout, loChange, get loAnim() { return loAnim; }, loBuildPreview, get loScene() { return loScene; }, VM_FIT, VM_GEO, SOL_GEO, SOL_RIG, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, playerHit, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
   wallHoles, audio: { get AC() { return AC; }, shotBuf, shotBufs, foleySet, foleyBufs, FOLEY }, setFx(v) { fx = v; } };
 </script>
 <script type="text/plain" id="cannon-lib">/* cannon-es 0.20.0 (MIT License, Copyright (c) 2015 cannon.js Authors, pmndrs) */
