@@ -178,7 +178,6 @@
   <button class="btn" id="playBtn">PLAY</button>
   <button class="btn alt" id="mapBtn2">MAP: SANDBOX</button>
   <button class="btn alt" id="dieBtn2">DIE TO NPCs: OFF</button>
-  <button class="btn alt" id="skinBtn2">GLOCK SKIN: ORIGINAL</button>
   <button class="btn alt" id="blurBtn2">FACE BLUR: ON</button>
   <div class="hint">👆 Touch: left side moves, drag right side to look, <b>FIRE</b>, <b>AIM</b>, <b>R</b> reload, <b>DRAW</b>/<b>HOLSTER</b> your gun, <b>⇄</b> switch gun, <b>◣ ◢</b> lean, <b>SPRINT</b> (push the stick forward), <b>＋ NPC</b> to place people</div>
   <div class="hint">🎮 Controller: left stick move, right stick look, <b>A</b>/<b>RT</b> shoot, <b>LT</b> aim, <b>X</b> reload, <b>B</b> switch pistol / rifle, <b>LB</b>/<b>RB</b> lean, click <b>L3</b> sprint, <b>Y</b> place NPC (<b>X</b> while placing: SWAT / soldier), click <b>R3</b> draw / holster, <b>View</b> clear, <b>Start</b> pause. Press <b>A</b> to start.</div>
@@ -203,7 +202,6 @@
   <button class="btn alt" id="loadBtn">LOADOUT</button>
   <button class="btn alt" id="mapBtn">MAP: SANDBOX</button>
   <button class="btn alt" id="dieBtn">DIE TO NPCs: OFF</button>
-  <button class="btn alt" id="skinBtn">GLOCK SKIN: ORIGINAL</button>
   <button class="btn alt" id="fxBtn">BODYCAM LENS: ON</button>
   <button class="btn alt" id="blurBtn">FACE BLUR: ON</button>
   <button class="btn alt" id="clearBtn">CLEAR ALL NPCs</button>
@@ -2665,7 +2663,7 @@ function propImpact(p, nrm, dist, holeOn) {   // chips, dust and a hole where a 
 }
 // the player (can't die): a jolt of the view, a thump
 // "Die to NPCs" setting: off = you can't die (the old sandbox); on = you have health, their rounds hurt
-// (5-6 hits kill), it slowly comes back once you're out of the fight, and at zero you go down
+// (2 body hits kill, 3 with a vest on; a leg hit puts you on the floor to bleed out), it slowly comes back once you're out of the fight, and at zero you go down
 let canDie = (() => { try { return localStorage.getItem("bcDie") === "1"; } catch (e) { return false; } })();
 const life = { hp: 100, lastHit: -99, flash: 0, deadT: -1, side: 1, safeUntil: 0 };
 function setCanDie(on) {
@@ -2682,9 +2680,14 @@ function playerHit() {
   rec.trauma = Math.min(1, rec.trauma + 0.6);
   SFX.flesh(0.55); SFX.thud(0.5);
   if (!canDie || state !== "play" || timeNow < life.safeUntil) return;
-  life.hp -= rr(14, 22); life.lastHit = timeNow; life.flash = 1; updateHP();
-  if (life.hp <= 0) playerDie();
+  life.lastHit = timeNow; life.flash = 1;
+  // where it lands: about 1 in 5 in the legs - you go down and bleed out. Otherwise the body: with a vest on it takes
+  // 3 rounds, without one 2 (sometimes the 1st is enough)
+  if (!life.down && Math.random() < 0.2) { life.down = 1; life.downT = 0; toast("HIT IN THE LEG · BLEEDING OUT"); SFX.thud(1); }
+  else life.hp -= playerVest() ? rr(34, 36) : Math.random() < 0.35 ? 100 : rr(55, 70);
+  updateHP(); if (life.hp <= 0) playerDie();
 }
+const playerVest = () => typeof LO !== "undefined" && (LO.char === "swat" || LO.vest !== "none");
 function playerDie() {
   state = "dead"; life.deadT = 0; life.side = Math.random() < 0.5 ? -1 : 1; life.hp = 0; updateHP();
   W.trigHeld = W.padTrig = false; if (W.reloading) W.reloading = false;
@@ -2695,7 +2698,7 @@ function playerDie() {
 function respawn() {
   if (state !== "dead") return;
   $("deadScr").classList.add("hidden");
-  life.hp = 100; life.deadT = -1; life.flash = 0; life.safeUntil = timeNow + 3; updateHP();
+  life.hp = 100; life.deadT = -1; life.flash = 0; life.safeUntil = timeNow + 3; life.down = 0; updateHP();
   player.pos.set(0, 0, 0); player.vy = 0; player.yaw = 0; player.pitch = 0;
   W.mag = W.cap; updateAmmo(); lastPlayerShot = -99;
   // a fresh start: everyone stands down until you draw again
@@ -2795,7 +2798,7 @@ class NPC {
     this.hdir = [new V3(0, -1, 0), new V3(0, -1, 0)];
     this.pos = new V3(x, 0, z); this.yaw = yaw; this.t = rr(0, 100);
     this.p = new Float32Array(NP * 3); this.tp = new Float32Array(NP * 3); this._fl = new Float32Array(NP * 3);
-    this.alive = true; this.fountainDue = false; this.fountain = null; this.coreHits = 0; this.chestHits = 0; this.legHits = 0; this.grit = 0; this.deadT = 0; this.headYaw = 0; this.mode = "anim"; this.blend = null; this.bal = null; this.fall = null; this.flail = 0; this.buckle = null; this.dazedHits = 0; this.lastHit = null;
+    this.alive = true; this.fountainDue = false; this.fountain = null; this.coreHits = 0; this.chestHits = 0; this.legHits = 0; this.plateHits = 0; this.bodyHits = 0; this.bleedOut = 0; this.grit = 0; this.deadT = 0; this.headYaw = 0; this.mode = "anim"; this.blend = null; this.bal = null; this.fall = null; this.flail = 0; this.buckle = null; this.dazedHits = 0; this.lastHit = null;
     this.crumple = null; this.limp = 0; this.stagger = 0; this.pool = null; this.thudded = false;
     this.L = REST.map(() => new V3()); this.lastP = new Float32Array(NP * 3); this.lastDt = 0; this.react = null; this.hurt = null; this.slideV = new V3(); this.pendingDown = null; this.groanT = 0;
     this.handAim = [new V3(), new V3()]; this.handW = [0, 0];
@@ -2930,7 +2933,7 @@ class NPC {
     const d = this.pos.distanceTo(player.pos);
     SFX.groan(clamp(4 / (d + 1), 0.06, 1) * v, this.look.female ? 1.75 : rr(0.9, 1.1), rr(0.8, 1.3));
   }
-  hit(hp, dir, part, weak) {
+  hit(hp, dir, part, weak, armor) {
     const z = hitZone(this, part, hp), wasDown = !!this.down;
     { const d = Math.hypot(player.pos.x - this.pos.x, player.pos.z - this.pos.z), e = d * 0.06 + (weak ? 1.5 : 0); this.alertTo(player.pos.x + rr(-e, e), player.pos.z + rr(-e, e), rr(0.4, 0.9)); this.ai.aw = Math.max(this.ai.aw, 0.7); }
     // any round that lands: the rifle (or a drawn pistol) goes; a crawling / shooting downed man is knocked flat again
@@ -2941,14 +2944,20 @@ class NPC {
     if (this.mode !== "phys") this.activate();
     this.rag.wake(); this.impulse(hp, dir, part, weak);
     if (weak) { this.weakHit(z, dir, hp); return; }
-    // how many rounds a man takes: head = 1 (always). Chest: dead on the 4th. Stomach: down on the 5th, still alive -
-    // on the ground he crawls, draws his pistol and fights back. Legs: the 1st buckles him, the 2nd puts him down.
-    // Chest and gut rounds add up (a chest round counts as two gut rounds); 8 "gut rounds" worth is fatal.
-    if (z.kind === "stomach") this.coreHits = (this.coreHits || 0) + 1;
-    if (z.kind === "chest") this.chestHits = (this.chestHits || 0) + 1;
-    if (z.kind === "leg") this.legHits = (this.legHits || 0) + 1;
+    // damage: head = 1 round. A plate carrier soaks rounds, but the 3rd on the plates puts him down for good.
+    // No armour: the 1st round in the chest / gut drops about half of them, the 2nd always does.
+    // Legs: any round in a leg takes him off his feet and he bleeds out on the floor.
+    const torso = z.kind === "chest" || z.kind === "stomach" || z.kind === "shoulder";
+    if (armor) this.plateHits = (this.plateHits || 0) + 1;
+    else if (torso) this.bodyHits = (this.bodyHits || 0) + 1;
+    if (z.kind === "leg" || z.kind === "foot") this.legHits = (this.legHits || 0) + 1;
     if (z.kind === "head" && !this.fountainDue && !this.fountain) this.fountainDue = true;   // face / neck: an artery goes
-    const ch = this.coreHits || 0, cH = this.chestHits || 0, lethal = z.kind === "head" || cH >= 4 || cH * 2 + ch >= 8;
+    const ch = 0, bH = this.bodyHits || 0;
+    const lethal = z.kind === "head" || (this.plateHits || 0) >= 3 || bH >= 2 || (!armor && torso && bH === 1 && z.kind !== "shoulder" && Math.random() < 0.5);
+    if (this.alive && !lethal && (z.kind === "leg" || z.kind === "foot")) {   // off his feet, bleeding
+      this.react = null; this.buckle = null; this.downInfo = { side: z.side || 1, a: z.a, b: z.b, wt: z.wt };
+      this.bleedOut = timeNow + rr(16, 26); this.goDown("leg"); this.joltHit("leg", z.side || 1); return;
+    }
     if (!this.alive) {
       if (this.hurt && !lethal) {   // down and hurt, still hanging on
         this.hurt.t = Math.min(this.hurt.t, 1); this.joltHit(z.kind, z.side || 1); return;
@@ -3032,6 +3041,12 @@ class NPC {
   }
   pre(dt) {
     this.lastP.set(this.p); this.lastDt = dt;
+    if (this.bleedOut && timeNow > this.bleedOut) {   // bled out: the crawling / fighting stops, he goes still
+      this.bleedOut = 0;
+      if (this.down) { this.down = null; this.activate(); if (this.gState === "hand") this.dropGun("glock", _v.set(0, -1, 0)); }
+      if (this.hurt) this.hurt.t = Math.max(this.hurt.t, 14); else if (this.alive) this.kill(this.pos.clone().setY(1.2), _v.set(0, 0, 1), "torso");
+      updateNpcCount();
+    }
     const R = this.rag;
     if (R.contactV > 1.1 && this.alive && this.mode !== "phys" && dt > 0) {   // something fell into them
       const o = R.contactFrom, v = o ? o.velocity : null;
@@ -3343,6 +3358,10 @@ class NPC {
       _m4.makeBasis(_x, _v, _z); pt[nm].quaternion.setFromRotationMatrix(_m4); pt[nm].position.copy(_a);
     }
     driveSoldier(this);
+    if (this.sol && this.sol.rig.LQ) {   // fingers: wrapped round the gun they hold, half-closed otherwise
+      const live = this.alive || this.down, kR = live && (this.hasAK || this.gState === "hand" || (this.down && this.down.drawT > 0)) ? 1.05 : live ? 0.55 : 0.3, kL = live && this.hasAK ? 1.0 : live ? 0.55 : 0.3;
+      if (!this.ownHands) solCurl(this.sol, kL, kR, this.sol.rig.names[0] === "Hips" ? SWAT_CAX : SOL_CAX, 1);
+    }
   }
   kill(hitPoint, dir, part, again) {
     if (this.hasAK) this.dropGun("ak", dir); if (this.gState === "hand") this.dropGun("glock", dir); this.down = null;
@@ -3350,7 +3369,7 @@ class NPC {
       this.activate();
       this.alive = false; this.deadT = 0; this.react = null; this.fall = null; this.flail = 0; this.hurt = null;
       const head = part === "head";
-      this.limp = head ? 0.06 : rr(0.8, 1.3); this.stagger = head ? 0 : rr(0.3, 0.5);
+      this.limp = head ? 0.06 : rr(0.45, 0.75); this.stagger = head ? 0 : rr(0.12, 0.25);
       const R = this.rag;
       this.frame();
       // no rigid stand: the legs give way while the upper body slumps forward over them (mostly forward / to a side)
@@ -3875,7 +3894,7 @@ const plBody = { p: new Float32Array(NP * 3), L: REST.map(() => new V3()), s: 1,
 const PL_LEGS = 0.4, PL_BACK = 0.06, PL_BACK_DOWN = 0.32;   // the body sits this far behind the eyes, so looking down shows the vest and legs, not the inside of the chest
 let plStanceDrop = 0;
 function updatePlayerBody(dt, lth) {
-  const B = plBody, show = state !== "dead" && state !== "menu" && state !== "loadout";
+  const B = plBody, show = state !== "dead" && state !== "menu" && state !== "loadout" && !life.down;
   plSol.group.visible = plShadow.group.visible = show; if (!show) return;
   // the body turns with the view, the hips lag a little behind fast turns
   let dy = player.yaw + Math.PI - B.byaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
@@ -4157,7 +4176,7 @@ function shootNPC(h, o, d, weak) {
   const npc = h.object.userData.npc, part = h.object.userData.part, wasAlive = npc.alive, wasDown = !npc.alive;
   const sh = solSurface(npc, o, d), fd = npc.fountainDue;
   lastShot = { part, armor: !!(sh && sh.armor), mesh: sh ? sh.object.type : null };
-  npc.hit(h.point, d, part, weak);
+  npc.hit(h.point, d, part, weak, !!(sh && sh.armor));
   if (sh && sh.armor) {                                    // stopped by the vest / helmet: no wound, no blood - a puff of fibre and a smack
     if (!fd) npc.fountainDue = false;
     spawnSparks(sh.point, 4, _w.copy(d).negate(), 3);
@@ -4507,7 +4526,7 @@ $("resumeBtn").addEventListener("click", resumeGame);
 $("fxBtn").addEventListener("click", () => { fx = !fx; $("fxBtn").textContent = "BODYCAM LENS: " + (fx ? "ON" : "OFF"); });
 $("clearBtn").addEventListener("click", () => { clearNPCs(); resumeGame(); });
 for (const id of ["dieBtn", "dieBtn2"]) $(id).addEventListener("click", () => setCanDie(!canDie));
-for (const id of ["skinBtn", "skinBtn2"]) $(id).addEventListener("click", () => { const i = G17_SKINS.findIndex(k => k.id === g17Skin); setG17Skin(G17_SKINS[(i + 1) % G17_SKINS.length].id); });
+
 $("respawnBtn").addEventListener("click", respawn);
 setCanDie(canDie);
 
@@ -4571,7 +4590,6 @@ function g17SkinTexture(skin, done) {
 function setG17Skin(id) {
   const skin = G17_SKINS.find(k => k.id === id) || G17_SKINS[0]; g17Skin = skin.id;
   try { localStorage.setItem("bcG17Skin", skin.id); } catch (e) {}
-  for (const b of ["skinBtn", "skinBtn2"]) { const el = document.getElementById(b); if (el) el.textContent = "GLOCK SKIN: " + skin.label; }
   const apply = t => { if (g17Skin !== skin.id) return; for (const m of G17_MATS) { m.map = t; m.needsUpdate = true; } };
   if (!skin.col) apply(G17_MATS.origMap); else g17SkinTexture(skin, apply);
 }
@@ -5119,7 +5137,7 @@ function step(dt) {
     const sprint = (keys.ShiftLeft || keys.ShiftRight || sprintLatch) && my < -0.3 && !W.reloading;
     W.sprinting = sprint && ml > 0.3;
     vmS.run = lerp(vmS.run || 0, W.sprinting ? 1 : 0, 1 - Math.exp(-dt * 6));
-    const speed = (sprint ? 5.6 : 3.3) * lerp(1, 0.75, W.aim) * (1 - 0.4 * Math.abs(lean.x));
+    const speed = (sprint && !life.down ? 5.6 : 3.3) * lerp(1, 0.75, W.aim) * (1 - 0.4 * Math.abs(lean.x)) * (life.down ? 0.12 : 1);   // down: only a slow drag along the floor
     const fx_ = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
     const tvx = (rx * mx - fx_ * my) * speed, tvz = (rz * mx - fz * my) * speed;
     const acc = 1 - Math.exp(-dt * 10);
@@ -5180,6 +5198,7 @@ function step(dt) {
   camera.position.x += Math.cos(player.yaw) * Math.sin(lth) * LL; camera.position.z -= Math.sin(player.yaw) * Math.sin(lth) * LL;
   camera.position.y -= (1 - Math.cos(lth)) * LL;
   camera.position.y -= plStanceDrop;   // your eyes sink with your stance
+  if (life.down) { const k = smooth(clamp(life.downT / 0.6, 0, 1)); camera.position.y -= 1.12 * k; camera.rotation.z += 0.12 * k * Math.sin(timeNow * 0.7); }
   camera.rotation.z -= lth * 0.45;
   if (state === "dead") {   // you go down: the camera drops to the floor and rolls onto its side
     life.deadT += dt; const k = smooth(clamp(life.deadT / 0.9, 0, 1));
@@ -5187,7 +5206,9 @@ function step(dt) {
   }
   vm.visible = state !== "dead";
   updatePlayerBody(dt, lth);
-  if (canDie && state === "play" && life.hp < 100 && timeNow - life.lastHit > 6) { life.hp = Math.min(100, life.hp + 7 * dt); updateHP(); }
+  if (canDie && state === "play" && life.down) {   // shot in the leg: on the floor, bleeding out
+    life.downT += dt; life.hp -= dt * 100 / 24; updateHP(); if (life.hp <= 0) playerDie();
+  } else if (canDie && state === "play" && life.hp < 100 && timeNow - life.lastHit > 6) { life.hp = Math.min(100, life.hp + 7 * dt); updateHP(); }
   life.flash = Math.max(0, life.flash - dt * 1.6);
   { const hurt = canDie ? clamp(1 - life.hp / 100, 0, 1) : 0, v = state === "dead" ? 0.75 : Math.min(0.85, hurt * 0.55 + life.flash * 0.45);
     if (Math.abs(v - (life.vig || 0)) > 0.005) { life.vig = v; $("hurtVig").style.opacity = v.toFixed(3); } }
@@ -5388,7 +5409,7 @@ function gfxTick(now) {
   } else { GFX.good = 0; GFX.bad = 0; }
 }
 function loop(now) {
-  let dt = window.__bcFreeze ? 0 : Math.min(0.05, (now - last) / 1000); last = now;
+  let dt = window.__bcFreeze ? 0 : clamp((now - last) / 1000, 0, 0.05); last = now;   // a rAF stamp can be older than the last one
   if (window.__bcStep) { dt = window.__bcStep; window.__bcStep = 0; window.__bcFreeze = true; }
   // one bad frame must never stop the game loop (that would freeze the game)
   try { if (state === "loadout") { pollPad(dt); loPose(dt); } else if (state !== "pause") step(dt); else pollPad(dt); render(); }
@@ -5400,6 +5421,69 @@ function loop(now) {
 // ================================================================ LOADOUT: pick your character, kit and guns before you deploy
 // Soldier is fully dressed from the options (uniform, plate carrier + colour, helmet, balaclava, skin); SWAT is a fixed operator.
 // The pistol + rifle you pick are the two guns you carry. The soldier stands next to the options holding his rifle up.
+// ---- gun skins (picked on the loadout screen): cerakote colours, metals and camo dips. The gun's own texture stays as
+// shading under the new finish; camo is projected in the part's own 3D space, so it wraps every gun the same way.
+const GUN_SKINS = [["orig", "ORIGINAL"], ["black", "BLACKOUT"], ["fde", "FDE TAN"], ["od", "OD GREEN"], ["grey", "SNIPER GREY"], ["gold", "GOLD"], ["chrome", "CHROME"],
+  ["woodland", "WOODLAND"], ["multicam", "MULTICAM"], ["desert", "DESERT CAMO"], ["urban", "URBAN"], ["arctic", "ARCTIC"], ["tiger", "RED TIGER"], ["acu", "DIGITAL"]];
+const GSK = {
+  black: { tint: "#3a3b3e", r: 0.55, m: 0.15 }, fde: { tint: "#b39a72", r: 0.62, m: 0.05 }, od: { tint: "#69704c", r: 0.62, m: 0.05 }, grey: { tint: "#7b8086", r: 0.6, m: 0.1 },
+  gold: { tint: "#f0c35a", r: 0.22, m: 1 }, chrome: { tint: "#e4e6e8", r: 0.12, m: 1 },
+  woodland: { camo: CAMO.woodland }, multicam: { camo: CAMO.multicam }, desert: { camo: CAMO.desert }, urban: { camo: CAMO.urban },
+  arctic: { camo: { key: "arc", cols: ["#d8dcdf", "#9aa1a8", "#5b6168", "#eef0f1"], scale: 20 } }, tiger: { camo: { key: "tgr", cols: ["#8e1b16", "#1a1414", "#c2261d", "#3a0d0b"], scale: 12 } },
+  acu: { tac: "acu" }
+};
+function gunSkinMat(base, id, size) {
+  const S = GSK[id]; if (!S || !base || !base.isMaterial) return base;
+  return cached("gsk" + base.uuid + id + size.toFixed(3), () => {
+    const m = base.clone(); m.userData.skin = id;
+    const cam = S.camo ? camoTex(S.camo.cols, S.camo.scale, S.camo.key) : S.tac ? tacCamo(S.tac) : null;
+    const U = { uTint: { value: new THREE.Color(S.tint || "#ffffff") }, uCamo: { value: cam }, uOn: { value: cam ? 1 : 0 }, uScale: { value: 2.2 / size } };
+    if (S.r !== undefined) { m.roughness = S.r; m.metalness = S.m; if (m.roughnessMap && S.m > 0.5) m.roughnessMap = null; if (m.metalnessMap) m.metalnessMap = null; }
+    else { m.roughness = 0.7; m.metalness = 0.05; if (m.metalnessMap) m.metalnessMap = null; }
+    if (m.clearcoat !== undefined && S.m > 0.5) m.clearcoat = 0.4;
+    if (!m.map) m.color.set(0xffffff);
+    m.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, U);
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vSkP; varying vec3 vSkN;")
+        .replace("#include <project_vertex>", "#include <project_vertex>\nvSkP = transformed; vSkN = objectNormal;");
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vSkP; varying vec3 vSkN; uniform vec3 uTint; uniform sampler2D uCamo; uniform float uOn; uniform float uScale;")
+        .replace("#include <map_fragment>", `#include <map_fragment>
+          { float l = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); float sh = clamp(0.62 + l * 1.6, 0.5, 1.3);
+            vec3 c = uTint;
+            if (uOn > 0.5) { vec3 w = abs(normalize(vSkN)); w = pow(w, vec3(4.0)); w /= (w.x + w.y + w.z + 1e-5); vec3 p = vSkP * uScale;
+              c = texture2D(uCamo, p.yz).rgb * w.x + texture2D(uCamo, p.xz).rgb * w.y + texture2D(uCamo, p.xy).rgb * w.z; }
+            diffuseColor.rgb = c * sh; }`);
+    };
+    m.customProgramCacheKey = () => "gsk" + (cam ? 1 : 0);
+    return m;
+  });
+}
+// the meshes of each gun that are the gun (never the hands or sleeves)
+function gunParts(id) {
+  const out = [], add = o => o && o.traverse(x => { if (x.isMesh) out.push(x); });
+  if (id === "g17") KIT_GLOCK.forEach(add); else if (id === "m9") add(M9.node); else if (id === "p08") add(P08.node);
+  else if (id === "ak") AK_OWN.forEach(add); else if (id === "m4") { add(m4.body); add(m4.mag); } else if (id === "mp5") { add(mp5.body); add(mp5.mag); }
+  return out;
+}
+const _gbox = new THREE.Box3(), _gsz = new V3();
+const GBASE = new WeakMap(), GSIZE = new WeakMap();   // not userData: clone() copies that through JSON
+function skinMeshes(list, id) {
+  for (const x of list) {
+    if (!GBASE.has(x)) { GBASE.set(x, x.material); if (!x.geometry.boundingBox) x.geometry.computeBoundingBox(); GSIZE.set(x, Math.max(1e-4, x.geometry.boundingBox.getSize(_gsz).length())); }
+    const b = GBASE.get(x), s = GSIZE.get(x);
+    x.material = id === "orig" ? b : Array.isArray(b) ? b.map(q => gunSkinMat(q, id, s)) : gunSkinMat(b, id, s);
+  }
+}
+// one scale for a whole gun (so the camo pattern is the same size on every part)
+function skinGun(list, id) {
+  let sz = 0; for (const x of list) { if (!x.geometry.boundingBox) x.geometry.computeBoundingBox(); sz = Math.max(sz, x.geometry.boundingBox.getSize(_gsz).length()); }
+  for (const x of list) { if (!GBASE.has(x)) GBASE.set(x, x.material); GSIZE.set(x, sz || 1); }
+  skinMeshes(list, id);
+}
+function applyGunSkins() {
+  for (const id of ["g17", "m9", "p08"]) skinGun(gunParts(id), id === LO.pistol ? LO.pskin : "orig");
+  for (const id of ["ak", "m4", "mp5"]) skinGun(gunParts(id), id === LO.rifle ? LO.rskin : "orig");
+}
 const LO_ROWS = [
   { k: "char", label: "CHARACTER", opts: [["soldier", "SOLDIER"], ["swat", "SWAT"]] },
   { k: "uniform", label: "UNIFORM", soldier: 1, opts: [["ranger", "RANGER GREEN"], ["black", "BLACK"], ["multicam", "MULTICAM"], ["woodland", "WOODLAND"], ["desert", "DESERT"], ["acu", "ACU DIGITAL"], ["desdig", "DESERT DIGITAL"], ["urban", "URBAN"], ["fleck", "FLECKTARN"]] },
@@ -5411,9 +5495,11 @@ const LO_ROWS = [
   { k: "face", label: "FACE", soldier: 1, opts: [["mask", "BALACLAVA"], ["bare", "NONE"]] },
   { k: "skin", label: "SKIN TONE", soldier: 1, opts: SOL_SKINS.map((c, i) => [String(i), "TONE " + (i + 1)]) },
   { k: "pistol", label: "PISTOL", opts: [["g17", "GLOCK 17"], ["m9", "M9"], ["p08", "P08 LUGER"]] },
-  { k: "rifle", label: "ASSAULT", opts: [["ak", "AK-47"], ["m4", "M4"], ["mp5", "MP5"]] }
+  { k: "pskin", label: "PISTOL SKIN", opts: GUN_SKINS },
+  { k: "rifle", label: "ASSAULT", opts: [["ak", "AK-47"], ["m4", "M4"], ["mp5", "MP5"]] },
+  { k: "rskin", label: "RIFLE SKIN", opts: GUN_SKINS }
 ];
-const LO_DEF = { char: "soldier", uniform: "black", swUni: "black", vest: "v6", vcol: "black", helmet: "helm", gear: "black", face: "mask", skin: "0", pistol: "g17", rifle: "ak" };
+const LO_DEF = { char: "soldier", uniform: "black", swUni: "black", vest: "v6", vcol: "black", helmet: "helm", gear: "black", face: "mask", skin: "0", pistol: "g17", pskin: "orig", rifle: "ak", rskin: "orig" };
 let LO = (() => { let v = {}; try { v = JSON.parse(localStorage.getItem("llLoadout") || "{}") || {}; } catch (e) {}
   if (v.char === "swatc") { v.char = "swat"; v.swUni = "camo"; v.gear = "tan"; }       // older saves
   if (v.helmet === "helmt") { v.helmet = "helm"; v.gear = v.gear || "tan"; }
@@ -5659,6 +5745,7 @@ function applyLoadout(boot) {
   for (const m of [M.sleeve, ...FP_SLEEVES]) { m.map = map ? (m === M.sleeve ? map : rep) : (m === M.sleeve ? fabricNoise : null); m.color.set(map ? "#ffffff" : sl.color === "#232427" ? "#2c2d31" : sl.color); m.needsUpdate = true; }
   // guns
   LW = [WEAPONS.find(w => w.id === LO.pistol), WEAPONS.find(w => w.id === LO.rifle)];
+  applyGunSkins();
   if (boot || !LW.includes(cur) || W.reloading) { W.reloading = false; equip(LW.includes(cur) ? cur : LW[0]); }
   else $("tSwap").textContent = "⇄ " + LW[(LW.indexOf(cur) + 1) % 2].short;
 }
@@ -5679,7 +5766,7 @@ function loGunModel0(id) {
   r.gun.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
   return r.gun;
 }
-function loBuildPreview() {
+function loBuildPreview(keepGuns) {
   if (!loScene) {
     loScene = new THREE.Scene(); loScene.background = new THREE.Color(0x020202); loScene.fog = new THREE.Fog(0x020202, 3.5, 9);
     loCam = new THREE.PerspectiveCamera(26, 1, 0.05, 40);
@@ -5697,31 +5784,41 @@ function loBuildPreview() {
     loScene.userData.dot = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowT, color: 0xff2a10, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending })); loScene.add(loScene.userData.dot);
     loPV = { p: new Float32Array(NP * 3), L: REST.map(() => new V3()), s: 1, alive: false, headYaw: 0, yaw: 0, pos: new V3(), hdir: [new V3(0, -1, 0), new V3(0, -1, 0)],
       fwd: new V3(), origin: new V3(), bx: new V3(), by: new V3(), bz: new V3(), parts: buildProxies().parts, walkV: new V3(), walkK: 0, walkU: 0, bobY: 0, ai: { aimK: 0 }, hurt: null,
-      get: NPC.prototype.get, frame: NPC.prototype.frame, place: NPC.prototype.place, stancePose: NPC.prototype.stancePose, sol: null };
+      get: NPC.prototype.get, frame: NPC.prototype.frame, place: NPC.prototype.place, stancePose: NPC.prototype.stancePose, sol: null, ownHands: true };
+    loScene.environment = scene.environment; loScene.environmentIntensity = 0.6;
   }
   if (loPV.sol) loScene.remove(loPV.sol.group);
   const k = loKit(LO, false); loPV.sol = buildSoldier(k, false); if (k.extra) k.extra(loPV.sol); loScene.add(loPV.sol.group);
-  if (loGun) loScene.remove(loGun); if (loPistol) loScene.remove(loPistol);
-  loGun = new THREE.Group(); loGun.matrixAutoUpdate = false; loGun.add(loGunModel(LO.rifle)); loScene.add(loGun);
-  loPistol = new THREE.Group(); loPistol.matrixAutoUpdate = false; loPistol.add(loGunModel(LO.pistol)); loScene.add(loPistol);
+  if (keepGuns && loGun) return;
+  loSwapGun("rifle"); loSwapGun("pistol");
 }
+function loSwapGun(kind) {
+  const rifle = kind === "rifle", id = rifle ? LO.rifle : LO.pistol, old = rifle ? loGun : loPistol;
+  if (old) loScene.remove(old);
+  const g = new THREE.Group(); g.matrixAutoUpdate = false; const m = loGunModel(id); g.add(m); loScene.add(g);
+  const list = []; m.traverse(x => { if (x.isMesh && x.visible) list.push(x); }); skinGun(list, rifle ? LO.rskin : LO.pskin);
+  if (rifle) loGun = g; else loPistol = g;
+}
+// preview moves: "rifle" / "pistol" = puts the old one away and takes up the new one; "inspect" = turns the gun to look at it
+let loAnim = null;
+function loStartAnim(kind) { loAnim = { kind, t: 0, dur: kind === "inspect" ? 1.5 : 1.1, swapped: false }; }
 const _lw = new V3(), _lf = new V3(), _lu = new V3();
 // close the hands round the rifle: fold each finger joint about its own bend axis (bones are posed flat in world space)
 const _cq1 = new THREE.Quaternion(), _cax = new V3();
-function solCurl(S, k, ax, sideFlip) {
+function solCurl(S, kL, kR, ax, sideFlip) {
   const R = S.rig, Pw = S.Pw, Qw = S.Qw;
-  for (let i = 0; i < R.n; i++) {
-    const n = R.names[i], pa = R.parent[i];
-    const fing = /^(index|middle|ring|pinky)_0[123]_[lr]$|Hand(Index|Middle|Ring|Pinky)[123]$/.test(n), th = /^thumb_0[23]_[lr]$|HandThumb[23]$/.test(n);
-    const kid = pa >= 0 && /^(index|middle|ring|pinky|thumb)_0[123]_[lr]$|Hand(Index|Middle|Ring|Pinky|Thumb)[1-4]$/.test(n);
-    if (!kid) continue;
-    const right = /_r$|^mixamorig:?Right|Right/.test(n), sgn = sideFlip && right ? -1 : 1;
+  const F = R._fing || (R._fing = R.names.map((n, i) => ({ i, pa: R.parent[i], n })).filter(o => o.pa >= 0 && /^(index|middle|ring|pinky|thumb)_0[123]_[lr]$|Hand(Index|Middle|Ring|Pinky|Thumb)[1-4]$/.test(o.n))
+    .map(o => ({ i: o.i, pa: o.pa, w: /^(index|middle|ring|pinky)_0[123]_[lr]$|Hand(Index|Middle|Ring|Pinky)[123]$/.test(o.n) ? 1 : /^thumb_0[23]_[lr]$|HandThumb[23]$/.test(o.n) ? 0.5 : 0, right: /_r$|Right/.test(o.n) })));
+  _cax.fromArray(ax);
+  for (const f of F) {
+    const i = f.i, pa = f.pa, k = (f.right ? kR : kL) * f.w * (sideFlip && f.right ? -1 : 1);
     Qw[i].copy(Qw[pa]).multiply(R.LQ[i]);
-    if (fing || th) Qw[i].multiply(_cq1.setFromAxisAngle(_cax.fromArray(ax), (fing ? k : k * 0.5) * sgn));
+    if (k) Qw[i].multiply(_cq1.setFromAxisAngle(_cax, k));
     Pw[i].copy(R.LP[i]).multiplyScalar(S.bones[pa].scale.x).applyQuaternion(Qw[pa]).add(Pw[pa]);
     S.bones[i].position.copy(Pw[i]); S.bones[i].quaternion.copy(Qw[i]);
   }
 }
+const SOL_CAX = [0, 0, 1], SWAT_CAX = [1, 0, 0];
 const LO_POSE = { curl: 1.1, cax: [0, 0, 1], caxS: [1, 0, 0], palm: 0.06, cflip: 1, yaw: 0.25, rh: [-0.3, 1.32, 0.19], gf: [0.04, 1, 0.1], gu: [0.3, 0, -1], lhK: 0.22, re: [-0.9, -0.5, -0.3], le: [0.6, -0.8, 0.2], head: -0.2 };
 function loPose(dt) {
   const B = loPV, L = B.L, t = (loT += dt), Q = LO_POSE;
@@ -5729,22 +5826,45 @@ function loPose(dt) {
   for (let i = 0; i < NP; i++) L[i].set(REST[i][0], REST[i][1], REST[i][2]);
   B.stancePose(dt);
   const br = Math.sin(t * 1.6) * 0.006; for (const i of UPPER) L[i].y += br * (L[i].y - 0.9) * 1.5;
+  // the move in progress (k: 0 -> 1 -> 0 over its length; the gun is swapped at the bottom of it)
+  let kR = 0, kP = 0, kI = 0;
+  if (loAnim) {
+    const A = loAnim; A.t += dt; const u = clamp(A.t / A.dur, 0, 1), k = Math.sin(u * Math.PI);
+    if (A.kind === "rifle") kR = smooth(k); else if (A.kind === "pistol") kP = smooth(k); else kI = smooth(k);
+    if (!A.swapped && u >= 0.5 && A.kind !== "inspect") { A.swapped = true; loSwapGun(A.kind); SFX.cloth && SFX.cloth(0.5); }
+    if (u >= 1) loAnim = null;
+  }
+  // idle life: now and then he re-grips - the support hand lets go, slides along the handguard and closes again
+  const rg = Math.max(0, Math.sin(t * 0.9) * Math.sin(t * 0.37 + 1)), regrip = rg > 0.8 ? (rg - 0.8) / 0.2 : 0;
   // rifle straight up by the right shoulder, muzzle to the sky: right hand on the grip, left hand up on the handguard
-  const Fl = new V3().fromArray(Q.gf).normalize(), Ul = new V3().fromArray(Q.gu).normalize();
-  const rh = new V3().fromArray(Q.rh); rh.y += br;
-  const lh = rh.clone().addScaledVector(Fl, Q.lhK).addScaledVector(Ul, -0.035).addScaledVector(_lf.crossVectors(Fl, Ul).normalize(), -0.02);
+  const Fl = new V3().fromArray(Q.gf), Ul = new V3().fromArray(Q.gu);
+  // swapping rifles: the gun comes down to the side, muzzle forward, and the left hand goes back for the new one
+  Fl.lerp(_lf.set(-0.2, 0.25, 1), kR * 0.85); Ul.lerp(_lu.set(0.2, 1, -0.2), kR * 0.85);
+  // inspecting a new finish: rifle tipped forward and turned toward the camera
+  Fl.lerp(_lf.set(0.55, 0.6, 0.6), kI * 0.7); Ul.lerp(_lu.set(0.2, 0.3, 1), kI * 0.7);
+  Fl.normalize(); Ul.normalize();
+  const rh = new V3().fromArray(Q.rh); rh.y += br - 0.32 * kR - 0.08 * kI; rh.z += 0.1 * kR + 0.12 * kI; rh.x -= 0.04 * kR - 0.06 * kI;
+  const lh = rh.clone().addScaledVector(Fl, Q.lhK + 0.035 * Math.sin(t * 0.6) * (1 - kR) - 0.05 * regrip).addScaledVector(Ul, -0.035 - 0.03 * regrip).addScaledVector(_lf.crossVectors(Fl, Ul).normalize(), -0.02);
+  // the left hand reaches: back behind the hip for a rifle, down to the holster for a pistol
+  const reachR = _lu.set(0.12, 0.95, -0.22), reachP = new V3(-0.17, 0.92, 0.02);
+  lh.lerp(reachR, smooth(clamp(kR * 1.4 - 0.2, 0, 1))); lh.lerp(reachP, smooth(clamp(kP * 1.3, 0, 1)));
   ik2(L[P.RS], rh, BLEN.ua, BLEN.fa, _pole.fromArray(Q.re), L[P.RE], L[P.RH]);
-  ik2(L[P.LS], lh, BLEN.ua, BLEN.fa, _pole.fromArray(Q.le), L[P.LE], L[P.LH]);
-  B.headYaw = Q.head + Math.sin(t * 0.35) * 0.05;
+  ik2(L[P.LS], lh, BLEN.ua, BLEN.fa, _pole.set(Q.le[0] - kP * 0.4, Q.le[1], Q.le[2] - kP * 0.5), L[P.LE], L[P.LH]);
+  B.headYaw = Q.head + Math.sin(t * 0.35) * 0.05 + kI * 0.25 - kP * 0.15;
+  L[P.H].y -= 0.03 * (kP + kI); L[P.H].z += 0.03 * (kP + kI);   // glances down at the gun
   const W2 = (v, o) => o.set(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);
   for (let i = 0; i < NP; i++) { W2(L[i], _lu); B.p[i * 3] = _lu.x; B.p[i * 3 + 1] = _lu.y; B.p[i * 3 + 2] = _lu.z; }
-  W2(_lf.set(0.6, -0.2, 0.9), B.hdir[0]).normalize(); W2(_lf.set(-0.15, 0.95, 0.25), B.hdir[1]).normalize();
-  B.place(); solCurl(B.sol, Q.curl, LO.char === "soldier" ? Q.cax : Q.caxS, Q.cflip);
+  B.place();
+  // fingers: both closed on the rifle, the left one opens while it lets go / reaches, and they shift a little all the time
+  const open = Math.max(regrip, smooth(clamp(kR * 1.6, 0, 1)), smooth(clamp(kP * 1.6, 0, 1)));
+  const fid = Math.sin(t * 2.3) * 0.05 + Math.sin(t * 3.7 + 1) * 0.03;
+  solCurl(B.sol, Q.curl * (1 - 0.75 * open) + fid, Q.curl + fid * 0.6, LO.char === "soldier" ? Q.cax : Q.caxS, Q.cflip);
   // the rifle: grip in the right hand
   B.get(P.RH, _lw).addScaledVector(B.hdir[1], Q.palm); const F = W2(Fl, new V3()), U = W2(Ul, new V3());
   placeGun(loGun, _lw, F, U, AK_GRIP);
-  // pistol on the right thigh, muzzle down
+  // pistol on the right thigh, muzzle down; while swapping it comes out in the left hand and goes back
   B.frame(); B.get(P.RP, _lw).addScaledVector(B.bx, -0.115).addScaledVector(B.by, -0.03).addScaledVector(B.bz, -0.03);
+  if (kP > 0.35) { const h = B.get(P.LH, new V3()).addScaledVector(B.hdir[0], 0.05); _lw.lerp(h, smooth((kP - 0.35) / 0.65)); }
   _lf.copy(B.by).negate(); placeGun(loPistol, _lw, _lf, B.bz, G_GRIP);
   // the red laser dot on his chest
   const dot = loScene.userData.dot; B.get(P.N, _lw); dot.position.copy(_lw).addScaledVector(B.by, -0.2).addScaledVector(B.bz, 0.17).addScaledVector(B.bx, 0.08);
@@ -5775,7 +5895,11 @@ function loDraw() {
 function loChange(i, d) {
   const r = LO_ROWS[i]; if (!loRowOn(r)) return;
   const j = r.opts.findIndex(p => p[0] === LO[r.k]); LO[r.k] = r.opts[(j + d + r.opts.length) % r.opts.length][0];
-  saveLO(); SFX.cloth && SFX.cloth(0.35); loBuildPreview(); loDraw();
+  saveLO(); SFX.cloth && SFX.cloth(0.35);
+  if (r.k === "rifle" || r.k === "pistol") loStartAnim(r.k);
+  else if (r.k === "rskin" || r.k === "pskin") { const g = r.k === "rskin" ? loGun : loPistol, list = []; g.traverse(x => { if (x.isMesh && x.visible) list.push(x); }); skinGun(list, LO[r.k]); if (r.k === "rskin") loStartAnim("inspect"); }
+  else loBuildPreview(true);
+  loDraw();
 }
 function loMove(d) { let i = loSel; for (let n = 0; n < LO_ROWS.length; n++) { i = (i + d + LO_ROWS.length) % LO_ROWS.length; if (loRowOn(LO_ROWS[i])) break; } loSel = i; loDraw(); }
 function openLoadout(from) {
@@ -5826,13 +5950,14 @@ spawnNPC(1.8, -6.5, -0.3, NPC_TYPES[2]);
   for (const o of shown) o.visible = false;
   kick.remove(ak.gun);
 }
+setG17Skin("orig");   // the old Glock-only skins are replaced by the loadout's gun skins
 applyLoadout(true);
 camera.rotation.set(0, 0, 0);
 state = "menu"; setFocus(0);
 $("loading").classList.add("hidden");
 requestAnimationFrame(loop);
 
-window.__bc = { get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, VM_FIT, VM_GEO, SOL_GEO, SOL_RIG, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
+window.__bc = { get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, get loGun() { return loGun; }, get loPistol() { return loPistol; }, loSwapGun, LO, LO_ROWS, openLoadout, loChange, get loAnim() { return loAnim; }, loBuildPreview, get loScene() { return loScene; }, VM_FIT, VM_GEO, SOL_GEO, SOL_RIG, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, playerHit, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
   wallHoles, audio: { get AC() { return AC; }, shotBuf, shotBufs, foleySet, foleyBufs, FOLEY }, setFx(v) { fx = v; } };
 </script>
 <script type="text/plain" id="cannon-lib">/* cannon-es 0.20.0 (MIT License, Copyright (c) 2015 cannon.js Authors, pmndrs) */
