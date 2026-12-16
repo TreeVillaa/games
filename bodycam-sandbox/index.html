@@ -3708,7 +3708,7 @@ const ghostNPC = { p: new Float32Array(NP * 3), sol: ghostSol, s: 1, headYaw: 0,
 // unseen full copy (no colour, no depth) that only casts your shadow, arms and gun-hold included.
 const plBodyShadowMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 // visible copy: the triangles skinned to the head, neck and arms are left out of the mesh altogether
-const PL_MINPIECE = 120, PL_CUT = 0.43;   // from the belt down: legs, holster, boots (the upper body only shows in your shadow)
+const PL_MINPIECE = 120, PL_CUT = 0.22;   // chest down: vest, belt, legs, boots (head and arms only show in your shadow)
 const PL_GEO = (() => {
   const g0 = SWAT_RIG.geo.swat, si = g0.attributes.skinIndex, sw = g0.attributes.skinWeight, idx = g0.index.array;
   const hide = new Set(SWAT_RIG.names.map((n, i) => /^(Neck|Head|HeadTop_End)$|^(Left|Right)(Arm|ForeArm|Hand)/.test(n) ? i : -1).filter(i => i >= 0));
@@ -3744,7 +3744,7 @@ scene.add(plSol.group, plShadow.group);
 const plBody = { p: new Float32Array(NP * 3), L: REST.map(() => new V3()), s: 1, alive: false, headYaw: 0, yaw: 0, pos: new V3(), hdir: [new V3(0, -1, 0), new V3(0, -1, 0)],
   fwd: new V3(), origin: new V3(), bx: new V3(), by: new V3(), bz: new V3(), parts: buildProxies().parts, walkV: new V3(), walkK: 0, walkU: 0, bobY: 0, byaw: 0,
   get: NPC.prototype.get, frame: NPC.prototype.frame, walkPose: NPC.prototype.walkPose, place: NPC.prototype.place, sol: plSol };
-const PL_BACK = 0.06;   // the body sits this far behind the eyes, so looking down shows the vest and legs, not the inside of the chest
+const PL_LEGS = 0.32, PL_BACK = 0.06, PL_BACK_DOWN = 0.24;   // the body sits this far behind the eyes, so looking down shows the vest and legs, not the inside of the chest
 function updatePlayerBody(dt, lth) {
   const B = plBody, show = state !== "dead" && state !== "menu";
   plSol.group.visible = plShadow.group.visible = show; if (!show) return;
@@ -3752,7 +3752,8 @@ function updatePlayerBody(dt, lth) {
   let dy = player.yaw + Math.PI - B.byaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
   B.byaw += Math.abs(dy) > 0.6 ? dy - Math.sign(dy) * 0.6 : dy * Math.min(1, dt * 10);
   const Y = B.byaw, c = Math.cos(Y), sn = Math.sin(Y), fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
-  B.pos.set(player.pos.x - fx * PL_BACK, player.pos.y, player.pos.z - fz * PL_BACK);
+  const back = PL_BACK + clamp(-player.pitch - 0.25, 0, 1) * PL_BACK_DOWN;   // looking down, the eyes are out over the chest, so you see down your front to your boots
+  B.pos.set(player.pos.x - fx * back, player.pos.y, player.pos.z - fz * back);
   const L = B.L; for (let i = 0; i < NP; i++) L[i].set(REST[i][0], REST[i][1], REST[i][2]);
   // walking: velocity into body space
   const vx = player.vel.x, vz = player.vel.z, spd = Math.hypot(vx, vz);
@@ -3772,10 +3773,12 @@ function updatePlayerBody(dt, lth) {
     for (const i of UPPER) { const h = L[i].y - 0.95, x = L[i].x; L[i].x = x * cs - h * sl; L[i].y = 0.95 + x * sl + h * cs; }
   }
   // looking down: the chest bends forward a touch
-  const bend = clamp(-player.pitch - 0.3, 0, 1) * 0.18;
-  if (bend > 0) for (const i of UPPER) { const h = L[i].y - 0.95; L[i].z += h * bend; L[i].y -= h * bend * bend * 0.5; }
+
   for (let i = 0; i < NP; i++) { const x = L[i].x, y = L[i].y, z = L[i].z; B.p[i * 3] = B.pos.x + x * c + z * sn; B.p[i * 3 + 1] = B.pos.y + y; B.p[i * 3 + 2] = B.pos.z - x * sn + z * c; }
   B.sol = plShadow; B.place();
+  // what you see yourself: looking down, the legs reach a little forward so they show past the chest (the shadow keeps the true stance)
+  const ld = clamp(-player.pitch - 0.25, 0, 1) * PL_LEGS;
+  if (ld > 0) for (const [i, k] of [[P.LP, 0.3], [P.RP, 0.3], [P.LK, 0.75], [P.RK, 0.75], [P.LF, 1], [P.RF, 1]]) { B.p[i * 3] += sn * ld * k; B.p[i * 3 + 2] += c * ld * k; }
   B.sol = plSol; driveSoldier(B);
 }
 function poseGhost(x, z, yaw) {
