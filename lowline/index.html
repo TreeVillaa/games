@@ -66,6 +66,8 @@
   #tSprint.on { background: rgba(80,200,255,.4); border-color: #7fd8ff; }
   .tb.lean.on { background: rgba(255,210,63,.42); border-color: #ffd23f; }
   #tAim.on { background: rgba(255,210,63,.42); border-color: #ffd23f; }
+  #tLight { width: 44px; height: 44px; border-radius: 12px; font-size: 20px; right: calc(max(12px, env(safe-area-inset-right)) + 252px); top: max(10px, env(safe-area-inset-top)); }
+  #tLight.on { background: rgba(255,240,180,.4); border-color: #fff3b0; }
   #tReload { width: 62px; height: 62px; right: calc(max(22px, env(safe-area-inset-right)) + 18px); bottom: calc(max(34px, env(safe-area-inset-bottom)) + 112px); }
   #tNpc { width: auto; height: 44px; padding: 0 14px; border-radius: 12px; right: calc(max(12px, env(safe-area-inset-right)) + 58px); top: max(10px, env(safe-area-inset-top)); }
   #tClear { width: auto; height: 44px; padding: 0 12px; border-radius: 12px; right: calc(max(12px, env(safe-area-inset-right)) + 166px); top: max(10px, env(safe-area-inset-top)); }
@@ -160,6 +162,7 @@
   <div class="tb" id="tFire">FIRE</div>
   <div class="tb" id="tAim">AIM</div>
   <div class="tb" id="tReload">R</div>
+  <div class="tb" id="tLight">🔦</div>
   <div class="tb" id="tSwap">⇄ AK</div>
   <div class="tb" id="tHol">DRAW</div>
   <div class="tb" id="tCancel">✕</div>
@@ -177,11 +180,12 @@
   <div class="sub">Two maps: a flat steel sandbox, or an abandoned house on an overgrown lot (tap MAP to change). Pick your character, kit, pistol and assault rifle on the loadout screen, then switch between the two guns any time. The soldiers are armed: they leave you alone while your gun is holstered and open fire the moment you draw. They can't kill you.</div>
   <button class="btn" id="playBtn">PLAY</button>
   <button class="btn alt" id="mapBtn2">MAP: SANDBOX</button>
+  <button class="btn alt" id="wxBtn2">WEATHER: CLEAR</button>
   <button class="btn alt" id="dieBtn2">DIE TO NPCs: OFF</button>
   <button class="btn alt" id="blurBtn2">FACE BLUR: ON</button>
-  <div class="hint">👆 Touch: left side moves, drag right side to look, <b>FIRE</b>, <b>AIM</b>, <b>R</b> reload, <b>DRAW</b>/<b>HOLSTER</b> your gun, <b>⇄</b> switch gun, <b>◣ ◢</b> lean, <b>SPRINT</b> (push the stick forward), <b>＋ NPC</b> to place people</div>
-  <div class="hint">🎮 Controller: left stick move, right stick look, <b>A</b>/<b>RT</b> shoot, <b>LT</b> aim, <b>X</b> reload, <b>B</b> switch pistol / rifle, <b>LB</b>/<b>RB</b> lean, click <b>L3</b> sprint, <b>Y</b> place NPC (<b>X</b> while placing: SWAT / soldier), click <b>R3</b> draw / holster, <b>View</b> clear, <b>Start</b> pause. Press <b>A</b> to start.</div>
-  <div class="hint">⌨️ Keyboard: WASD, mouse, click shoot (hold for full auto on the AK), right-click aim, R reload, H draw / holster, 1/2 or wheel switch gun, Shift sprint, Q/E lean, F place NPC, C clear</div>
+  <div class="hint">👆 Touch: left side moves, drag right side to look, <b>FIRE</b>, <b>AIM</b>, <b>R</b> reload, <b>DRAW</b>/<b>HOLSTER</b> your gun, <b>⇄</b> switch gun, <b>◣ ◢</b> lean, <b>SPRINT</b> (push the stick forward), <b>＋ NPC</b> to place people, <b>🔦</b> weapon light</div>
+  <div class="hint">🎮 Controller: left stick move, right stick look, <b>A</b>/<b>RT</b> shoot, <b>LT</b> aim, <b>X</b> reload, <b>B</b> switch pistol / rifle, <b>LB</b>/<b>RB</b> lean, click <b>L3</b> sprint, <b>Y</b> place NPC (<b>X</b> while placing: SWAT / soldier), click <b>R3</b> draw / holster, <b>View</b> weapon light (hold: clear NPCs), <b>Start</b> pause. Press <b>A</b> to start.</div>
+  <div class="hint">⌨️ Keyboard: WASD, mouse, click shoot (hold for full auto on the AK), right-click aim, R reload, H draw / holster, 1/2 or wheel switch gun, Shift sprint, Q/E lean, F place NPC, C clear, L weapon light</div>
 </div>
 
 <div id="loadout" class="hidden">
@@ -201,6 +205,7 @@
   <button class="btn" id="resumeBtn">RESUME</button>
   <button class="btn alt" id="loadBtn">LOADOUT</button>
   <button class="btn alt" id="mapBtn">MAP: SANDBOX</button>
+  <button class="btn alt" id="wxBtn">WEATHER: CLEAR</button>
   <button class="btn alt" id="dieBtn">DIE TO NPCs: OFF</button>
   <button class="btn alt" id="fxBtn">BODYCAM LENS: ON</button>
   <button class="btn alt" id="blurBtn">FACE BLUR: ON</button>
@@ -270,9 +275,11 @@ scene.add(camera);
 const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
 rt.depthTexture = new THREE.DepthTexture(4, 4);
 const postMat = new THREE.ShaderMaterial({
-  uniforms: { tDiffuse: { value: rt.texture }, uTime: { value: 0 }, uFx: { value: 1 }, uAspect: { value: 1 }, uK: { value: 0.2 }, uFaces: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uFaceN: { value: 0 }, uFaceD: { value: new Array(8).fill(0) }, uFaceW: { value: new Array(8).fill(0) }, tDepth: { value: rt.depthTexture }, uNear: { value: 0.02 }, uFar: { value: 1600 }, uFlash: { value: 0 }, uTexel: { value: new THREE.Vector2(1e-3, 1e-3) } },
+  uniforms: { tLum: { value: null }, tBloom: { value: null }, uBloom: { value: 1 }, uDR: { value: new THREE.Matrix3() }, uTanH: { value: new THREE.Vector2(1, 1) }, uMB: { value: 0 }, uGain: { value: 1 }, uExpo: { value: 1 }, uEvMax: { value: 5.5 },
+    tDiffuse: { value: rt.texture }, uTime: { value: 0 }, uFx: { value: 1 }, uAspect: { value: 1 }, uK: { value: 0.2 }, uFaces: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uFaceN: { value: 0 }, uFaceD: { value: new Array(8).fill(0) }, uFaceW: { value: new Array(8).fill(0) }, tDepth: { value: rt.depthTexture }, uNear: { value: 0.02 }, uFar: { value: 1600 }, uFlash: { value: 0 }, uTexel: { value: new THREE.Vector2(1e-3, 1e-3) } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
   fragmentShader: `
+    uniform sampler2D tLum, tBloom; uniform float uBloom, uMB, uGain, uExpo, uEvMax; uniform mat3 uDR; uniform vec2 uTanH;
     uniform sampler2D tDiffuse; uniform float uTime, uFx, uAspect, uK; uniform vec4 uFaces[8]; uniform int uFaceN; uniform float uFaceD[8]; uniform float uFaceW[8]; uniform sampler2D tDepth; uniform float uNear, uFar, uFlash; uniform vec2 uTexel; varying vec2 vUv;
     float rand(vec2 co){ return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }
     void main(){
@@ -307,6 +314,21 @@ const postMat = new THREE.ShaderMaterial({
       vec3 nb = texture2D(tDiffuse, sp + vec2(uTexel.x, 0.0)).rgb + texture2D(tDiffuse, sp - vec2(uTexel.x, 0.0)).rgb
               + texture2D(tDiffuse, sp + vec2(0.0, uTexel.y)).rgb + texture2D(tDiffuse, sp - vec2(0.0, uTexel.y)).rgb;
       col = max(col + (col - nb * 0.25) * 0.45, 0.0);
+      // camera motion blur: where this pixel's view ray was a moment ago (the turn of the camera over the shutter time);
+      // the gun and hands move with the camera, so they stay sharp
+      if (uMB > 0.0 && lin > 0.75) {
+        vec3 vr = vec3((sp.x * 2.0 - 1.0) * uTanH.x, (sp.y * 2.0 - 1.0) * uTanH.y, -1.0), pr = uDR * vr;
+        vec2 pv = vec2(pr.x / (-pr.z * uTanH.x), pr.y / (-pr.z * uTanH.y)) * 0.5 + 0.5, vel = (sp - pv) * uMB;
+        float vl = length(vel); if (vl > 0.06) vel *= 0.06 / vl;
+        if (vl > 0.0015) {
+          vec3 acc = col; float wsum = 1.0;
+          for (int i = 1; i <= 6; i++) { vec2 q = sp - vel * (float(i) / 6.0 - 0.5);
+            float dq = texture2D(tDepth, q).x, lq = uNear * uFar / (uFar - dq * (uFar - uNear));
+            if (lq > 0.75) { acc += texture2D(tDiffuse, q).rgb; wsum += 1.0; } }
+          col = acc / wsum;
+        }
+      }
+
       if (fm > 0.0) {
         // coarse soft blocks + wide blur: reads clearly as a censor, not as a smooth face
         vec2 qs = (suv - 0.5) * vec2(uAspect, 1.0), bs = vec2(fr * 0.6);
@@ -318,18 +340,77 @@ const postMat = new THREE.ShaderMaterial({
         }
         col = mix(col, bl / 20.0, fm);
       }
+      // bright light blooms in the cheap lens (and the sky clips white) - from the quarter-res glow pass
+      col += texture2D(tBloom, sp).rgb * 0.16 * uBloom;
+      // auto exposure: the camera opens up in the dark and stops down in daylight, a beat behind
+      float ev = clamp(0.18 / exp2(texture2D(tLum, vec2(0.5)).r), 0.42, uEvMax) * uExpo;
+      col *= ev;
       float vig = smoothstep(1.25, 0.2, length(cc) * 1.15);
       col *= mix(1.0, vig, 0.7 * uFx + 0.12);
       col *= 1.0 + uFlash * vec3(0.55, 0.38, 0.2);
       gl_FragColor = vec4(col, 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
-      float g = rand(vUv * 1000.0 + fract(uTime) * 37.0) - 0.5;
-      gl_FragColor.rgb += g * 0.03 * uFx;
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114))), 0.08 * uFx);
+      // sensor noise: worst in the shadows and when the camera is pushing gain in the dark; a little colour in it
+      float lu = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114)), gn = clamp(ev / 1.6, 1.0, 3.2);
+      float g = rand(vUv * 1000.0 + fract(uTime) * 37.0) - 0.5, gc = rand(vUv * 731.0 + fract(uTime * 1.3) * 11.0) - 0.5;
+      float na = (0.018 + 0.045 * (1.0 - smoothstep(0.0, 0.45, lu))) * gn * uFx;
+      gl_FragColor.rgb += g * na + vec3(gc, -gc * 0.5, -gc * 0.4) * na * 0.35;
+      // the cheap sensor's grade: a faint cold cast in the shadows, highlights a touch warm, a little less colour
+      gl_FragColor.rgb *= mix(vec3(0.95, 1.0, 1.03), vec3(1.02, 1.0, 0.96), smoothstep(0.15, 0.8, lu)) * (uFx > 0.5 ? 1.0 : 1.0);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114))), 0.14 * uFx);
     }`,
   depthTest: false, depthWrite: false
 });
+// ---- auto exposure: the scene's average (log) brightness, centre-weighted, adapted over time - all on the GPU (1x1 targets)
+const lumRT = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }));
+const lumMat = new THREE.ShaderMaterial({ uniforms: { tSrc: { value: rt.texture }, tPrev: { value: null }, uK: { value: 1 } },
+  vertexShader: `void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+  fragmentShader: `uniform sampler2D tSrc, tPrev; uniform float uK;
+    void main(){ float s = 0.0, w = 0.0;
+      for (int y = 0; y < 8; y++) for (int x = 0; x < 10; x++) { vec2 q = vec2((float(x) + 0.5) / 10.0, (float(y) + 0.5) / 8.0);
+        float wt = 1.0 - 0.6 * length((q - 0.5) * vec2(1.0, 1.3));   // what's ahead counts most
+        vec3 c = texture2D(tSrc, q).rgb; s += log2(max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4)) * wt; w += wt; }
+      float cur = s / w, prev = texture2D(tPrev, vec2(0.5)).r;
+      gl_FragColor = vec4(mix(prev, cur, uK), 0.0, 0.0, 1.0); }`, depthTest: false, depthWrite: false });
+// ---- glow: bright parts, blurred at quarter resolution (two passes)
+const bloomRT = [0, 1].map(() => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false }));
+const bloomMat = new THREE.ShaderMaterial({ uniforms: { tSrc: { value: rt.texture }, uTx: { value: new THREE.Vector2() }, uPass: { value: 0 }, tLum: { value: null } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+  fragmentShader: `uniform sampler2D tSrc, tLum; uniform vec2 uTx; uniform float uPass; varying vec2 vUv;
+    void main(){ vec3 a = vec3(0.0); float w = 0.0;
+      float thr = 1.6 * exp2(texture2D(tLum, vec2(0.5)).r) / 0.18;   // "bright" relative to what the camera is exposed for
+      for (int i = -3; i <= 3; i++) for (int j = -3; j <= 3; j++) { vec2 o = vec2(float(i), float(j)); float k = exp(-dot(o, o) / 6.0);
+        vec3 c = texture2D(tSrc, vUv + o * uTx).rgb;
+        if (uPass < 0.5) c = max(c - thr, 0.0);
+        a += c * k; w += k; }
+      gl_FragColor = vec4(a / w, 1.0); }`, depthTest: false, depthWrite: false });
+const fxScene = new THREE.Scene(), fxQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), lumMat); fxQuad.frustumCulled = false; fxScene.add(fxQuad);
+let lumI = 0, lumT = -1;
+const _ppq = new THREE.Quaternion(), _ppq2 = new THREE.Quaternion(), _ppm = new THREE.Matrix4();
+function postPasses(dtR) {
+  // exposure adapts ~0.7 s brightening (eyes hurt), a little slower into the dark; the first frame jumps straight there
+  const goingUp = true, k = lumT < 0 ? 1 : 1 - Math.exp(-dtR * 1.8);
+  lumMat.uniforms.tSrc.value = rt.texture; lumMat.uniforms.tPrev.value = lumRT[lumI].texture; lumMat.uniforms.uK.value = k;
+  fxQuad.material = lumMat; lumI ^= 1; renderer.setRenderTarget(lumRT[lumI]); renderer.render(fxScene, postCam);
+  postMat.uniforms.tLum.value = bloomMat.uniforms.tLum.value = lumRT[lumI].texture; lumT = 1;
+  // glow
+  const bw = bloomRT[0].width, bh = bloomRT[0].height; fxQuad.material = bloomMat;
+  bloomMat.uniforms.tSrc.value = rt.texture; bloomMat.uniforms.uPass.value = 0; bloomMat.uniforms.uTx.value.set(2 / bw, 2 / bh);
+  renderer.setRenderTarget(bloomRT[0]); renderer.render(fxScene, postCam);
+  bloomMat.uniforms.tSrc.value = bloomRT[0].texture; bloomMat.uniforms.uPass.value = 1; bloomMat.uniforms.uTx.value.set(3 / bw, 3 / bh);
+  renderer.setRenderTarget(bloomRT[1]); renderer.render(fxScene, postCam);
+  postMat.uniforms.tBloom.value = bloomRT[1].texture;
+  // motion blur: the camera's turn since the last frame (view space now -> view space then), scaled to a half-open shutter
+  camera.updateMatrixWorld(); _ppq.copy(camera.quaternion);
+  const pv = postPasses.prevQ || (postPasses.prevQ = _ppq.clone());
+  _ppm.makeRotationFromQuaternion(_ppq2.copy(pv).invert().multiply(_ppq)); postMat.uniforms.uDR.value.setFromMatrix4(_ppm);
+  pv.copy(_ppq);
+  const th = Math.tan(camera.fov * Math.PI / 360); postMat.uniforms.uTanH.value.set(th * camera.aspect, th);
+  // only when the view actually turned this frame (a still camera pays nothing for it)
+  postMat.uniforms.uMB.value = fx && dtR > 0 && dtR < 0.1 && Math.abs(_ppq2.w) < 0.99998 ? 0.5 : 0;
+  renderer.setRenderTarget(null);
+}
 const postScene = new THREE.Scene();
 const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 const postQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat);
@@ -340,7 +421,8 @@ function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setPixelRatio(pixelRatio);
   renderer.setSize(w, h, false);
-  rt.setSize(Math.floor(w * pixelRatio), Math.floor(h * pixelRatio)); postMat.uniforms.uTexel.value.set(1 / Math.floor(w * pixelRatio), 1 / Math.floor(h * pixelRatio));
+  rt.setSize(Math.floor(w * pixelRatio), Math.floor(h * pixelRatio));
+  for (const b of bloomRT) b.setSize(Math.max(4, Math.floor(w * pixelRatio / 4)), Math.max(4, Math.floor(h * pixelRatio / 4))); postMat.uniforms.uTexel.value.set(1 / Math.floor(w * pixelRatio), 1 / Math.floor(h * pixelRatio));
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   postMat.uniforms.uAspect.value = w / h;
@@ -483,12 +565,46 @@ const bloodTex = bloodTexL(BLOOD_TEX.col, true), bloodAlpha = bloodTexL(BLOOD_TE
 // which map: the steel sandbox or the abandoned house (chosen in the menu, remembered between visits)
 const MAPS = ["sandbox", "house"], MAP_NAMES = { sandbox: "SANDBOX", house: "HOUSE" };
 const MAP = (() => { let m = null; try { m = new URLSearchParams(location.search).get("map") || localStorage.getItem("bcMap"); } catch (e) {} return MAPS.includes(m) ? m : "sandbox"; })();
+// weather / time of day (chosen in the menu, remembered; like the map it reloads into the new conditions)
+const WXS = ["clear", "overcast", "rain", "night"], WX_NAMES = { clear: "CLEAR", overcast: "OVERCAST", rain: "RAIN", night: "NIGHT" };
+const WX = (() => { let w = null; try { w = new URLSearchParams(location.search).get("wx") || localStorage.getItem("bcWx"); } catch (e) {} return WXS.includes(w) ? w : "clear"; })();
+// cloud: overcast amount, dark: how heavy the cloud is, night; fog density + colour; sun (moon) / sky light / reflections
+const WXP = {
+  clear:    { cloud: 0, dark: 0, night: 0, fog: 0.0031, fogC: [0.7, 0.76, 0.84], sun: 3.1, sunC: 0xfff1de, hemi: 0.35, env: 0.85, wet: 0 },
+  overcast: { cloud: 1, dark: 0.15, night: 0, fog: 0.0062, fogC: [0.6, 0.63, 0.67], sun: 0.75, sunC: 0xe8ecf2, hemi: 1.05, env: 0.95, wet: 0 },
+  rain:     { cloud: 1, dark: 0.55, night: 0, fog: 0.0115, fogC: [0.43, 0.46, 0.5], sun: 0.32, sunC: 0xdfe6ee, hemi: 0.9, env: 0.75, wet: 1 },
+  night:    { cloud: 0.35, dark: 0, night: 1, fog: 0.0075, fogC: [0.016, 0.018, 0.026], sun: 0.13, sunC: 0x9db3ff, hemi: 0.05, env: 0.07, wet: 0 },
+}[WX];
+// house interior (for rain / puddles / dust / sound); the sandbox has no roof anywhere
+const ROOF = MAP === "house" ? { x0: -6.4, x1: 6.45, z0: -17.5, z1: -9.0, y1: 7.5 } : { x0: 0, x1: 0, z0: 0, z1: 0, y1: -100 };
+const underRoof = (x, y, z) => x > ROOF.x0 && x < ROOF.x1 && z > ROOF.z0 && z < ROOF.z1 && y < ROOF.y1;
+// rain: every lit surface out in the open gets wet - darker, glossier, and pools of standing water on the ground
+if (WXP.wet) {
+  THREE.ShaderChunk.common += `
+    float wxH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float wxN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+      return mix(mix(wxH(i), wxH(i+vec2(1,0)), f.x), mix(wxH(i+vec2(0,1)), wxH(i+vec2(1,1)), f.x), f.y); }`;
+  THREE.ShaderChunk.lights_physical_fragment = `
+    { vec3 wN = normalize((vec4(normal, 0.0) * viewMatrix).xyz), wP = cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz;
+      float roofd = (wP.x > ${ROOF.x0.toFixed(2)} && wP.x < ${ROOF.x1.toFixed(2)} && wP.z > ${ROOF.z0.toFixed(2)} && wP.z < ${ROOF.z1.toFixed(2)} && wP.y < ${ROOF.y1.toFixed(2)}) ? 0.0 : 1.0;
+      float wet = (0.3 + 0.7 * clamp(wN.y, 0.0, 1.0)) * roofd;
+      float pn = wxN(wP.xz * 0.33) * 0.6 + wxN(wP.xz * 1.4 + 7.0) * 0.4;
+      float pud = 0.0;
+      #ifndef USE_SKINNING
+      pud = smoothstep(0.64, 0.7, pn) * step(0.88, wN.y) * step(wP.y, 0.3) * roofd;
+      #endif
+      float damp = wet * (0.75 + 0.25 * smoothstep(0.3, 0.6, pn));
+      diffuseColor.rgb *= mix(1.0, 0.58, damp * 0.85) * mix(1.0, 0.4, pud);
+      roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.38, damp); roughnessFactor = mix(roughnessFactor, 0.035, pud);
+      normal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), pud * 0.9)); }
+  ` + THREE.ShaderChunk.lights_physical_fragment;
+}
 const ground = makeGroundTextures();
 const stippleTex = makeStipple();
 const clothTex = makeCloth();
 
 // ---------------------------------------------------------------- sky, light, ground
-const el = 0.92, az = 0.62;
+const el = WX === "night" ? 0.62 : 0.92, az = WX === "night" ? -0.9 : 0.62;
 const sunDir = new V3(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)).normalize();
 const HOR = new THREE.Color().setRGB(0.66, 0.78, 0.95);
 function skyMaterial(envMode) {
@@ -497,6 +613,8 @@ function skyMaterial(envMode) {
     vertexShader: `varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`,
     fragmentShader: `
       uniform vec3 sunDir; uniform float uTime; varying vec3 vDir;
+      const float WC = ${WXP.cloud.toFixed(2)}, WD = ${WXP.dark.toFixed(2)}, WN = ${WXP.night.toFixed(1)};
+      const vec3 HZ = vec3(${WXP.fogC.map(v => v.toFixed(3)).join(", ")});
       float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
         return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
@@ -515,7 +633,24 @@ function skyMaterial(envMode) {
         float cover = smoothstep(0.52, 0.82, n) * smoothstep(0.02, 0.2, d.y);
         vec3 cloud = vec3(1.05, 1.04, 1.02) * (0.82 + 0.35 * pow(s, 3.0)) - vec3(0.12, 0.1, 0.06) * smoothstep(0.65, 0.95, n);
         col = mix(col, cloud, cover * 0.85);
-        ${envMode ? "if (d.y < 0.0) col = mix(hor, vec3(0.30, 0.30, 0.31), smoothstep(0.0, -0.12, d.y));" : "if (d.y < 0.0) col = hor;"}
+        // overcast / rain: a low grey deck, lumpy underneath, brightest where the sun is behind it
+        float on = fbm(uv * 0.55 + vec2(uTime * 0.012, uTime * 0.005)), on2 = fbm(uv * 1.7 - vec2(uTime * 0.02, 0.0));
+        vec3 oc = mix(vec3(0.62, 0.65, 0.69), vec3(0.5, 0.53, 0.58), pow(h, 0.6)) * (0.82 + 0.3 * on - 0.12 * on2) * (1.0 - 0.45 * WD) + vec3(0.12, 0.11, 0.09) * pow(s, 6.0) * (1.0 - WD);
+        col = mix(col, oc, WC);
+        // night: deep blue-black, stars, the moon, a sodium glow of town lights on the horizon and thin cloud over it all
+        if (WN > 0.5) {
+          vec3 nc = mix(vec3(0.016, 0.02, 0.034), vec3(0.003, 0.005, 0.013), pow(h, 0.5)) + vec3(0.06, 0.035, 0.015) * pow(1.0 - h, 6.0);
+          vec2 sp = vec2(atan(d.z, d.x) * 300.0, asin(clamp(d.y, -1.0, 1.0)) * 300.0); vec2 sc = floor(sp);
+          float hs = hash(sc), st = step(0.994, hs) * (hs - 0.994) * 170.0 * smoothstep(0.6, 0.1, length(fract(sp) - 0.5) * 2.0) * smoothstep(0.03, 0.3, d.y);
+          nc += vec3(0.8, 0.85, 1.0) * st * 1.6;
+          nc += vec3(0.7, 0.78, 1.0) * (smoothstep(0.99935, 0.9996, s) * (2.6 - 0.8 * noise(d.xz * 900.0)) + pow(s, 400.0) * 0.4 + pow(s, 30.0) * 0.04);
+          float nCl = smoothstep(0.45, 0.85, n) * smoothstep(0.02, 0.2, d.y) * WC * 1.6;
+          nc = mix(nc, vec3(0.02, 0.022, 0.03) + vec3(0.05, 0.055, 0.07) * pow(s, 8.0), clamp(nCl, 0.0, 0.9));
+          col = nc;
+        }
+        ${envMode ? "if (d.y < 0.0) col = mix(WC + WN > 0.0 ? HZ : hor, vec3(0.30, 0.30, 0.31) * (1.0 - 0.95 * WN) * (1.0 - 0.4 * WD), smoothstep(0.0, -0.12, d.y));" : "if (d.y < 0.0) col = WC + WN > 0.0 ? HZ : hor;"}
+        // the horizon melts into the haze so the far hills sit in the same air as the sky
+        col = mix(col, HZ, (WC * 0.8 + WN * 0.6) * smoothstep(0.12, 0.0, d.y) * step(0.0, d.y));
         gl_FragColor = vec4(col, 1.0);
       }`,
     side: THREE.BackSide, depthWrite: false, fog: false
@@ -530,17 +665,20 @@ scene.add(sky);
   envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 48, 24), skyMaterial(true)));
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(envScene, 0.02).texture;
-  scene.environmentIntensity = 0.85;
+  scene.environmentIntensity = WXP.env;
 }
-scene.fog = new THREE.Fog(HOR.clone(), 70, 700);
+// aerial haze: thickens with distance the way real air does (exponential), so the far ring of hills / trees / buildings
+// greys out into the sky instead of ending at a hard line
+scene.fog = new THREE.FogExp2(new THREE.Color().setRGB(...WXP.fogC), WXP.fog);
 
-const sun = new THREE.DirectionalLight(0xfff1de, 3.1);
+const sun = new THREE.DirectionalLight(WXP.sunC, WXP.sun);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 140 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.025;
 scene.add(sun, sun.target);
-scene.add(new THREE.HemisphereLight(0xc4dcff, 0x5c5954, 0.35));
+const hemi = new THREE.HemisphereLight(WX === "night" ? 0x6d82b8 : 0xc4dcff, 0x5c5954, WXP.hemi); scene.add(hemi);
+if (WX === "night") sun.castShadow = false;   // moonlight is too faint to cast a shadow you'd see; the lamps do it instead
 
 const GROUND_SIZE = 1400;
 const groundMat = new THREE.MeshStandardMaterial({
@@ -2288,6 +2426,242 @@ if (MAP === "house") {
   addStatic(1.2, 0.4, -11, 2.4, 0.8, 0.5);
   addCrate(-3.2, 0.3, -7.2, 0.6, 0.3); addCrate(-3.85, 0.3, -7.0, 0.6, -0.2); addCrate(-3.5, 0.9, -7.1, 0.6, 0.9); addCrate(3.0, 0.25, -5.2, 0.5, 0.6);
 }
+// ---------------------------------------------------------------- the world past the play area: low hills on the horizon,
+// tree lines, and the buildings around - rural houses and poles by the house, warehouses, stacks and floodlight masts by the
+// yard. All far out (150 m+), instanced, no shadows: a handful of draw calls, the haze does the rest.
+function facadeTex(kind) {
+  return canvasTex(256, (g, N) => {
+    const base = kind === "brick" ? "#6d5146" : kind === "metal" ? "#7b7f82" : kind === "siding" ? "#a9a397" : "#8d8a84";
+    g.fillStyle = base; g.fillRect(0, 0, N, N);
+    for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? "0,0,0" : "255,255,255"},${Math.random() * 0.05})`; g.fillRect(Math.random() * N, Math.random() * N, 2 + Math.random() * 10, 2 + Math.random() * 10); }
+    if (kind === "metal") for (let x = 0; x < N; x += 8) { g.fillStyle = "rgba(0,0,0,.18)"; g.fillRect(x, 0, 2, N); }       // corrugation
+    if (kind === "siding") for (let y = 0; y < N; y += 10) { g.fillStyle = "rgba(0,0,0,.16)"; g.fillRect(0, y, N, 2); }
+    if (kind !== "metal") for (let y = 24; y < N - 30; y += 64) for (let x = 20; x < N - 30; x += 58) {   // windows: dark glass, some boarded / lit by the sky
+      const r = Math.random(); g.fillStyle = r < 0.15 ? "#5b4a38" : r < 0.3 ? "#6f7c88" : "#1d2124"; g.fillRect(x, y, 26, 34);
+      g.fillStyle = "rgba(255,255,255,.12)"; g.fillRect(x, y, 26, 2); }
+    else { g.fillStyle = "#3a3d40"; g.fillRect(N * 0.35, N * 0.45, N * 0.3, N * 0.55); }   // a roller door
+    const gr = g.createLinearGradient(0, 0, 0, N); gr.addColorStop(0, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(30,24,18,.45)"); g.fillStyle = gr; g.fillRect(0, 0, N, N);   // dirt up from the ground
+    for (let i = 0; i < 40; i++) { const x = Math.random() * N; g.fillStyle = `rgba(20,18,15,${Math.random() * 0.12})`; g.fillRect(x, 0, 1 + Math.random() * 3, N * Math.random()); }   // rain streaks
+  });
+}
+function buildBackdrop() {
+  const rnd = (() => { let a = MAP === "house" ? 7 : 3; return () => { a = (a * 16807) % 2147483647; return a / 2147483647; }; })();
+  const R = (a, b) => a + rnd() * (b - a), grp = new THREE.Group(); grp.name = "backdrop";
+  // hills: a ring strip whose top edge rolls, 520-700 m out, coloured like distant woodland (the haze blues it)
+  { const n = 256, pos = [], idx = [], col = [];
+    for (let i = 0; i <= n; i++) { const a = i / n * TAU, h = 18 + 26 * (0.5 + 0.5 * Math.sin(a * 3 + 1.3)) * (0.6 + 0.4 * Math.sin(a * 7.1)) + 9 * Math.sin(a * 17.3) + 4 * Math.sin(a * 41.0);
+      const r0 = 520, r1 = 700;
+      pos.push(Math.cos(a) * r0, -2, Math.sin(a) * r0, Math.cos(a) * r1, Math.max(4, h), Math.sin(a) * r1);
+      const v = 0.75 + 0.25 * Math.sin(a * 13.0); col.push(0.16 * v, 0.2 * v, 0.14 * v, 0.2 * v, 0.24 * v, 0.17 * v);
+      if (i < n) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
+    grp.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }))); }
+  // trees: conifers and broadleaf, instanced, in clumps along tree lines
+  const treeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.95, flatShading: true });
+  const paint = (g, c) => { const a = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < a.length; i += 3) { const v = 0.8 + Math.random() * 0.35; a[i] = c[0] * v; a[i + 1] = c[1] * v; a[i + 2] = c[2] * v; } g.setAttribute("color", new THREE.BufferAttribute(a, 3)); return g; };
+  const merge = gs => { let P = [], N = [], C = []; for (const g0 of gs) { const g = g0.index ? g0.toNonIndexed() : g0; P.push(...g.attributes.position.array); N.push(...g.attributes.normal.array); C.push(...g.attributes.color.array); }
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(N, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(C, 3)); return g; };
+  const trunk = () => paint(new THREE.CylinderGeometry(0.12, 0.2, 3, 5).translate(0, 1.5, 0), [0.22, 0.17, 0.12]);
+  const conifer = merge([trunk(), paint(new THREE.ConeGeometry(2.2, 4.5, 7).translate(0, 4.2, 0), [0.1, 0.17, 0.1]), paint(new THREE.ConeGeometry(1.7, 3.8, 7).translate(0, 6.3, 0), [0.11, 0.18, 0.1]), paint(new THREE.ConeGeometry(1.1, 3.0, 7).translate(0, 8.2, 0), [0.12, 0.19, 0.11])]);
+  const broad = merge([trunk(), paint(new THREE.IcosahedronGeometry(2.6, 1).scale(1, 0.85, 1).translate(0, 5.2, 0), [0.16, 0.22, 0.1]), paint(new THREE.IcosahedronGeometry(1.9, 1).translate(1.3, 6.4, 0.4), [0.18, 0.24, 0.11]), paint(new THREE.IcosahedronGeometry(1.7, 1).translate(-1.2, 6.0, -0.6), [0.15, 0.21, 0.1])]);
+  const nT = 420, tc = new THREE.InstancedMesh(conifer, treeMat, nT), tb = new THREE.InstancedMesh(broad, treeMat, nT), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new V3();
+  let ic = 0, ib = 0;
+  const clumps = 46;
+  for (let c = 0; c < clumps; c++) {
+    const a0 = R(0, TAU), r0 = R(170, 420), n = 8 + Math.floor(R(0, 14));
+    for (let k = 0; k < n; k++) {
+      const a = a0 + R(-0.09, 0.09), r = r0 + R(-25, 25), x = Math.cos(a) * r, z = Math.sin(a) * r, s = R(1.1, 2.2);
+      m4.compose(new V3(x, -0.2, z), q.setFromAxisAngle(new V3(0, 1, 0), R(0, TAU)), sc.set(s * R(0.85, 1.15), s, s * R(0.85, 1.15)));
+      if (rnd() < (MAP === "house" ? 0.45 : 0.6)) { if (ic < nT) tc.setMatrixAt(ic++, m4); } else if (ib < nT) tb.setMatrixAt(ib++, m4);
+    }
+  }
+  tc.count = ic; tb.count = ib; grp.add(tc, tb);
+  // buildings: boxes with a facade texture, gable or flat roofs; each a single instanced set per facade kind
+  const kinds = MAP === "house" ? [["siding", 9], ["brick", 3], ["metal", 4]] : [["metal", 14], ["concrete", 10], ["brick", 6]];
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x4a4744, roughness: 0.9 });
+  for (const [kind, n] of kinds) {
+    const tex = facadeTex(kind); tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: kind === "metal" ? 0.6 : 0.92, metalness: kind === "metal" ? 0.3 : 0 });
+    const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+    const body = new THREE.InstancedMesh(geo, mat, n), roof = new THREE.InstancedMesh(new THREE.ConeGeometry(0.75, 0.35, 4, 1).rotateY(Math.PI / 4).scale(1.0, 1, 1.0).translate(0, 0.175, 0), roofMat, n);
+    let rc = 0;
+    for (let i = 0; i < n; i++) {
+      const a = R(0, TAU), r = R(160, 380), x = Math.cos(a) * r, z = Math.sin(a) * r;
+      const big = kind === "metal" || kind === "concrete", w = big ? R(18, 45) : R(8, 14), d = big ? R(14, 30) : R(7, 12), h = kind === "metal" ? R(7, 12) : kind === "concrete" ? R(10, 28) : kind === "brick" ? R(7, 16) : R(5, 7.5);
+      m4.compose(new V3(x, 0, z), q.setFromAxisAngle(new V3(0, 1, 0), Math.atan2(x, z) + R(-0.3, 0.3)), sc.set(w, h, d)); body.setMatrixAt(i, m4);
+      if (kind === "siding" || (kind === "brick" && rnd() < 0.5)) { m4.compose(new V3(x, h, z), q, sc.set(w * 1.42, R(3, 5), d * 1.42)); roof.setMatrixAt(rc++, m4); }
+    }
+    // texture tiles every ~8 m
+    mat.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace("#include <uv_vertex>", `#include <uv_vertex>
+      #ifdef USE_MAP
+      { vec3 sc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+        vMapUv = abs(normal.x) > 0.5 ? vec2(position.z * sc.z, position.y * sc.y) : abs(normal.y) > 0.5 ? vec2(position.x * sc.x, position.z * sc.z) : vec2(position.x * sc.x, position.y * sc.y);
+        vMapUv /= 8.0; }
+      #endif`); };
+    roof.count = rc; grp.add(body); if (rc) grp.add(roof);
+  }
+  // poles: utility poles (house) / floodlight masts, stacks and a water tower (yard)
+  const poleMat = new THREE.MeshStandardMaterial({ color: MAP === "house" ? 0x4a3c2e : 0x6d6f70, roughness: 0.8, metalness: MAP === "house" ? 0 : 0.4 });
+  const pole = MAP === "house" ? merge([paint(new THREE.CylinderGeometry(0.13, 0.17, 11, 6).translate(0, 5.5, 0), [1, 1, 1]), paint(new THREE.BoxGeometry(2.2, 0.15, 0.15).translate(0, 10, 0), [1, 1, 1])])
+    : merge([paint(new THREE.CylinderGeometry(0.2, 0.35, 24, 6).translate(0, 12, 0), [1, 1, 1]), paint(new THREE.BoxGeometry(3, 1.2, 0.5).translate(0, 24, 0), [1, 1, 1])]);
+  poleMat.vertexColors = true;
+  const np = MAP === "house" ? 30 : 18, poles = new THREE.InstancedMesh(pole, poleMat, np);
+  for (let i = 0; i < np; i++) {
+    if (MAP === "house") { const t = i / np, x = -260 + t * 520, z = -150 + Math.sin(t * 3) * 8; m4.compose(new V3(x, 0, z), q.identity(), sc.set(1, 1, 1)); }   // a line of poles along a far road
+    else { const a = R(0, TAU), r = R(150, 300); m4.compose(new V3(Math.cos(a) * r, 0, Math.sin(a) * r), q.setFromAxisAngle(new V3(0, 1, 0), R(0, TAU)), sc.set(1, 1, 1)); }
+    poles.setMatrixAt(i, m4);
+  }
+  grp.add(poles);
+  if (MAP !== "house") {
+    const stackMat = new THREE.MeshStandardMaterial({ color: 0x77736d, roughness: 0.85 });
+    for (const [x, z, h] of [[-240, -330, 55], [-215, -335, 48], [310, 120, 40]]) { const m = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 3.4, h, 12).translate(0, h / 2, 0), stackMat); m.position.set(x, 0, z); grp.add(m); }
+    const tw = new THREE.Group(); tw.position.set(260, 0, -260);
+    tw.add(new THREE.Mesh(new THREE.SphereGeometry(7, 16, 10).scale(1, 0.75, 1).translate(0, 30, 0), stackMat));
+    for (let i = 0; i < 4; i++) { const a = i / 4 * TAU; tw.add(new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 30, 5).translate(Math.cos(a) * 4.5, 15, Math.sin(a) * 4.5), poleMat)); }
+    grp.add(tw);
+  }
+  grp.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = !o.isInstancedMesh; } });
+  scene.add(grp);
+  return grp;
+}
+const BACKDROP = buildBackdrop();
+
+// ---------------------------------------------------------------- weapon light: a real spot light with a cookie (hot centre, soft
+// spill, the faint ring a reflector throws) and its own shadows, so walls, door frames and people cast them in the beam
+const FLASH = (() => {
+  const cookie = canvasTex(128, (g, N) => {
+    g.fillStyle = "#000"; g.fillRect(0, 0, N, N);
+    const r = g.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2);
+    r.addColorStop(0, "#fff"); r.addColorStop(0.16, "#f4f4f4"); r.addColorStop(0.3, "#8a8a8a"); r.addColorStop(0.42, "#a5a5a5"); r.addColorStop(0.5, "#4a4a4a"); r.addColorStop(0.85, "#191919"); r.addColorStop(1, "#000");
+    g.fillStyle = r; g.fillRect(0, 0, N, N);
+  });
+  const L = new THREE.SpotLight(0xf3f6ff, 0, 55, 0.5, 0.45, 2);
+  L.position.set(0.1, -0.1, 0); L.target.position.set(0.1, -0.12, -6); camera.add(L, L.target);
+  L.castShadow = true; L.map = cookie; L.shadow.mapSize.set(512, 512); L.shadow.bias = -0.0006; L.shadow.normalBias = 0.03;
+  L.shadow.camera.near = 0.85; L.shadow.camera.far = 40;   // starts past the gun, so the gun itself never shadows the beam
+  L.shadow.autoUpdate = false;
+  let on = false;
+  const set = v => { on = v; L.intensity = v ? 42 : 0; L.shadow.autoUpdate = v; if (!v) L.shadow.needsUpdate = false;
+    const b = document.getElementById("tLight"); if (b) b.classList.toggle("on", v); if (AC) tone(AC.currentTime, 0.03, 2400, 1800, 0.05, "square"); };
+  return { L, set, toggle: () => set(!on), get on() { return on; } };
+})();
+
+// ---------------------------------------------------------------- night lamps: a sodium floodlight over the yard, the porch light at the house
+if (WX === "night") {
+  if (MAP === "house") {
+    const pl = new THREE.PointLight(0xffc27a, 9, 14, 2); pl.position.set(1.6, 2.65, -8.3); scene.add(pl);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffd9a0).multiplyScalar(40) })); bulb.position.copy(pl.position); scene.add(bulb);
+  } else {
+    const mx = 30, mz = -34;
+    const mast = new THREE.Group(); mast.position.set(mx, 0, mz);
+    const steel = new THREE.MeshStandardMaterial({ color: 0x6f7173, roughness: 0.6, metalness: 0.6 });
+    mast.add(new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.26, 15, 8).translate(0, 7.5, 0), steel));
+    const head = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.3, 0.7), steel); head.position.set(0, 15, 0); mast.add(head);
+    const lens = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.55), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffb45a).multiplyScalar(60), side: THREE.DoubleSide }));
+    lens.rotation.x = Math.PI / 2; lens.position.set(0, 14.84, 0); mast.add(lens); scene.add(mast);
+    const sl = new THREE.SpotLight(0xffb764, 1400, 0, 0.62, 0.7, 2); sl.position.set(mx, 14.8, mz); sl.target.position.set(0, 0, -6);
+    sl.castShadow = true; sl.shadow.mapSize.set(1024, 1024); sl.shadow.bias = -0.0004; sl.shadow.normalBias = 0.03; sl.shadow.camera.near = 5; sl.shadow.camera.far = 90;
+    scene.add(sl, sl.target);
+  }
+}
+
+// ---------------------------------------------------------------- rain: streaks that fall round the camera, splashes on the ground
+const RAIN = WX === "rain" ? (() => {
+  const N = 2600, BOX = 26, H = 14, seeds = new Float32Array(N * 2 * 3), ends = new Float32Array(N * 2);
+  for (let i = 0; i < N; i++) { const a = Math.random(), b = Math.random(), c = Math.random(); for (let k = 0; k < 2; k++) { seeds.set([a, b, c], (i * 2 + k) * 3); ends[i * 2 + k] = k; } }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(seeds, 3)); g.setAttribute("aEnd", new THREE.BufferAttribute(ends, 1));
+  const U = { uT: { value: 0 }, uPx: { value: 300 }, uCam: { value: new V3() }, uWind: { value: new THREE.Vector2(0.9, 0.35) } };
+  const roofGL = `bool roofd(vec3 p){ return p.x > ${ROOF.x0.toFixed(2)} && p.x < ${ROOF.x1.toFixed(2)} && p.z > ${ROOF.z0.toFixed(2)} && p.z < ${ROOF.z1.toFixed(2)} && p.y < ${ROOF.y1.toFixed(2)} + 0.6; }`;
+  const mat = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+    vertexShader: `uniform float uT; uniform vec3 uCam; uniform vec2 uWind; attribute float aEnd; varying float vA; ${roofGL}
+      void main(){
+        vec3 sd = position; float sp = 8.5 + sd.z * 2.5;
+        vec3 p; p.xz = uCam.xz + mod(sd.xy * ${BOX}.0 - uCam.xz + uWind * uT + ${BOX / 2}.0, ${BOX}.0) - ${BOX / 2}.0;
+        p.y = uCam.y + ${H * 0.6} - mod(sd.z * ${H}.0 + uT * sp, ${H}.0);
+        vec3 vel = vec3(uWind.x, -sp, uWind.y);
+        p -= vel * 0.042 * aEnd;
+        float dist = length(p - uCam);
+        vA = (p.y < 0.0 || roofd(p)) ? 0.0 : (0.16 + 0.1 * sd.x) * smoothstep(0.4, 1.6, dist) * (1.0 - smoothstep(9.0, 13.0, dist)) * (aEnd > 0.5 ? 0.25 : 1.0);
+        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+      }`,
+    fragmentShader: `varying float vA; void main(){ if (vA <= 0.0) discard; gl_FragColor = vec4(vec3(0.62, 0.66, 0.72) * vA, 1.0); }` });
+  const lines = new THREE.LineSegments(g, mat); lines.frustumCulled = false; lines.renderOrder = 5; scene.add(lines);
+  // splashes: a little crown that pops up and fades, wherever it lands on the open ground near you
+  const NS = 360, sg = new THREE.BufferGeometry(), ss = new Float32Array(NS * 3);
+  for (let i = 0; i < NS * 3; i++) ss[i] = Math.random();
+  sg.setAttribute("position", new THREE.BufferAttribute(ss, 3));
+  const smat = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+    vertexShader: `uniform float uT, uPx; uniform vec3 uCam; varying float vA, vPh; ${roofGL}
+      float h1(float n){ return fract(sin(n) * 43758.5453); }
+      void main(){
+        float rate = 2.2 + position.z * 1.5, t = uT * rate + position.x * 7.0, cyc = floor(t); vPh = fract(t);
+        vec2 o = vec2(h1(cyc * 13.1 + position.y * 91.0), h1(cyc * 7.7 + position.x * 57.0)) * 16.0 - 8.0;
+        vec3 p = vec3(uCam.x + o.x, 0.015, uCam.z + o.y);
+        vA = roofd(p) ? 0.0 : (1.0 - vPh) * 0.4;
+        vec4 mv = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
+        gl_PointSize = (0.06 + 0.12 * vPh) * uPx / max(0.5, -mv.z);
+      }`,
+    fragmentShader: `varying float vA, vPh; void main(){ vec2 q = gl_PointCoord - 0.5; q.y *= 1.6; float r = length(q) * 2.0;
+      float ring = smoothstep(0.55 + vPh * 0.3, 0.7 + vPh * 0.3, r) * (1.0 - smoothstep(0.75 + vPh * 0.25, 1.0, r));
+      float a = ring * vA; if (a < 0.01) discard; gl_FragColor = vec4(vec3(0.7, 0.74, 0.8) * a, 1.0); }` });
+  const spl = new THREE.Points(sg, smat); spl.frustumCulled = false; scene.add(spl);
+  let snd = null;
+  return {
+    update(dt) { U.uT.value += dt; camera.getWorldPosition(U.uCam.value);
+      U.uPx.value = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360));   // metres -> pixels at 1 m
+      if (AC && !snd) {   // the hiss of rain, and a darker drumming on the roof when you're inside
+        const src = AC.createBufferSource(); src.buffer = noiseBuf; src.loop = true; src.playbackRate.value = 0.7;
+        const hp = AC.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 350;
+        const lp = AC.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 7000;
+        const gn = AC.createGain(); gn.gain.value = 0; src.connect(hp); hp.connect(lp); lp.connect(gn); gn.connect(master); src.start();
+        snd = { lp, gn };
+      }
+      if (snd) { const ins = underRoof(U.uCam.value.x, U.uCam.value.y, U.uCam.value.z), k = 1 - Math.exp(-dt * 3);
+        snd.lp.frequency.value += ((ins ? 900 : 7000) - snd.lp.frequency.value) * k;
+        snd.gn.gain.value += ((state === "pause" ? 0.02 : ins ? 0.11 : 0.075) - snd.gn.gain.value) * k; }
+    }
+  };
+})() : null;
+
+// ---------------------------------------------------------------- dust in the air inside the house: hangs and drifts, catches the light
+// from the windows by day and glitters in the beam of your light
+const DUST = MAP === "house" ? (() => {
+  const N = 420, a = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) a.set([ROOF.x0 + Math.random() * (ROOF.x1 - ROOF.x0), 0.1 + Math.random() * 2.6, ROOF.z0 + Math.random() * (ROOF.z1 - ROOF.z0)], i * 3);
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(a, 3));
+  const U = { uT: { value: 0 }, uPx: { value: 300 }, uDay: { value: WX === "night" ? 0.0 : WX === "clear" ? 1.0 : 0.55 }, uFP: { value: new V3() }, uFD: { value: new V3() }, uFOn: { value: 0 } };
+  const m = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+    vertexShader: `uniform float uT, uDay, uFOn, uPx; uniform vec3 uFP, uFD; varying float vA;
+      void main(){ vec3 p = position; float s = p.x * 3.1 + p.z * 1.7;
+        p += vec3(sin(uT * 0.13 + s), sin(uT * 0.09 + s * 1.3) * 0.6, cos(uT * 0.11 + s * 0.7)) * 0.35;
+        vec3 tf = p - uFP; float dl = length(tf), cone = smoothstep(0.86, 0.95, dot(tf / max(dl, 1e-3), uFD));
+        vec4 mv = modelViewMatrix * vec4(p, 1.0); float dc = -mv.z;
+        vA = (uDay * 0.06 + uFOn * cone * 0.6 / (1.0 + dl * dl * 0.15)) * smoothstep(0.3, 0.9, dc) * (1.0 - smoothstep(6.0, 9.0, dc)) * (0.5 + 0.5 * sin(uT * 0.7 + s * 4.0));
+        gl_Position = projectionMatrix * mv; gl_PointSize = clamp(0.006 * uPx / dc, 1.0, 4.0); }`,
+    fragmentShader: `varying float vA; void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = vA * (1.0 - smoothstep(0.2, 1.0, r)); if (a < 0.003) discard; gl_FragColor = vec4(vec3(1.0, 0.95, 0.85) * a, 1.0); }` });
+  const pts = new THREE.Points(g, m); pts.frustumCulled = false; scene.add(pts);
+  return { update(dt) { U.uT.value += dt; U.uPx.value = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360)); FLASH.L.getWorldPosition(U.uFP.value); camera.getWorldDirection(U.uFD.value); U.uFOn.value = FLASH.on ? 1 : 0; } };
+})() : null;
+function wxUpdate(dt) { if (RAIN) RAIN.update(dt); if (DUST) DUST.update(dt); }
+// the yard's concrete: weathered the way poured concrete really goes - blotchy cure, rust and water streaks down from
+// the top, dark splash-back and soil along the foot, chipped patches
+concreteMat.onBeforeCompile = sh => {
+  sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vCW; varying vec3 vCN;")
+    .replace("#include <fog_vertex>", "#include <fog_vertex>\nvCW = (modelMatrix * vec4(transformed, 1.0)).xyz; vCN = normalize(mat3(modelMatrix) * objectNormal);");
+  sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vCW; varying vec3 vCN;\n" + _hsh.replace(/varying[^;]*;\s*varying[^;]*;/, ""))
+    .replace("#include <map_fragment>", `#include <map_fragment>
+      { vec3 W = vCW, N = normalize(vCN); vec2 wp = abs(N.x) > abs(N.z) ? W.zy : W.xy; if (N.y > 0.7) wp = W.xz;
+        float big = hf(wp * 0.5), fine = hn(wp * 19.0) * 0.5 + hn(wp * 47.0) * 0.5;
+        vec3 c = diffuseColor.rgb * (0.82 + 0.32 * big) * (0.92 + 0.12 * fine);
+        float streak = hn(vec2(wp.x * 5.5, W.y * 0.4)) * hn(vec2(wp.x * 23.0, 1.0));
+        c *= 1.0 - 0.32 * streak * smoothstep(0.2, 0.8, hf(vec2(wp.x * 1.3, 2.0)));
+        c = mix(c, vec3(0.36, 0.24, 0.15), smoothstep(0.78, 0.95, hf(vec2(wp.x * 2.0, W.y * 0.3) + 5.0)) * 0.35);   // rust run-off
+        c = mix(c, vec3(0.2, 0.18, 0.15), smoothstep(0.55, 0.0, W.y) * 0.55 * (0.6 + 0.4 * fine) * (1.0 - step(0.7, N.y)));   // the foot of the wall
+        float chip = smoothstep(0.83, 0.86, hf(wp * 3.1 + 11.0)); c = mix(c, c * 1.18 + 0.03, chip * 0.6);
+        diffuseColor.rgb = c; }`)
+    .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
+      roughnessFactor = clamp(roughnessFactor * (0.85 + 0.25 * hn(vCW.xz * 2.0 + vCW.y)), 0.3, 1.0);`);
+};
 const _pc = new CANNON.Vec3();
 function syncCrates() { for (const c of crates) if (c.b.sleepState !== CANNON.Body.SLEEPING) { c.m.position.copy(c.b.position); c.m.quaternion.copy(c.b.quaternion); } }
 function cratesAwake() { for (const c of crates) if (c.b.sleepState !== CANNON.Body.SLEEPING) return true; return false; }
@@ -4532,6 +4906,7 @@ window.addEventListener("keydown", e => {
   if (e.code === "KeyF") { if (placing) placeNPC(); else setPlacing(true); }
   if (e.code === "KeyT") cycleSpawnType();
   if (e.code === "KeyC") clearNPCs();
+  if (e.code === "KeyL") FLASH.toggle();
   if (e.code === "KeyP") pauseGame();
   if (e.code === "Escape" && placing) setPlacing(false);
 });
@@ -4595,6 +4970,7 @@ tbtn("tNpc", () => { if (placing) placeNPC(); else setPlacing(true); });
 tbtn("tCancel", () => setPlacing(false));
 tbtn("tType", () => cycleSpawnType());
 tbtn("tClear", () => clearNPCs());
+tbtn("tLight", () => FLASH.toggle());
 function setTouchLean(d) { touchLean = touchLean === d ? 0 : d; $("tLeanL").classList.toggle("on", touchLean < 0); $("tLeanR").classList.toggle("on", touchLean > 0); }
 tbtn("tLeanL", () => setTouchLean(-1));
 tbtn("tSprint", () => setSprintLatch(!sprintLatch));
@@ -4640,7 +5016,11 @@ function pollPad(dt) {
     if (pressed(2)) { if (placing) cycleSpawnType(); else startReload(); }
     if (pressed(3)) { if (placing) placeNPC(); else setPlacing(true); }
     if (pressed(1)) { if (placing) setPlacing(false); else switchWeapon(); }
-    if (pressed(8)) clearNPCs();
+    // View: tap for the weapon light, hold for a second to clear all NPCs
+    if (pressed(8)) pollPad.viewT = performance.now();   // real time: dt is capped on slow frames
+    if (b(8) && pollPad.viewT >= 0 && performance.now() - pollPad.viewT > 800) { clearNPCs(); pollPad.viewT = -1; }
+    if (!b(8) && padPrev[8] && pollPad.viewT >= 0) FLASH.toggle();
+    if (!b(8)) pollPad.viewT = -1;
     out.lean = (b(5) ? 1 : 0) - (b(4) ? 1 : 0);
     if (pressed(9)) pauseGame();
     if (pressed(10)) setSprintLatch(!sprintLatch);
@@ -5491,6 +5871,7 @@ function step(dt) {
   sun.target.position.set(sx, 0, sz); sun.position.set(sx + sunDir.x * 70, sunDir.y * 70, sz + sunDir.z * 70);
   sky.position.copy(camera.position);
   skyMat.uniforms.uTime.value = timeNow;
+  wxUpdate(dt);
 
   // OSD clock
   const d = new Date(startDate.getTime() + timeNow * 1000);
@@ -5510,6 +5891,10 @@ for (const id of ["blurBtn", "blurBtn2"]) $(id).addEventListener("click", () => 
 for (const id of ["mapBtn", "mapBtn2"]) { const el = $(id); el.textContent = "MAP: " + MAP_NAMES[MAP];
   el.addEventListener("click", () => { const next = MAPS[(MAPS.indexOf(MAP) + 1) % MAPS.length]; try { localStorage.setItem("bcMap", next); } catch (e) {}
     el.textContent = "LOADING " + MAP_NAMES[next] + "…"; const u = new URL(location.href); u.searchParams.set("map", next); location.replace(u.href); }); }
+for (const id of ["wxBtn", "wxBtn2"]) { const el = $(id); el.textContent = "WEATHER: " + WX_NAMES[WX];
+  el.addEventListener("click", () => { const next = WXS[(WXS.indexOf(WX) + 1) % WXS.length]; try { localStorage.setItem("bcWx", next); } catch (e) {}
+    el.textContent = "LOADING " + WX_NAMES[next] + "…"; const u = new URL(location.href); u.searchParams.set("wx", next); location.replace(u.href); }); }
+if (WX === "night") FLASH.set(true);
 setFaceBlur(faceBlur);
 const FACE_BAND = [0.04, -0.04, 0.08, 0.075, 0.012];
 function updateFaceCensor() {
@@ -5549,6 +5934,8 @@ function render() {
   updateFaceCensor();
   postMat.uniforms.uTime.value = timeNow; postMat.uniforms.uFx.value = fx ? 1 : 0;
   renderer.setRenderTarget(rt); renderer.render(scene, camera);
+  const now = performance.now(), dtR = render.last ? Math.min(0.1, (now - render.last) / 1000) : 0; render.last = now;
+  postPasses(dtR); postMat.uniforms.uEvMax.value = 5.5;
   renderer.setRenderTarget(null); renderer.render(postScene, postCam);
 }
 
@@ -6087,6 +6474,9 @@ function loRender() {
   const ty = asp < 1 ? -0.3 : 1.05;
   loCam.position.set(-shift + 0.15, ty + 0.12, D); loCam.lookAt(-shift, ty, 0);
   renderer.setRenderTarget(rt); renderer.render(loScene, loCam);
+  const now = performance.now(), dtR = loRender.last ? Math.min(0.1, (now - loRender.last) / 1000) : 0; loRender.last = now;
+  postPasses(dtR); postMat.uniforms.uMB.value = 0; postMat.uniforms.uEvMax.value = 1.25;   // the dark stage stays dark
+  
   renderer.setRenderTarget(null); renderer.render(postScene, postCam);
 }
 // ---- the menu itself
@@ -6167,7 +6557,7 @@ state = "menu"; setFocus(0);
 $("loading").classList.add("hidden");
 requestAnimationFrame(loop);
 
-window.__bc = { THREE, HGRIP, get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, get loGun() { return loGun; }, get loPistol() { return loPistol; }, loSwapGun, LO, LO_ROWS, openLoadout, loChange, get loAnim() { return loAnim; }, loBuildPreview, get loScene() { return loScene; }, VM_FIT, VM_GEO, SOL_GEO, SOL_RIG, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, playerHit, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
+window.__bc = { THREE, HGRIP, FLASH, WX, get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, get loGun() { return loGun; }, get loPistol() { return loPistol; }, loSwapGun, LO, LO_ROWS, openLoadout, loChange, get loAnim() { return loAnim; }, loBuildPreview, get loScene() { return loScene; }, VM_FIT, VM_GEO, SOL_GEO, SOL_RIG, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, playerHit, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
   wallHoles, audio: { get AC() { return AC; }, shotBuf, shotBufs, foleySet, foleyBufs, FOLEY }, setFx(v) { fx = v; } };
 </script>
 <script type="text/plain" id="cannon-lib">/* cannon-es 0.20.0 (MIT License, Copyright (c) 2015 cannon.js Authors, pmndrs) */
