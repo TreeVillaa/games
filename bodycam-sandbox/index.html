@@ -3512,6 +3512,81 @@ const ghostSolSwat = buildSoldier({ rig: SWAT_RIG, parts: { swat: 0 } }, true);
 const ghost = { root: new THREE.Group(), parts: buildProxies().parts }; ghost.root.add(ghostSol.group, ghostSolSwat.group);
 ghost.root.visible = false; scene.add(ghost.root);
 const ghostNPC = { p: new Float32Array(NP * 3), sol: ghostSol, s: 1, headYaw: 0, hdir: [new V3(0, -1, 0), new V3(0, -1, 0)] };
+// ---- the player's own body: the SWAT operator, posed from the same 14-point body as the NPCs (walk cycle, lean).
+// Two copies: the one you see has its head and arms folded away (your first-person hands stay as they are), and an
+// unseen full copy (no colour, no depth) that only casts your shadow, arms and gun-hold included.
+const plBodyShadowMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+// visible copy: the triangles skinned to the head, neck and arms are left out of the mesh altogether
+const PL_MINPIECE = 120, PL_CUT = 0.43;   // from the belt down: legs, holster, boots (the upper body only shows in your shadow)
+const PL_GEO = (() => {
+  const g0 = SWAT_RIG.geo.swat, si = g0.attributes.skinIndex, sw = g0.attributes.skinWeight, idx = g0.index.array;
+  const hide = new Set(SWAT_RIG.names.map((n, i) => /^(Neck|Head|HeadTop_End)$|^(Left|Right)(Arm|ForeArm|Hand)/.test(n) ? i : -1).filter(i => i >= 0));
+  const pos = g0.attributes.position; let y0 = Infinity, y1 = -Infinity; for (let v = 0; v < pos.count; v++) { const y = pos.getY(v); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const cut = y1 - (y1 - y0) * PL_CUT;   // the hood / collar round the neck goes too (it would fill the view when looking down)
+  const hid = v => { if (pos.getY(v) > cut) return true; let w = 0; for (let k = 0; k < 4; k++) if (hide.has(si.getComponent(v, k))) w += sw.getComponent(v, k); return w > 0.35; };
+  const out = [], g = new THREE.BufferGeometry();
+  for (const k in g0.attributes) g.setAttribute(k, g0.attributes[k]);
+  for (const gr of g0.groups) {
+    const st = out.length;
+    for (let t = gr.start; t < gr.start + gr.count; t += 3) if (!hid(idx[t]) && !hid(idx[t + 1]) && !hid(idx[t + 2])) out.push(idx[t], idx[t + 1], idx[t + 2]);
+    g.addGroup(st, out.length - st, gr.materialIndex);
+  }
+  // drop the loose scraps the cut leaves behind (strap ends, collar bits): keep only big connected pieces
+  const par = new Int32Array(pos.count).map((_, i) => i), f = i => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
+  const u = (a, b) => { a = f(a); b = f(b); if (a !== b) par[a] = b; }, key = new Map();
+  for (let v = 0; v < pos.count; v++) { const k = Math.round(pos.getX(v) * 2) + "," + Math.round(pos.getY(v) * 2) + "," + Math.round(pos.getZ(v) * 2), o = key.get(k); if (o === undefined) key.set(k, v); else u(v, o); }
+  for (let t = 0; t < out.length; t += 3) { u(out[t], out[t + 1]); u(out[t], out[t + 2]); }
+  const cnt = new Map(); for (let t = 0; t < out.length; t += 3) { const r = f(out[t]); cnt.set(r, (cnt.get(r) || 0) + 1); }
+  const g2 = g, o2 = []; g2.clearGroups();
+  for (const gr of g0.groups) {
+    const st = o2.length;
+    for (let t = gr.start; t < gr.start + gr.count; t += 3) if (!hid(idx[t]) && !hid(idx[t + 1]) && !hid(idx[t + 2]) && cnt.get(f(idx[t])) >= PL_MINPIECE) o2.push(idx[t], idx[t + 1], idx[t + 2]);
+    g2.addGroup(st, o2.length - st, gr.materialIndex);
+  }
+  g2.setIndex(o2); g2.boundingSphere = g0.boundingSphere; return g2;
+})();
+const plSol = buildSoldier({ rig: Object.assign({}, SWAT_RIG, { geo: { swat: PL_GEO } }), parts: { swat: SWAT_MATS.black.map(m => { const c = m.clone(); c.side = THREE.DoubleSide; return c; }) } }, false);
+const plShadow = buildSoldier({ rig: SWAT_RIG, parts: { swat: [plBodyShadowMat, plBodyShadowMat, plBodyShadowMat] } }, false);
+plSol.meshes.forEach(m => { m.castShadow = false; m.receiveShadow = true; });
+plShadow.meshes.forEach(m => { m.castShadow = true; m.receiveShadow = false; });
+scene.add(plSol.group, plShadow.group);
+const plBody = { p: new Float32Array(NP * 3), L: REST.map(() => new V3()), s: 1, alive: false, headYaw: 0, yaw: 0, pos: new V3(), hdir: [new V3(0, -1, 0), new V3(0, -1, 0)],
+  fwd: new V3(), origin: new V3(), bx: new V3(), by: new V3(), bz: new V3(), parts: buildProxies().parts, walkV: new V3(), walkK: 0, walkU: 0, bobY: 0, byaw: 0,
+  get: NPC.prototype.get, frame: NPC.prototype.frame, walkPose: NPC.prototype.walkPose, place: NPC.prototype.place, sol: plSol };
+const PL_BACK = 0.06;   // the body sits this far behind the eyes, so looking down shows the vest and legs, not the inside of the chest
+function updatePlayerBody(dt, lth) {
+  const B = plBody, show = state !== "dead" && state !== "menu";
+  plSol.group.visible = plShadow.group.visible = show; if (!show) return;
+  // the body turns with the view, the hips lag a little behind fast turns
+  let dy = player.yaw + Math.PI - B.byaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+  B.byaw += Math.abs(dy) > 0.6 ? dy - Math.sign(dy) * 0.6 : dy * Math.min(1, dt * 10);
+  const Y = B.byaw, c = Math.cos(Y), sn = Math.sin(Y), fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+  B.pos.set(player.pos.x - fx * PL_BACK, player.pos.y, player.pos.z - fz * PL_BACK);
+  const L = B.L; for (let i = 0; i < NP; i++) L[i].set(REST[i][0], REST[i][1], REST[i][2]);
+  // walking: velocity into body space
+  const vx = player.vel.x, vz = player.vel.z, spd = Math.hypot(vx, vz);
+  B.walkV.set(vx * c - vz * sn, 0, vx * sn + vz * c);
+  B.walkK = lerp(B.walkK, spd > 0.25 ? 1 : 0, Math.min(1, dt * 8));
+  B.walkPose(dt);
+  // arms (seen only in the shadow): gun up in front, raised further when aiming, down when holstered
+  const out = !W.holstered, a = smooth(W.aim);
+  if (out) {
+    const gx = -0.04, gy = lerp(1.2, 1.45, a) - B.bobY, gz = lerp(0.34, 0.48, a);
+    ik2(L[P.RS], _pw.set(gx - 0.02, gy, gz), BLEN.ua, BLEN.fa, _pole.set(-0.6, -0.8, -0.2), L[P.RE], L[P.RH]);
+    ik2(L[P.LS], _pw.set(gx + (cur.rifle ? 0.02 : 0.04), gy + (cur.rifle ? 0.02 : -0.02), gz + (cur.rifle ? 0.22 : 0.0)), BLEN.ua, BLEN.fa, _pole.set(0.6, -0.8, -0.2), L[P.LE], L[P.LH]);
+  }
+  // lean: the upper body tips over at the waist with the camera
+  if (Math.abs(lth) > 1e-3) {
+    const cs = Math.cos(lth), sl = Math.sin(lth);
+    for (const i of UPPER) { const h = L[i].y - 0.95, x = L[i].x; L[i].x = x * cs - h * sl; L[i].y = 0.95 + x * sl + h * cs; }
+  }
+  // looking down: the chest bends forward a touch
+  const bend = clamp(-player.pitch - 0.3, 0, 1) * 0.18;
+  if (bend > 0) for (const i of UPPER) { const h = L[i].y - 0.95; L[i].z += h * bend; L[i].y -= h * bend * bend * 0.5; }
+  for (let i = 0; i < NP; i++) { const x = L[i].x, y = L[i].y, z = L[i].z; B.p[i * 3] = B.pos.x + x * c + z * sn; B.p[i * 3 + 1] = B.pos.y + y; B.p[i * 3 + 2] = B.pos.z - x * sn + z * c; }
+  B.sol = plShadow; B.place();
+  B.sol = plSol; driveSoldier(B);
+}
 function poseGhost(x, z, yaw) {
   const c = Math.cos(yaw), s = Math.sin(yaw);
   for (let i = 0; i < NP; i++) { const [px, py, pz] = REST[i]; ghostNPC.p[i * 3] = x + px * c + pz * s; ghostNPC.p[i * 3 + 1] = py; ghostNPC.p[i * 3 + 2] = z - px * s + pz * c; }
@@ -4752,6 +4827,7 @@ function step(dt) {
     camera.position.y = lerp(camera.position.y, player.pos.y + 0.18, k); camera.rotation.z += 1.35 * k * life.side; camera.rotation.x += 0.3 * k;
   }
   vm.visible = state !== "dead";
+  updatePlayerBody(dt, lth);
   if (canDie && state === "play" && life.hp < 100 && timeNow - life.lastHit > 6) { life.hp = Math.min(100, life.hp + 7 * dt); updateHP(); }
   life.flash = Math.max(0, life.flash - dt * 1.6);
   { const hurt = canDie ? clamp(1 - life.hp / 100, 0, 1) : 0, v = state === "dead" ? 0.75 : Math.min(0.85, hurt * 0.55 + life.flash * 0.45);
@@ -4987,7 +5063,7 @@ state = "menu"; setFocus(0);
 $("loading").classList.add("hidden");
 requestAnimationFrame(loop);
 
-window.__bc = { setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
+window.__bc = { plBody, plSol, plShadow, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
   wallHoles, audio: { get AC() { return AC; }, shotBuf, shotBufs, foleySet, foleyBufs, FOLEY }, setFx(v) { fx = v; } };
 </script>
 <script type="text/plain" id="cannon-lib">/* cannon-es 0.20.0 (MIT License, Copyright (c) 2015 cannon.js Authors, pmndrs) */
