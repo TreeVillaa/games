@@ -3134,7 +3134,7 @@ function propImpact(p, nrm, dist, holeOn) {   // chips, dust and a hole where a 
 }
 // the player (can't die): a jolt of the view, a thump
 // "Die to NPCs" setting: off = you can't die (the old sandbox); on = you have health, their rounds hurt
-// (2 body hits kill, 3 with a vest on; a leg hit puts you on the floor to bleed out), it slowly comes back once you're out of the fight, and at zero you go down
+// (2 body hits kill, 3 with a vest on; a leg hit makes you limp), it slowly comes back once you're out of the fight, and at zero you go down
 let canDie = (() => { try { return localStorage.getItem("bcDie") === "1"; } catch (e) { return false; } })();
 const life = { hp: 100, lastHit: -99, flash: 0, deadT: -1, side: 1, safeUntil: 0 };
 function setCanDie(on) {
@@ -3152,9 +3152,9 @@ function playerHit() {
   SFX.flesh(0.55); SFX.thud(0.5);
   if (!canDie || state !== "play" || timeNow < life.safeUntil) return;
   life.lastHit = timeNow; life.flash = 1;
-  // where it lands: about 1 in 5 in the legs - you go down and bleed out. Otherwise the body: with a vest on it takes
+  // where it lands: about 1 in 5 in the legs - you limp on it (no damage, no bleeding). Otherwise the body: with a vest on it takes
   // 3 rounds, without one 2 (sometimes the 1st is enough)
-  if (!life.down && Math.random() < 0.2) { life.down = 1; life.downT = 0; toast("HIT IN THE LEG · BLEEDING OUT"); SFX.thud(1); }
+  if (!life.down && Math.random() < 0.2) { life.down = 1; life.downT = 0; toast("HIT IN THE LEG"); SFX.thud(1); }
   else life.hp -= playerVest() ? rr(34, 36) : Math.random() < 0.35 ? 100 : rr(55, 70);
   updateHP(); if (life.hp <= 0) playerDie();
 }
@@ -5798,9 +5798,8 @@ function step(dt) {
   }
   vm.visible = state !== "dead";
   updatePlayerBody(dt, lth);
-  if (canDie && state === "play" && life.down) {   // shot in the leg: still standing, but bleeding out
-    life.downT += dt; life.hp -= dt * 100 / 24; updateHP(); if (life.hp <= 0) playerDie();
-  } else if (canDie && state === "play" && life.hp < 100 && timeNow - life.lastHit > 6) { life.hp = Math.min(100, life.hp + 7 * dt); updateHP(); }
+  if (life.down) life.downT += dt;   // shot in the leg: you limp on it (no bleeding out)
+  if (canDie && state === "play" && life.hp < 100 && timeNow - life.lastHit > 6) { life.hp = Math.min(100, life.hp + 7 * dt); updateHP(); }
   life.flash = Math.max(0, life.flash - dt * 1.6);
   { const hurt = canDie ? clamp(1 - life.hp / 100, 0, 1) : 0, v = state === "dead" ? 0.75 : Math.min(0.85, hurt * 0.55 + life.flash * 0.45);
     if (Math.abs(v - (life.vig || 0)) > 0.005) { life.vig = v; $("hurtVig").style.opacity = v.toFixed(3); } }
