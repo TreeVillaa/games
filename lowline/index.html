@@ -103,6 +103,40 @@
   .hint b { color: #ffd23f; }
   .back { position: fixed; z-index: 21; top: max(10px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); color: #fff; text-decoration: none;
     font-weight: 700; font-size: .95rem; background: rgba(255,255,255,.12); padding: 8px 12px; border-radius: 12px; }
+  /* ---------- loadout: dark bodycam staging, options left, the soldier (3D, drawn by the game) right ---------- */
+  #loadout { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; justify-content: center; pointer-events: none;
+    padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+    background: linear-gradient(90deg, rgba(0,0,0,.82) 0%, rgba(0,0,0,.55) 34%, rgba(0,0,0,0) 56%); font-family: ui-monospace, Menlo, Consolas, monospace; }
+  #loadout.hidden { display: none; }
+  #loadout > * { pointer-events: auto; }
+  #loPanel { width: min(470px, 52vw); display: flex; flex-direction: column; gap: 6px; }
+  #loHead { color: #ff3a2a; font-weight: 800; letter-spacing: .28em; font-size: 12px; display: flex; gap: 10px; align-items: center; }
+  #loHead i { width: 9px; height: 9px; border-radius: 50%; background: #ff2a14; box-shadow: 0 0 10px #ff2a14; animation: loBlink 1.2s steps(2) infinite; }
+  @keyframes loBlink { 50% { opacity: .15; } }
+  #loTitle { font-family: system-ui, sans-serif; font-weight: 900; font-size: clamp(24px, 4.6vw, 40px); letter-spacing: .1em; line-height: 1; }
+  #loName { color: rgba(255,255,255,.55); font-size: 12px; letter-spacing: .2em; margin-bottom: 4px; }
+  #loRows { display: flex; flex-direction: column; gap: 4px; }
+  .loRow { display: grid; grid-template-columns: 9.2em 40px 1fr 40px; align-items: center; height: 40px; border-left: 3px solid transparent;
+    background: rgba(255,255,255,.04); color: #ddd; font-size: 13px; letter-spacing: .08em; cursor: pointer; }
+  .loRow .k { padding-left: 10px; color: rgba(255,255,255,.5); font-size: 11px; letter-spacing: .16em; }
+  .loRow .v { text-align: center; font-weight: 800; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .loRow .arr { height: 100%; border: 0; background: none; color: rgba(255,255,255,.6); font-size: 14px; cursor: pointer; touch-action: manipulation; }
+  .loRow.sel { border-left-color: #ff2a14; background: linear-gradient(90deg, rgba(255,42,20,.22), rgba(255,42,20,.04)); }
+  .loRow.sel .arr { color: #ff5a44; }
+  .loRow.off { opacity: .32; pointer-events: none; }
+  #loBtns { display: flex; gap: 8px; margin-top: 8px; }
+  #loBtns button { flex: 1; height: 50px; border: 0; font: inherit; font-weight: 900; letter-spacing: .2em; font-size: 15px; cursor: pointer; touch-action: manipulation; }
+  #loGo { background: #e8e8e8; color: #0a0a0a; } #loGo:active { background: #ff2a14; color: #fff; }
+  #loBack { flex: 0 0 34% !important; background: rgba(255,255,255,.08); color: #ccc; border: 1px solid rgba(255,255,255,.18) !important; }
+  #loHint { font-size: 11px; color: rgba(255,255,255,.45); letter-spacing: .06em; margin-top: 4px; line-height: 1.5; }
+  #loHint b { color: #ff5a44; }
+  #loStamp { position: fixed; right: max(14px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); color: rgba(255,255,255,.45);
+    font-size: 11px; letter-spacing: .2em; text-align: right; pointer-events: none !important; }
+  @media (max-aspect-ratio: 1/1) {
+    #loadout { justify-content: flex-end; background: linear-gradient(0deg, rgba(0,0,0,.9) 0%, rgba(0,0,0,.7) 55%, rgba(0,0,0,0) 72%); }
+    #loPanel { width: 100%; gap: 4px; } .loRow { height: 33px; } #loRows { gap: 3px; } #loTitle { font-size: 24px; } #loStamp { display: none; }
+  }
+  @media (max-height: 520px) and (min-aspect-ratio: 1/1) { .loRow { height: 27px; font-size: 12px; } #loRows { gap: 3px; } #loBtns { margin-top: 4px; } #loBtns button { height: 38px; } #loHint { display: none; } #loTitle { font-size: 20px; } #loName { margin: 0; font-size: 10px; } #loPanel { gap: 3px; } #loHead { font-size: 10px; } }
   #loading { position: fixed; inset: 0; z-index: 40; background: #0b0d10; display: flex; align-items: center; justify-content: center; font-weight: 700; letter-spacing: .2em; font-size: 14px; }
 </style>
 </head>
@@ -140,20 +174,33 @@
 <div class="overlay" id="menu">
   <a class="back" href="../">← Games</a>
   <div class="title">LOW<span>LINE</span></div>
-  <div class="sub">Two maps: a flat steel sandbox, or an abandoned house on an overgrown lot (tap MAP to change). You carry a Glock 19 and an AK-47 — switch any time. The soldiers are armed: they leave you alone while your gun is holstered and open fire the moment you draw. They can't kill you.</div>
+  <div class="sub">Two maps: a flat steel sandbox, or an abandoned house on an overgrown lot (tap MAP to change). Pick your character, kit, pistol and assault rifle on the loadout screen, then switch between the two guns any time. The soldiers are armed: they leave you alone while your gun is holstered and open fire the moment you draw. They can't kill you.</div>
   <button class="btn" id="playBtn">PLAY</button>
   <button class="btn alt" id="mapBtn2">MAP: SANDBOX</button>
   <button class="btn alt" id="dieBtn2">DIE TO NPCs: OFF</button>
   <button class="btn alt" id="skinBtn2">GLOCK SKIN: ORIGINAL</button>
   <button class="btn alt" id="blurBtn2">FACE BLUR: ON</button>
   <div class="hint">👆 Touch: left side moves, drag right side to look, <b>FIRE</b>, <b>AIM</b>, <b>R</b> reload, <b>DRAW</b>/<b>HOLSTER</b> your gun, <b>⇄</b> switch gun, <b>◣ ◢</b> lean, <b>SPRINT</b> (push the stick forward), <b>＋ NPC</b> to place people</div>
-  <div class="hint">🎮 Controller: left stick move, right stick look, <b>A</b>/<b>RT</b> shoot, <b>LT</b> aim, <b>X</b> reload, <b>B</b> next gun (G17, AK, M4, M9, P08, MP5), <b>LB</b>/<b>RB</b> lean, click <b>L3</b> sprint, <b>Y</b> place NPC (<b>X</b> while placing: SWAT / soldier), click <b>R3</b> draw / holster, <b>View</b> clear, <b>Start</b> pause. Press <b>A</b> to start.</div>
+  <div class="hint">🎮 Controller: left stick move, right stick look, <b>A</b>/<b>RT</b> shoot, <b>LT</b> aim, <b>X</b> reload, <b>B</b> switch pistol / rifle, <b>LB</b>/<b>RB</b> lean, click <b>L3</b> sprint, <b>Y</b> place NPC (<b>X</b> while placing: SWAT / soldier), click <b>R3</b> draw / holster, <b>View</b> clear, <b>Start</b> pause. Press <b>A</b> to start.</div>
   <div class="hint">⌨️ Keyboard: WASD, mouse, click shoot (hold for full auto on the AK), right-click aim, R reload, H draw / holster, 1/2 or wheel switch gun, Shift sprint, Q/E lean, F place NPC, C clear</div>
+</div>
+
+<div id="loadout" class="hidden">
+  <div id="loPanel">
+    <div id="loHead"><i></i>REC · LOADOUT</div>
+    <div id="loTitle">LOADOUT</div>
+    <div id="loName">SOLDIER · CUSTOM</div>
+    <div id="loRows"></div>
+    <div id="loBtns"><button id="loBack">◀ BACK</button><button id="loGo">DEPLOY ▶</button></div>
+    <div id="loHint">👆 tap ◀ ▶ to change · 🎮 <b>D-pad ↑↓</b> choose, <b>←→</b> change, <b>A</b> deploy, <b>B</b> back</div>
+  </div>
+  <div id="loStamp">BODY CAM X-41<br>UNIT 4471 · STAGING</div>
 </div>
 
 <div class="overlay hidden" id="pause">
   <div class="title" style="font-size:40px">PAUSED</div>
   <button class="btn" id="resumeBtn">RESUME</button>
+  <button class="btn alt" id="loadBtn">LOADOUT</button>
   <button class="btn alt" id="mapBtn">MAP: SANDBOX</button>
   <button class="btn alt" id="dieBtn">DIE TO NPCs: OFF</button>
   <button class="btn alt" id="skinBtn">GLOCK SKIN: ORIGINAL</button>
@@ -3750,8 +3797,8 @@ const PL_GEO = (() => {
   }
   g2.setIndex(o2); g2.boundingSphere = g0.boundingSphere; return g2;
 })();
-const plSol = buildSoldier({ rig: Object.assign({}, SWAT_RIG, { geo: { swat: PL_GEO } }), parts: { swat: SWAT_MATS.black.map(m => { const c = m.clone(); c.side = THREE.DoubleSide; return c; }) } }, false);
-const plShadow = buildSoldier({ rig: SWAT_RIG, parts: { swat: [plBodyShadowMat, plBodyShadowMat, plBodyShadowMat] } }, false);
+let plSol = buildSoldier({ rig: Object.assign({}, SWAT_RIG, { geo: { swat: PL_GEO } }), parts: { swat: SWAT_MATS.black.map(m => { const c = m.clone(); c.side = THREE.DoubleSide; return c; }) } }, false);
+let plShadow = buildSoldier({ rig: SWAT_RIG, parts: { swat: [plBodyShadowMat, plBodyShadowMat, plBodyShadowMat] } }, false);
 plSol.meshes.forEach(m => { m.castShadow = false; m.receiveShadow = true; });
 plShadow.meshes.forEach(m => { m.castShadow = true; m.receiveShadow = false; });
 scene.add(plSol.group, plShadow.group);
@@ -3761,7 +3808,7 @@ const plBody = { p: new Float32Array(NP * 3), L: REST.map(() => new V3()), s: 1,
 const PL_LEGS = 0.4, PL_BACK = 0.06, PL_BACK_DOWN = 0.32;   // the body sits this far behind the eyes, so looking down shows the vest and legs, not the inside of the chest
 let plStanceDrop = 0;
 function updatePlayerBody(dt, lth) {
-  const B = plBody, show = state !== "dead" && state !== "menu";
+  const B = plBody, show = state !== "dead" && state !== "menu" && state !== "loadout";
   plSol.group.visible = plShadow.group.visible = show; if (!show) return;
   // the body turns with the view, the hips lag a little behind fast turns
   let dy = player.yaw + Math.PI - B.byaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
@@ -4222,10 +4269,6 @@ window.addEventListener("keydown", e => {
   if (e.code === "KeyH") toggleHolster();
   if (e.code === "Digit1") switchWeapon(0);
   if (e.code === "Digit2") switchWeapon(1);
-  if (e.code === "Digit3") switchWeapon(2);
-  if (e.code === "Digit4") switchWeapon(3);
-  if (e.code === "Digit5") switchWeapon(4);
-  if (e.code === "Digit6") switchWeapon(5);
   if (e.code === "KeyX") switchWeapon();
   if (e.code === "KeyF") { if (placing) placeNPC(); else setPlacing(true); }
   if (e.code === "KeyT") cycleSpawnType();
@@ -4325,8 +4368,13 @@ function pollPad(dt) {
     if (pressed(13)) setFocus(menuFocus + 1);
     if (pressed(0)) { initAudio(); const bt = menuButtons()[menuFocus]; if (bt) bt.click(); }
     if (state === "pause" && (pressed(1) || pressed(9))) resumeGame();
-    else if (state === "menu" && pressed(9)) startGame();
+    else if (state === "menu" && pressed(9)) openLoadout();
     else if (state === "dead" && pressed(9)) respawn();
+  } else if (state === "loadout") {
+    const sx = Math.abs(out.mx) > 0.6 ? Math.sign(out.mx) : 0, sy = Math.abs(out.my) > 0.6 ? Math.sign(out.my) : 0;
+    if (sy && sy !== loStick.y) loMove(sy); if (sx && sx !== loStick.x) loChange(loSel, sx);
+    loStick.x = sx; loStick.y = sy;
+    if (pressed(0) || pressed(9)) loDeploy(); else if (pressed(1)) loBack();
   } else if (state === "play") {
     if (pressed(0) || pressed(7)) { initAudio(); fire(); }
     W.padTrig = b(0) || b(7);
@@ -4387,7 +4435,7 @@ function resumeGame() {
   state = "play"; document.body.classList.add("playing"); $("pause").classList.add("hidden");
   if (!isTouch) canvas.requestPointerLock?.();
 }
-$("playBtn").addEventListener("click", startGame);
+$("playBtn").addEventListener("click", () => openLoadout());
 $("resumeBtn").addEventListener("click", resumeGame);
 $("fxBtn").addEventListener("click", () => { fx = !fx; $("fxBtn").textContent = "BODYCAM LENS: " + (fx ? "ON" : "OFF"); });
 $("clearBtn").addEventListener("click", () => { clearNPCs(); resumeGame(); });
@@ -4430,7 +4478,7 @@ function updateBits(dt) {
 const G17_BUF = (() => { const b = atob(G17_B64), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; })();
 // ---- Glock skins: the kit's own texture (tan frame, black slide), all black, or OD green frame with the black
 // slide. The frame colour is swapped on a canvas copy of the original texture so wear, grip stipple and edges stay.
-const G17_MATS = [], G17_SKINS = [{ id: "orig", label: "ORIGINAL" }, { id: "black", label: "BLACK", col: [36, 36, 38] }, { id: "green", label: "BLACK / GREEN", col: [74, 80, 56] }];
+const FP_SLEEVES = [], G17_MATS = [], G17_SKINS = [{ id: "orig", label: "ORIGINAL" }, { id: "black", label: "BLACK", col: [36, 36, 38] }, { id: "green", label: "BLACK / GREEN", col: [74, 80, 56] }];
 let g17Skin = (() => { try { const v = localStorage.getItem("bcG17Skin"); return G17_SKINS.some(k => k.id === v) ? v : "orig"; } catch (e) { return "orig"; } })();
 const g17SkinTex = {};
 function g17SkinTexture(skin, done) {
@@ -4467,7 +4515,7 @@ function buildG17() {
     Bullet_9mm_D: new THREE.MeshStandardMaterial({ map: tex("bcol", true), roughness: 0.32, metalness: 0.85 }),
     Hand_D: new THREE.MeshStandardMaterial({ map: tex("hcol", true), roughness: 0.58, metalness: 0 }),
     Glove_D: new THREE.MeshStandardMaterial({ map: tex("glcol", true), normalMap: tex("glnrm", false), roughness: 0.82, metalness: 0 }),
-    sleeve: new THREE.MeshStandardMaterial({ color: 0x2c2d31, roughness: 0.92, metalness: 0 })   // SWAT long sleeves
+    sleeve: (() => { const m = new THREE.MeshStandardMaterial({ color: 0x2c2d31, roughness: 0.92, metalness: 0 }); FP_SLEEVES.push(m); return m; })()   // SWAT long sleeves
   };
   G17_MATS.push(MT.Glock_D); if (!G17_MATS.origMap) G17_MATS.origMap = MT.Glock_D.map;
   const D = G17, nodes = D.nodes.map(([n, , t, q, s, k]) => { const o = k === "bone" ? new THREE.Bone() : new THREE.Object3D(); o.name = n; o.position.fromArray(t); o.quaternion.fromArray(q); o.scale.fromArray(s); return o; });
@@ -4967,13 +5015,13 @@ function equip(wp) {
   (cur.flashNode || cur.gun).add(flash); flash.position.copy(cur.flashPos);
   if (cur.kit) { if (W.holstered) cur.kit.pose("Holster", 9); else cur.kit.play("Idle"); cur.kit.mag1Gone = false; }
   W.cap = cur.cap; W.mag = cur.ammo; W.slideLocked = cur.lock && W.mag === 0; W.slideT = 1; W.burst = 0; W.bloom = 0;
-  updateAmmo(); $("tSwap").textContent = "⇄ " + WEAPONS[(WEAPONS.indexOf(cur) + 1) % WEAPONS.length].short;
+  updateAmmo(); $("tSwap").textContent = "⇄ " + (typeof LW !== "undefined" && LW.includes(cur) ? LW[(LW.indexOf(cur) + 1) % LW.length] : WEAPONS[1]).short;
 }
 function switchWeapon(i) {
   if (state !== "play" || placing || W.reloading || W.sw) return;
-  if (i === undefined) i = (WEAPONS.indexOf(cur) + 1) % WEAPONS.length;
-  if (!WEAPONS[i] || WEAPONS[i] === cur) return;
-  W.sw = { t: 0, to: WEAPONS[i], swapped: false }; SFX.holster();
+  if (i === undefined) i = (LW.indexOf(cur) + 1) % LW.length;
+  if (!LW[i] || LW[i] === cur) return;
+  W.sw = { t: 0, to: LW[i], swapped: false }; SFX.holster();
 }
 const vmS = { p: HIP.clone(), pv: new V3(), r: new V3(), rv: new V3(), lastYaw: 0, lastPitch: 0, ly: 0, lp: 0, sprint: 0, lastStep: 0, stepY: 0, vStepY: 0, stepPitch: 0, vStepP: 0 };
 const _hp = new V3();
@@ -5236,6 +5284,7 @@ function updateFaceCensor() {
 
 function render() {
   if (window.__bcRender) { window.__bcRender(renderer); return; }   // test hook: custom inspection renders
+  if (state === "loadout" && loScene) { postMat.uniforms.uTime.value = timeNow; postMat.uniforms.uFx.value = fx ? 1 : 0; loRender(); return; }
   updateFaceCensor();
   postMat.uniforms.uTime.value = timeNow; postMat.uniforms.uFx.value = fx ? 1 : 0;
   renderer.setRenderTarget(rt); renderer.render(scene, camera);
@@ -5275,11 +5324,275 @@ function loop(now) {
   let dt = window.__bcFreeze ? 0 : Math.min(0.05, (now - last) / 1000); last = now;
   if (window.__bcStep) { dt = window.__bcStep; window.__bcStep = 0; window.__bcFreeze = true; }
   // one bad frame must never stop the game loop (that would freeze the game)
-  try { if (state !== "pause") step(dt); else pollPad(dt); render(); }
+  try { if (state === "loadout") { pollPad(dt); loPose(dt); } else if (state !== "pause") step(dt); else pollPad(dt); render(); }
   catch (e) { if (!loop.err) { loop.err = 1; console.warn("frame error", e); } }
   gfxTick(now);
   requestAnimationFrame(loop);
 }
+
+// ================================================================ LOADOUT: pick your character, kit and guns before you deploy
+// Soldier is fully dressed from the options (uniform, plate carrier + colour, helmet, balaclava, skin); SWAT is a fixed operator.
+// The pistol + rifle you pick are the two guns you carry. The soldier stands next to the options holding his rifle up.
+const LO_ROWS = [
+  { k: "char", label: "CHARACTER", opts: [["soldier", "SOLDIER"], ["swat", "SWAT"], ["swatc", "SWAT CAMO"]] },
+  { k: "uniform", label: "UNIFORM", soldier: 1, opts: [["ranger", "RANGER GREEN"], ["black", "BLACK"], ["multicam", "MULTICAM"], ["woodland", "WOODLAND"], ["desert", "DESERT"], ["acu", "ACU DIGITAL"], ["desdig", "DESERT DIGITAL"], ["urban", "URBAN"], ["fleck", "FLECKTARN"]] },
+  { k: "vest", label: "VEST", soldier: 1, opts: [["v6", "ASSAULT RIG"], ["v5", "PLATE CARRIER"], ["v3", "HEAVY REINFORCED"], ["vrf", "BREACHER CARRIER"], ["v7", "RECON CARRIER"], ["vls", "SCOUT CARRIER"], ["op", "OPERATOR CARRIER"], ["none", "NONE"]] },
+  { k: "vcol", label: "VEST COLOR", soldier: 1, opts: [["orig", "ORIGINAL"], ["black", "BLACK"], ["coyote", "COYOTE"], ["ranger", "RANGER GREEN"], ["tan", "TAN"], ["wolf", "WOLF GREY"], ["multicam", "MULTICAM"], ["woodland", "WOODLAND"], ["urban", "URBAN"]] },
+  { k: "helmet", label: "HELMET", soldier: 1, opts: [["helm", "TACTICAL + NVG"], ["helmt", "TACTICAL TAN + NVG"], ["cap", "PATROL CAP"], ["none", "NONE"]] },
+  { k: "face", label: "FACE", soldier: 1, opts: [["mask", "BALACLAVA"], ["bare", "NONE"]] },
+  { k: "skin", label: "SKIN TONE", soldier: 1, opts: SOL_SKINS.map((c, i) => [String(i), "TONE " + (i + 1)]) },
+  { k: "pistol", label: "PISTOL", opts: [["g17", "GLOCK 17"], ["m9", "M9"], ["p08", "P08 LUGER"]] },
+  { k: "rifle", label: "ASSAULT", opts: [["ak", "AK-47"], ["m4", "M4"], ["mp5", "MP5"]] }
+];
+const LO_DEF = { char: "soldier", uniform: "black", vest: "v6", vcol: "black", helmet: "helm", face: "mask", skin: "0", pistol: "g17", rifle: "ak" };
+let LO = (() => { let v = {}; try { v = JSON.parse(localStorage.getItem("llLoadout") || "{}") || {}; } catch (e) {}
+  const o = Object.assign({}, LO_DEF); for (const r of LO_ROWS) if (r.opts.some(p => p[0] === v[r.k])) o[r.k] = v[r.k]; return o; })();
+function saveLO() { try { localStorage.setItem("llLoadout", JSON.stringify(LO)); } catch (e) {} }
+const loRowOn = r => !(r.soldier && LO.char !== "soldier") && !(r.k === "vcol" && (LO.vest === "none" || LO.vest === "op"));
+
+// ---- tactical helmet: the SWAT model's own helmet + NVG, lifted off its head and fitted onto the soldier's
+const HELM_FIT = { s: 1.0, dy: 0.4, dz: 0.6 };
+const HELM_GEO = (() => {
+  const R = SWAT_RIG, g0 = R.geo.swat, pos = g0.attributes.position, nrm = g0.attributes.normal, uv = g0.attributes.uv, si = g0.attributes.skinIndex, sw = g0.attributes.skinWeight, idx = g0.index.array;
+  const hB = R.BN.Head, tB = R.BN.HeadTop_End, Hs = R.BWP[hB], Ts = R.BWP[tB], cut = Hs.y + (Ts.y - Hs.y) * 0.5;
+  const dom = v => { let b = 0, w = -1; for (let q = 0; q < 4; q++) { const x = sw.getComponent(v, q); if (x > w) { w = x; b = si.getComponent(v, q); } } return b; };
+  const ok = v => { const b = dom(v); return (b === hB || b === tB) && pos.getY(v) > cut; };
+  const gr = g0.groups.find(g => g.materialIndex === 1), map = new Map(), P = [], N = [], U = [], I = [];
+  const Ho = SOL_RIG.BWP[SBN.head]; let top = -Infinity; { const hp = SOL_GEO.head.attributes.position; for (let v = 0; v < hp.count; v++) top = Math.max(top, hp.getY(v)); }
+  const k = (top - Ho.y) / (Ts.y - Hs.y) * HELM_FIT.s;
+  for (let t = gr.start; t < gr.start + gr.count; t += 3) {
+    const a = idx[t], b = idx[t + 1], c = idx[t + 2]; if (!ok(a) || !ok(b) || !ok(c)) continue;
+    for (const v of [a, b, c]) {
+      let o = map.get(v);
+      if (o === undefined) { o = P.length / 3; map.set(v, o);
+        P.push(Ho.x + (pos.getX(v) - Hs.x) * k, Ho.y + (pos.getY(v) - Hs.y) * k + HELM_FIT.dy, Ho.z + (pos.getZ(v) - Hs.z) * k + HELM_FIT.dz);
+        N.push(nrm.getX(v), nrm.getY(v), nrm.getZ(v)); U.push(uv.getX(v), uv.getY(v)); }
+      I.push(o);
+    }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(N, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeBoundingSphere(); return g;
+})();
+function addRigid(sol, geo, mat, bone, armor) {
+  const bi = SBN[bone], m = new THREE.Mesh(geo, mat); m.matrixAutoUpdate = false; m.matrix.copy(SOL_INV[bi]); m.castShadow = m.receiveShadow = true; m.frustumCulled = false;
+  m.userData.armor = !!armor; sol.bones[bi].add(m); sol.extra.push(m); return m;
+}
+// uniforms: [shirt material, pants material, the first-person sleeve look]
+function loUniform(u) {
+  const f = c => fabric(c, null), cm = k => fabric(0, CAMO[k]);
+  const tac = k => solMat("tacP" + k, () => new THREE.MeshStandardMaterial({ map: tacCamo(k), roughness: 0.93, normalMap: weaveTex, normalScale: new THREE.Vector2(0.75, 0.75) }));
+  switch (u) {
+    case "ranger": return [f("#4b5233"), f("#4b5233"), { color: "#4b5233" }];
+    case "black": return [f("#1d1e20"), f("#232427"), { color: "#232427" }];
+    case "multicam": return [cm("multicam"), cm("multicam"), { camo: CAMO.multicam }];
+    case "woodland": return [cm("woodland"), cm("woodland"), { camo: CAMO.woodland }];
+    case "desert": return [cm("desert"), cm("desert"), { camo: CAMO.desert }];
+    case "urban": return [cm("urban"), cm("urban"), { camo: CAMO.urban }];
+    case "fleck": return [cm("flecktarn"), cm("flecktarn"), { camo: CAMO.flecktarn }];
+    case "acu": return [tac("acu"), tac("acu"), { tac: "acu" }];
+    default: return [tac("des"), tac("des"), { tac: "des" }];
+  }
+}
+// the soldier kit for a loadout. fp: the first-person copy (no head / arms / headgear; the vest cut below the collar)
+function loKit(L, fp) {
+  if (L.char !== "soldier") return { rig: SWAT_RIG, parts: { swat: L.char === "swatc" ? SWAT_MATS.camo : SWAT_MATS.black } };
+  const skin = SOL_SKINS[+L.skin] || SOL_SKINS[0], [shirt, pants] = loUniform(L.uniform), mask = L.face === "mask";
+  const boot = L.uniform === "desert" || L.uniform === "desdig" ? "#7a6146" : "#1b1a19";
+  const parts = { shirt, pants, boots: solMat("boot" + boot, () => new THREE.MeshStandardMaterial({ color: boot, roughness: 0.62, normalMap: poreTex, normalScale: new THREE.Vector2(0.3, 0.3) })) };
+  if (!fp) {
+    parts.head = mask ? [VM_MAT.mask, solEyes] : [solSkin(skin, true), solEyes];
+    const gl = solMat("glove#1c1c1c", () => new THREE.MeshStandardMaterial({ color: "#1c1c1c", roughness: 0.75, normalMap: weaveTex, normalScale: new THREE.Vector2(0.4, 0.4) })); parts.gloves = [gl, gl];
+    if (L.helmet === "cap") parts.cap = shirt;
+  }
+  const extra = sol => {
+    if (L.vest === "op") { const g = fp ? plCutGeo(skinLikeTorso(vmGeo("vest"))) : vmGeo("vest"); wearSkinned(sol, g, VM_MAT.vest); }
+    else if (L.vest !== "none") { const g = fp ? plCutGeo(skinLikeTorso(baGeo(L.vest))) : baGeo(L.vest); wearSkinned(sol, g, baMat(L.vest, L.vcol === "orig" ? null : L.vcol)); }
+    if (fp) return;
+    if (L.helmet === "helm" || L.helmet === "helmt") addRigid(sol, HELM_GEO, (L.helmet === "helmt" ? SWAT_MATS.camo : SWAT_MATS.black)[1], "head", true);
+    if (mask) addRigid(sol, vmGeo("mask"), VM_MAT.mask, VM_FIT.mask.bone, false);
+  };
+  return { rig: fp ? PL_SOL_RIG : SOL_RIG, parts, skin, extra };
+}
+// first-person soldier: shirt without arms / neck and cut at the chest, like the SWAT copy
+const PL_SOL_CUT = (() => { let y0 = Infinity, y1 = -Infinity; for (const k of ["head", "boots"]) { const p = SOL_GEO[k].attributes.position; for (let v = 0; v < p.count; v++) { y0 = Math.min(y0, p.getY(v)); y1 = Math.max(y1, p.getY(v)); } } return y1 - (y1 - y0) * PL_CUT; })();
+const PL_SOL_HIDE = new Set(SB.map((n, i) => /^(neck_01|head|upperarm|lowerarm|hand|index|middle|pinky|ring|thumb)/.test(n) ? i : -1).filter(i => i >= 0));
+function plCutGeo(g0, bones) {
+  const pos = g0.attributes.position, si = g0.attributes.skinIndex, sw = g0.attributes.skinWeight, idx = g0.index.array, out = [];
+  const hid = v => { if (pos.getY(v) > PL_SOL_CUT) return true; if (!bones) return false; let w = 0; for (let q = 0; q < 4; q++) if (PL_SOL_HIDE.has(si.getComponent(v, q))) w += sw.getComponent(v, q); return w > 0.5; };
+  const g = new THREE.BufferGeometry(); for (const k in g0.attributes) g.setAttribute(k, g0.attributes[k]);
+  const grs = g0.groups.length ? g0.groups : [{ start: 0, count: idx.length, materialIndex: 0 }];
+  for (const gr of grs) { const st = out.length; for (let t = gr.start; t < gr.start + gr.count; t += 3) if (!hid(idx[t]) && !hid(idx[t + 1]) && !hid(idx[t + 2])) out.push(idx[t], idx[t + 1], idx[t + 2]); if (g0.groups.length) g.addGroup(st, out.length - st, gr.materialIndex); }
+  g.setIndex(out); g.boundingSphere = g0.boundingSphere; return g;
+}
+const PL_SOL_RIG = Object.assign({}, SOL_RIG, { geo: { shirt: plCutGeo(SOL_GEO.shirt, true), pants: plCutGeo(SOL_GEO.pants, true), boots: SOL_GEO.boots } });
+
+// ---- apply a loadout to you: body you see, the shadow, first-person sleeves, and your two guns
+let LW = [WEAPONS[0], WEAPONS[1]];
+function applyLoadout(boot) {
+  for (const s of [plSol, plShadow]) scene.remove(s.group);
+  if (LO.char === "soldier") {
+    const k = loKit(LO, true); plSol = buildSoldier(k, false); k.extra(plSol);
+    const ks = loKit(LO, false); plShadow = buildSoldier(ks, false); ks.extra(plShadow);
+  } else {
+    const mats = (LO.char === "swatc" ? SWAT_MATS.camo : SWAT_MATS.black).map(m => cached("plds" + m.uuid, () => { const c = m.clone(); c.side = THREE.DoubleSide; return c; }));
+    plSol = buildSoldier({ rig: Object.assign({}, SWAT_RIG, { geo: { swat: PL_GEO } }), parts: { swat: mats } }, false);
+    plShadow = buildSoldier({ rig: SWAT_RIG, parts: { swat: [plBodyShadowMat, plBodyShadowMat, plBodyShadowMat] } }, false);
+  }
+  plSol.group.traverse(m => { if (m.isMesh) { m.castShadow = false; m.receiveShadow = true; if (m.material === VM_MAT.vest || m.material && m.material.side !== THREE.DoubleSide) {} } });
+  plShadow.group.traverse(m => { if (m.isMesh) { m.material = Array.isArray(m.material) ? m.material.map(() => plBodyShadowMat) : plBodyShadowMat; m.castShadow = true; m.receiveShadow = false; } });
+  scene.add(plSol.group, plShadow.group); plBody.sol = plSol;
+  // first-person sleeves match the uniform (SWAT: black)
+  const sl = LO.char === "soldier" ? loUniform(LO.uniform)[2] : LO.char === "swatc" ? { color: "#6d6450" } : { color: "#2c2d31" };
+  const map = sl.camo ? camoTex(sl.camo.cols, sl.camo.scale, sl.camo.key) : sl.tac ? tacCamo(sl.tac) : null;
+  const rep = map && cached("fpSl" + map.uuid, () => { const t = map.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 4); t.needsUpdate = true; return t; });
+  for (const m of [M.sleeve, ...FP_SLEEVES]) { m.map = map ? (m === M.sleeve ? map : rep) : (m === M.sleeve ? fabricNoise : null); m.color.set(map ? "#ffffff" : sl.color === "#232427" ? "#2c2d31" : sl.color); m.needsUpdate = true; }
+  // guns
+  LW = [WEAPONS.find(w => w.id === LO.pistol), WEAPONS.find(w => w.id === LO.rifle)];
+  if (boot || !LW.includes(cur) || W.reloading) { W.reloading = false; equip(LW.includes(cur) ? cur : LW[0]); }
+  else $("tSwap").textContent = "⇄ " + LW[(LW.indexOf(cur) + 1) % 2].short;
+}
+
+// ---- the preview: a dark stage, a cold key light and a red glow, the soldier holding his rifle up
+let loScene = null, loCam = null, loPV = null, loGun = null, loPistol = null, loFrom = "menu", loSel = 0, loT = 0;
+const LO_GUNS = {};
+function loGunModel(id) { return LO_GUNS[id] || (LO_GUNS[id] = loGunModel0(id)); }
+function loGunModel0(id) {
+  // a fresh copy for the preview: the rifle without the first-person hands, the pistol as the NPCs carry it
+  if (id === "g17" || id === "m9" || id === "p08") { const g = npcGunMesh("glock"); scene.remove(g); g.matrixAutoUpdate = true; g.matrix.identity(); return g; }
+  const r = buildAK();
+  if (id === "m4" || id === "mp5") {
+    const sk = id === "m4" ? m4 : mp5;
+    for (const o of [r.gun.children[0], r.gun.children[1], r.bolt.children[0], r.trig.children[0], r.mag.children[0]]) if (o) o.visible = false;
+    const b = sk.body.clone(true), m = sk.mag.clone(true); b.visible = m.visible = true; r.gun.add(b); r.mag.add(m);
+  }
+  r.gun.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+  return r.gun;
+}
+function loBuildPreview() {
+  if (!loScene) {
+    loScene = new THREE.Scene(); loScene.background = new THREE.Color(0x020202); loScene.fog = new THREE.Fog(0x020202, 3.5, 9);
+    loCam = new THREE.PerspectiveCamera(26, 1, 0.05, 40);
+    loScene.add(new THREE.HemisphereLight(0x8890a0, 0x050505, 0.6));
+    const key = new THREE.SpotLight(0xdfe6ff, 55, 12, 0.5, 0.6, 1.2); key.position.set(-1.6, 3.2, 2.6); key.target.position.set(0, 1.1, 0); loScene.add(key, key.target);
+    const rim = new THREE.PointLight(0xff2a14, 14, 6, 1.5); rim.position.set(1.1, 1.7, -0.9); loScene.add(rim);
+    const rim2 = new THREE.PointLight(0xff3a20, 4, 4, 1.5); rim2.position.set(-0.7, 2.2, -0.8); loScene.add(rim2);
+    const fill = new THREE.PointLight(0x6070a0, 3, 6, 1.5); fill.position.set(1.8, 1.0, 2.2); loScene.add(fill);
+    const fl = new THREE.Mesh(new THREE.CircleGeometry(3, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.55, metalness: 0.2 })); loScene.add(fl);
+    // haze behind him and the red laser dot on the chest
+    const cv = document.createElement("canvas"); cv.width = cv.height = 128; const cx = cv.getContext("2d"), gr = cx.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.25, "rgba(255,255,255,0.35)"); gr.addColorStop(1, "rgba(255,255,255,0)"); cx.fillStyle = gr; cx.fillRect(0, 0, 128, 128);
+    const glowT = new THREE.CanvasTexture(cv);
+    const haze = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowT, color: 0x30343c, transparent: true, depthWrite: false, opacity: 0.9 })); haze.scale.set(4.2, 4.2, 1); haze.position.set(0.1, 1.5, -1.6); loScene.add(haze);
+    loScene.userData.dot = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowT, color: 0xff2a10, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending })); loScene.add(loScene.userData.dot);
+    loPV = { p: new Float32Array(NP * 3), L: REST.map(() => new V3()), s: 1, alive: false, headYaw: 0, yaw: 0, pos: new V3(), hdir: [new V3(0, -1, 0), new V3(0, -1, 0)],
+      fwd: new V3(), origin: new V3(), bx: new V3(), by: new V3(), bz: new V3(), parts: buildProxies().parts, walkV: new V3(), walkK: 0, walkU: 0, bobY: 0, ai: { aimK: 0 }, hurt: null,
+      get: NPC.prototype.get, frame: NPC.prototype.frame, place: NPC.prototype.place, stancePose: NPC.prototype.stancePose, sol: null };
+  }
+  if (loPV.sol) loScene.remove(loPV.sol.group);
+  const k = loKit(LO, false); loPV.sol = buildSoldier(k, false); if (k.extra) k.extra(loPV.sol); loScene.add(loPV.sol.group);
+  if (loGun) loScene.remove(loGun); if (loPistol) loScene.remove(loPistol);
+  loGun = new THREE.Group(); loGun.matrixAutoUpdate = false; loGun.add(loGunModel(LO.rifle)); loScene.add(loGun);
+  loPistol = new THREE.Group(); loPistol.matrixAutoUpdate = false; loPistol.add(loGunModel(LO.pistol)); loScene.add(loPistol);
+}
+const _lw = new V3(), _lf = new V3(), _lu = new V3();
+// close the hands round the rifle: fold each finger joint about its own bend axis (bones are posed flat in world space)
+const _cq1 = new THREE.Quaternion(), _cax = new V3();
+function solCurl(S, k, ax, sideFlip) {
+  const R = S.rig, Pw = S.Pw, Qw = S.Qw;
+  for (let i = 0; i < R.n; i++) {
+    const n = R.names[i], pa = R.parent[i];
+    const fing = /^(index|middle|ring|pinky)_0[123]_[lr]$|Hand(Index|Middle|Ring|Pinky)[123]$/.test(n), th = /^thumb_0[23]_[lr]$|HandThumb[23]$/.test(n);
+    const kid = pa >= 0 && /^(index|middle|ring|pinky|thumb)_0[123]_[lr]$|Hand(Index|Middle|Ring|Pinky|Thumb)[1-4]$/.test(n);
+    if (!kid) continue;
+    const right = /_r$|^mixamorig:?Right|Right/.test(n), sgn = sideFlip && right ? -1 : 1;
+    Qw[i].copy(Qw[pa]).multiply(R.LQ[i]);
+    if (fing || th) Qw[i].multiply(_cq1.setFromAxisAngle(_cax.fromArray(ax), (fing ? k : k * 0.5) * sgn));
+    Pw[i].copy(R.LP[i]).multiplyScalar(S.bones[pa].scale.x).applyQuaternion(Qw[pa]).add(Pw[pa]);
+    S.bones[i].position.copy(Pw[i]); S.bones[i].quaternion.copy(Qw[i]);
+  }
+}
+const LO_POSE = { curl: 1.1, cax: [0, 0, 1], caxS: [1, 0, 0], palm: 0.06, cflip: 1, yaw: 0.25, rh: [-0.3, 1.32, 0.19], gf: [0.04, 1, 0.1], gu: [0.3, 0, -1], lhK: 0.22, re: [-0.9, -0.5, -0.3], le: [0.6, -0.8, 0.2], head: -0.2 };
+function loPose(dt) {
+  const B = loPV, L = B.L, t = (loT += dt), Q = LO_POSE;
+  B.yaw = Q.yaw; const c = Math.cos(B.yaw), s = Math.sin(B.yaw);
+  for (let i = 0; i < NP; i++) L[i].set(REST[i][0], REST[i][1], REST[i][2]);
+  B.stancePose(dt);
+  const br = Math.sin(t * 1.6) * 0.006; for (const i of UPPER) L[i].y += br * (L[i].y - 0.9) * 1.5;
+  // rifle straight up by the right shoulder, muzzle to the sky: right hand on the grip, left hand up on the handguard
+  const Fl = new V3().fromArray(Q.gf).normalize(), Ul = new V3().fromArray(Q.gu).normalize();
+  const rh = new V3().fromArray(Q.rh); rh.y += br;
+  const lh = rh.clone().addScaledVector(Fl, Q.lhK).addScaledVector(Ul, -0.035).addScaledVector(_lf.crossVectors(Fl, Ul).normalize(), -0.02);
+  ik2(L[P.RS], rh, BLEN.ua, BLEN.fa, _pole.fromArray(Q.re), L[P.RE], L[P.RH]);
+  ik2(L[P.LS], lh, BLEN.ua, BLEN.fa, _pole.fromArray(Q.le), L[P.LE], L[P.LH]);
+  B.headYaw = Q.head + Math.sin(t * 0.35) * 0.05;
+  const W2 = (v, o) => o.set(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);
+  for (let i = 0; i < NP; i++) { W2(L[i], _lu); B.p[i * 3] = _lu.x; B.p[i * 3 + 1] = _lu.y; B.p[i * 3 + 2] = _lu.z; }
+  W2(_lf.set(0.6, -0.2, 0.9), B.hdir[0]).normalize(); W2(_lf.set(-0.15, 0.95, 0.25), B.hdir[1]).normalize();
+  B.place(); solCurl(B.sol, Q.curl, LO.char === "soldier" ? Q.cax : Q.caxS, Q.cflip);
+  // the rifle: grip in the right hand
+  B.get(P.RH, _lw).addScaledVector(B.hdir[1], Q.palm); const F = W2(Fl, new V3()), U = W2(Ul, new V3());
+  placeGun(loGun, _lw, F, U, AK_GRIP);
+  // pistol on the right thigh, muzzle down
+  B.frame(); B.get(P.RP, _lw).addScaledVector(B.bx, -0.115).addScaledVector(B.by, -0.03).addScaledVector(B.bz, -0.03);
+  _lf.copy(B.by).negate(); placeGun(loPistol, _lw, _lf, B.bz, G_GRIP);
+  // the red laser dot on his chest
+  const dot = loScene.userData.dot; B.get(P.N, _lw); dot.position.copy(_lw).addScaledVector(B.by, -0.2).addScaledVector(B.bz, 0.17).addScaledVector(B.bx, 0.08);
+  const fl = 0.09 + Math.sin(t * 9) * 0.008 + Math.random() * 0.008; dot.scale.set(fl, fl, 1);
+}
+function loRender() {
+  const w = renderer.domElement.clientWidth || innerWidth, h = renderer.domElement.clientHeight || innerHeight, asp = w / Math.max(1, h);
+  loCam.aspect = asp; loCam.fov = asp < 1 ? 40 : 26; loCam.updateProjectionMatrix();
+  const D = asp < 1 ? 6.9 : 5.4, hf = Math.atan(Math.tan(loCam.fov * Math.PI / 360) * asp), shift = asp < 1 ? 0 : D * Math.tan(hf) * 0.4;
+  const ty = asp < 1 ? -0.3 : 1.05;
+  loCam.position.set(-shift + 0.15, ty + 0.12, D); loCam.lookAt(-shift, ty, 0);
+  renderer.setRenderTarget(rt); renderer.render(loScene, loCam);
+  renderer.setRenderTarget(null); renderer.render(postScene, postCam);
+}
+// ---- the menu itself
+function loDraw() {
+  const box = $("loRows"); box.innerHTML = "";
+  LO_ROWS.forEach((r, i) => {
+    const on = loRowOn(r), val = r.opts.find(p => p[0] === LO[r.k]);
+    const d = document.createElement("div"); d.className = "loRow" + (i === loSel ? " sel" : "") + (on ? "" : " off");
+    d.innerHTML = `<span class="k">${r.label}</span><button class="arr" data-d="-1">◀</button><span class="v">${on ? val[1] : r.soldier ? "PRESET" : "—"}</span><button class="arr" data-d="1">▶</button>`;
+    d.addEventListener("click", e => { const b = e.target.closest(".arr"); loSel = i; if (b) loChange(i, +b.dataset.d); else if (e.target.classList.contains("v")) loChange(i, 1); else loDraw(); });
+    box.appendChild(d);
+  });
+  $("loName").textContent = LO.char === "soldier" ? "SOLDIER · CUSTOM" : LO.char === "swat" ? "SWAT · PRESET" : "SWAT CAMO · PRESET";
+}
+function loChange(i, d) {
+  const r = LO_ROWS[i]; if (!loRowOn(r)) return;
+  const j = r.opts.findIndex(p => p[0] === LO[r.k]); LO[r.k] = r.opts[(j + d + r.opts.length) % r.opts.length][0];
+  saveLO(); SFX.cloth && SFX.cloth(0.35); loBuildPreview(); loDraw();
+}
+function loMove(d) { let i = loSel; for (let n = 0; n < LO_ROWS.length; n++) { i = (i + d + LO_ROWS.length) % LO_ROWS.length; if (loRowOn(LO_ROWS[i])) break; } loSel = i; loDraw(); }
+function openLoadout(from) {
+  if (state !== "menu" && state !== "pause") return;
+  initAudio(); loFrom = state; state = "loadout"; document.body.classList.remove("playing");
+  $("menu").classList.add("hidden"); $("pause").classList.add("hidden"); $("loadout").classList.remove("hidden");
+  if (!loRowOn(LO_ROWS[loSel])) loSel = 0;
+  loBuildPreview(); loDraw();
+}
+function loDeploy() {
+  if (state !== "loadout") return;
+  $("loadout").classList.add("hidden"); applyLoadout();
+  state = "play"; document.body.classList.add("playing"); $("pause").classList.add("hidden");
+  if (!isTouch) canvas.requestPointerLock?.();
+}
+function loBack() {
+  if (state !== "loadout") return;
+  $("loadout").classList.add("hidden"); state = loFrom; $(loFrom === "pause" ? "pause" : "menu").classList.remove("hidden"); setFocus(0);
+}
+const loStick = { x: 0, y: 0 };
+addEventListener("keydown", e => {
+  if (state !== "loadout") return;
+  const k = e.code;
+  if (k === "ArrowUp" || k === "KeyW") loMove(-1); else if (k === "ArrowDown" || k === "KeyS") loMove(1);
+  else if (k === "ArrowLeft" || k === "KeyA") loChange(loSel, -1); else if (k === "ArrowRight" || k === "KeyD") loChange(loSel, 1);
+  else if (k === "Enter" || k === "Space") loDeploy(); else if (k === "Escape" || k === "Backspace") loBack(); else return;
+  e.preventDefault(); e.stopImmediatePropagation();
+}, true);
+$("loGo").addEventListener("click", loDeploy); $("loBack").addEventListener("click", loBack); $("loadBtn").addEventListener("click", () => openLoadout());
 
 // ---------------------------------------------------------------- boot
 resize();
@@ -5301,13 +5614,13 @@ spawnNPC(1.8, -6.5, -0.3, NPC_TYPES[2]);
   for (const o of shown) o.visible = false;
   kick.remove(ak.gun);
 }
-equip(WEAPONS[0]);
+applyLoadout(true);
 camera.rotation.set(0, 0, 0);
 state = "menu"; setFocus(0);
 $("loading").classList.add("hidden");
 requestAnimationFrame(loop);
 
-window.__bc = { get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, VM_FIT, VM_GEO, plBody, plSol, plShadow, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
+window.__bc = { get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, VM_FIT, VM_GEO, SOL_GEO, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
   wallHoles, audio: { get AC() { return AC; }, shotBuf, shotBufs, foleySet, foleyBufs, FOLEY }, setFx(v) { fx = v; } };
 </script>
 <script type="text/plain" id="cannon-lib">/* cannon-es 0.20.0 (MIT License, Copyright (c) 2015 cannon.js Authors, pmndrs) */
