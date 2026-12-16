@@ -2710,6 +2710,7 @@ class NPC {
       L[i].set(x, y, z);
     }
     this.handW[0] = this.handW[1] = 0; this.gunL.kind = null;
+    this.stancePose(dt);
     if (!this.react) this.walkPose(dt);
     if (this.react) this.reactPose(dt);
     else this.armsPose(dt);
@@ -3499,6 +3500,20 @@ class NPC {
     if (ak) { ai.burst++; if (ai.burst >= ai.burstN) { ai.burst = 0; ai.burstN = 2 + ((Math.random() * 4) | 0); ai.fireT = rr(0.55, 1.4); } else ai.fireT = 0.1; }
     else ai.fireT = rr(0.35, 0.8);
   }
+  // combat stance: knees bent, hips down, feet staggered (support foot forward), chest leaning into the gun.
+  // Relaxed it is a soft athletic stance; once they are aiming it deepens into a proper fighting crouch.
+  stancePose(dt) {
+    const L = this.L, tgtK = this.hurt ? 0.35 : 0.65 + 0.35 * smooth(this.ai.aimK);
+    this.stK = this.stK === undefined ? tgtK : lerp(this.stK, tgtK, Math.min(1, dt * 4));
+    const k = this.stK, drop = 0.085 * k, lean = 0.15 * k, py = 0.95 - drop;
+    L[P.LF].z += 0.13 * k; L[P.LF].x += 0.04 * k;           // left foot forward, a little out
+    L[P.RF].z -= 0.11 * k; L[P.RF].x -= 0.06 * k;           // right foot back and out, heel planted
+    for (const i of UPPER) L[i].y -= drop; L[P.LP].y -= drop; L[P.RP].y -= drop;
+    L[P.LP].z += 0.015 * k; L[P.RP].z -= 0.015 * k;         // hips turn with the stagger
+    for (const i of UPPER) bendPt(L[i], lean, 0, py);       // chest forward over the knees
+    L[P.H].z -= 0.06 * k; L[P.H].y += 0.02 * k;              // head stays up, eyes level
+    for (const [hp, kn, ft] of [[P.LP, P.LK, P.LF], [P.RP, P.RK, P.RF]]) ik2(L[hp], _pw.copy(L[ft]), BLEN.th, BLEN.sh, _pole.set(0, 0.1, 1), L[kn], L[ft]);
+  }
   // legs: a walk cycle in any direction (body frame), feet planted while in stance
   walkPose(dt) {
     const k = this.walkK, L = this.L; this.bobY = 0;
@@ -3521,7 +3536,6 @@ class NPC {
     const bendUp = (fw, tw) => { for (const i of UPPER) { bendPt(L[i], fw, 0); const x = L[i].x, z = L[i].z, c = Math.cos(tw), s = Math.sin(tw); L[i].x = x * c + z * s; L[i].z = -x * s + z * c; } };
     if (this.hasAK) {
       bendUp(0.04 + 0.13 * aimK, -0.15 * aimK);
-      L[P.LF].z += 0.12 * aimK; L[P.LF].x += 0.03 * aimK; L[P.LK].z += 0.07 * aimK; L[P.RF].z -= 0.05 * aimK;
       const F = _gc.set(0.22, -0.8, 0.56).normalize().lerp(A, aimK).normalize(); F.y += 0.12 * kick; F.normalize();
       const butt = _gd.set(-0.12, 1.43 - this.bobY, 0.0 - 0.025 * kick);
       gl.G.set(-0.12, 1.07 - this.bobY, 0.22).lerp(_ge.copy(butt).addScaledVector(F, AK_BUTT), aimK);
