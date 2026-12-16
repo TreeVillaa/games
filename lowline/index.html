@@ -565,33 +565,39 @@ const bloodTex = bloodTexL(BLOOD_TEX.col, true), bloodAlpha = bloodTexL(BLOOD_TE
 // which map: the steel sandbox or the abandoned house (chosen in the menu, remembered between visits)
 const MAPS = ["sandbox", "house"], MAP_NAMES = { sandbox: "SANDBOX", house: "HOUSE" };
 const MAP = (() => { let m = null; try { m = new URLSearchParams(location.search).get("map") || localStorage.getItem("bcMap"); } catch (e) {} return MAPS.includes(m) ? m : "sandbox"; })();
-// weather / time of day (chosen in the menu, remembered; like the map it reloads into the new conditions)
+// weather / time of day (chosen in the menu, remembered; switches live - nothing reloads)
 const WXS = ["clear", "overcast", "rain", "night"], WX_NAMES = { clear: "CLEAR", overcast: "OVERCAST", rain: "RAIN", night: "NIGHT" };
-const WX = (() => { let w = null; try { w = new URLSearchParams(location.search).get("wx") || localStorage.getItem("bcWx"); } catch (e) {} return WXS.includes(w) ? w : "clear"; })();
+let WX = (() => { let w = null; try { w = new URLSearchParams(location.search).get("wx") || localStorage.getItem("bcWx"); } catch (e) {} return WXS.includes(w) ? w : "clear"; })();
 // cloud: overcast amount, dark: how heavy the cloud is, night; fog density + colour; sun (moon) / sky light / reflections
-const WXP = {
+const WX_P = {
   clear:    { cloud: 0, dark: 0, night: 0, fog: 0.0031, fogC: [0.7, 0.76, 0.84], sun: 3.1, sunC: 0xfff1de, hemi: 0.35, env: 0.85, wet: 0 },
   overcast: { cloud: 1, dark: 0.15, night: 0, fog: 0.0062, fogC: [0.6, 0.63, 0.67], sun: 0.75, sunC: 0xe8ecf2, hemi: 1.05, env: 0.95, wet: 0 },
   rain:     { cloud: 1, dark: 0.55, night: 0, fog: 0.0115, fogC: [0.43, 0.46, 0.5], sun: 0.32, sunC: 0xdfe6ee, hemi: 0.9, env: 0.75, wet: 1 },
   night:    { cloud: 0.35, dark: 0, night: 1, fog: 0.0075, fogC: [0.016, 0.018, 0.026], sun: 0.13, sunC: 0x9db3ff, hemi: 0.05, env: 0.07, wet: 0 },
-}[WX];
+};
+let WXP = WX_P[WX];
 // house interior (for rain / puddles / dust / sound); the sandbox has no roof anywhere
 const ROOF = MAP === "house" ? { x0: -6.4, x1: 6.45, z0: -17.5, z1: -9.0, y1: 7.5 } : { x0: 0, x1: 0, z0: 0, z1: 0, y1: -100 };
 const underRoof = (x, y, z) => x > ROOF.x0 && x < ROOF.x1 && z > ROOF.z0 && z < ROOF.z1 && y < ROOF.y1;
 // rain: every lit surface out in the open gets wet - darker, glossier, and pools of standing water on the ground
-if (WXP.wet) {
+// how wet everything is: one value shared by every lit material (a typed array is handed to each material's copy of the
+// uniforms by reference, so setting it here reaches them all - switching weather never rebuilds a shader)
+const WX_WET = new Float32Array(1);
+for (const k of ["standard", "physical"]) THREE.ShaderLib[k].uniforms.wxWet = { value: WX_WET };
+{
+  THREE.ShaderChunk.lights_pars_begin = "uniform float wxWet[1];\n" + THREE.ShaderChunk.lights_pars_begin;
   THREE.ShaderChunk.common += `
     float wxH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float wxN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
       return mix(mix(wxH(i), wxH(i+vec2(1,0)), f.x), mix(wxH(i+vec2(0,1)), wxH(i+vec2(1,1)), f.x), f.y); }`;
   THREE.ShaderChunk.lights_physical_fragment = `
-    { vec3 wN = normalize((vec4(normal, 0.0) * viewMatrix).xyz), wP = cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz;
+    if (wxWet[0] > 0.0) { vec3 wN = normalize((vec4(normal, 0.0) * viewMatrix).xyz), wP = cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz;
       float roofd = (wP.x > ${ROOF.x0.toFixed(2)} && wP.x < ${ROOF.x1.toFixed(2)} && wP.z > ${ROOF.z0.toFixed(2)} && wP.z < ${ROOF.z1.toFixed(2)} && wP.y < ${ROOF.y1.toFixed(2)}) ? 0.0 : 1.0;
-      float wet = (0.3 + 0.7 * clamp(wN.y, 0.0, 1.0)) * roofd;
+      float wet = (0.3 + 0.7 * clamp(wN.y, 0.0, 1.0)) * roofd * wxWet[0];
       float pn = wxN(wP.xz * 0.33) * 0.6 + wxN(wP.xz * 1.4 + 7.0) * 0.4;
       float pud = 0.0;
       #ifndef USE_SKINNING
-      pud = smoothstep(0.64, 0.7, pn) * step(0.88, wN.y) * step(wP.y, 0.3) * roofd;
+      pud = smoothstep(0.64, 0.7, pn) * step(0.88, wN.y) * step(wP.y, 0.3) * roofd * wxWet[0];
       #endif
       float damp = wet * (0.75 + 0.25 * smoothstep(0.3, 0.6, pn));
       diffuseColor.rgb *= mix(1.0, 0.58, damp * 0.85) * mix(1.0, 0.4, pud);
@@ -604,17 +610,22 @@ const stippleTex = makeStipple();
 const clothTex = makeCloth();
 
 // ---------------------------------------------------------------- sky, light, ground
-const el = WX === "night" ? 0.62 : 0.92, az = WX === "night" ? -0.9 : 0.62;
-const sunDir = new V3(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)).normalize();
+const sunDir = new V3();
+const setSunDir = night => { const el = night ? 0.62 : 0.92, az = night ? -0.9 : 0.62; sunDir.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)).normalize(); };
+setSunDir(WX === "night");
+const SKY_U = { uWC: { value: 0 }, uWD: { value: 0 }, uWN: { value: 0 }, uHZ: { value: new THREE.Color() } };
 const HOR = new THREE.Color().setRGB(0.66, 0.78, 0.95);
 function skyMaterial(envMode) {
   return new THREE.ShaderMaterial({
-    uniforms: { sunDir: { value: sunDir }, uTime: { value: 0 } },
+    uniforms: { sunDir: { value: sunDir }, uTime: { value: 0 }, ...SKY_U },
     vertexShader: `varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`,
     fragmentShader: `
       uniform vec3 sunDir; uniform float uTime; varying vec3 vDir;
-      const float WC = ${WXP.cloud.toFixed(2)}, WD = ${WXP.dark.toFixed(2)}, WN = ${WXP.night.toFixed(1)};
-      const vec3 HZ = vec3(${WXP.fogC.map(v => v.toFixed(3)).join(", ")});
+      uniform float uWC, uWD, uWN; uniform vec3 uHZ;
+      #define WC uWC
+      #define WD uWD
+      #define WN uWN
+      #define HZ uHZ
       float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
         return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
@@ -660,25 +671,21 @@ const skyMat = skyMaterial(false);
 const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 48, 24), skyMat);
 sky.renderOrder = -10; sky.frustumCulled = false;
 scene.add(sky);
-{ // image based lighting from the same sky
-  const envScene = new THREE.Scene();
-  envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 48, 24), skyMaterial(true)));
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(envScene, 0.02).texture;
-  scene.environmentIntensity = WXP.env;
-}
+// image based lighting from the same sky (rebuilt when the weather changes)
+const envScene = new THREE.Scene();
+envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 48, 24), skyMaterial(true)));
+const pmrem = new THREE.PMREMGenerator(renderer);
 // aerial haze: thickens with distance the way real air does (exponential), so the far ring of hills / trees / buildings
 // greys out into the sky instead of ending at a hard line
-scene.fog = new THREE.FogExp2(new THREE.Color().setRGB(...WXP.fogC), WXP.fog);
+scene.fog = new THREE.FogExp2(new THREE.Color(), 0.003);
 
-const sun = new THREE.DirectionalLight(WXP.sunC, WXP.sun);
+const sun = new THREE.DirectionalLight(0xffffff, 3);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 140 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.025;
 scene.add(sun, sun.target);
-const hemi = new THREE.HemisphereLight(WX === "night" ? 0x6d82b8 : 0xc4dcff, 0x5c5954, WXP.hemi); scene.add(hemi);
-if (WX === "night") sun.castShadow = false;   // moonlight is too faint to cast a shadow you'd see; the lamps do it instead
+const hemi = new THREE.HemisphereLight(0xc4dcff, 0x5c5954, 0.35); scene.add(hemi);
 
 const GROUND_SIZE = 1400;
 const groundMat = new THREE.MeshStandardMaterial({
@@ -2547,26 +2554,31 @@ const FLASH = (() => {
 })();
 
 // ---------------------------------------------------------------- night lamps: a sodium floodlight over the yard, the porch light at the house
-if (WX === "night") {
+// (always there, so switching to night never changes the light count = no shader rebuild; lit only at night)
+const LAMPS = { lights: [], glow: [] };
+{
   if (MAP === "house") {
-    const pl = new THREE.PointLight(0xffc27a, 9, 14, 2); pl.position.set(1.6, 2.65, -8.3); scene.add(pl);
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffd9a0).multiplyScalar(40) })); bulb.position.copy(pl.position); scene.add(bulb);
+    const pl = new THREE.PointLight(0xffc27a, 0, 14, 2); pl.position.set(1.6, 2.65, -8.3); scene.add(pl); pl.userData.on = 9; LAMPS.lights.push(pl);
+    const bm = new THREE.MeshBasicMaterial({ color: 0xffd9a0 }); bm.userData.on = new THREE.Color(0xffd9a0).multiplyScalar(40);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), bm); bulb.position.copy(pl.position); scene.add(bulb); LAMPS.glow.push(bm);
   } else {
     const mx = 30, mz = -34;
     const mast = new THREE.Group(); mast.position.set(mx, 0, mz);
     const steel = new THREE.MeshStandardMaterial({ color: 0x6f7173, roughness: 0.6, metalness: 0.6 });
     mast.add(new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.26, 15, 8).translate(0, 7.5, 0), steel));
     const head = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.3, 0.7), steel); head.position.set(0, 15, 0); mast.add(head);
-    const lens = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.55), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffb45a).multiplyScalar(60), side: THREE.DoubleSide }));
+    const lm = new THREE.MeshBasicMaterial({ color: 0x9a8a70, side: THREE.DoubleSide }); lm.userData.on = new THREE.Color(0xffb45a).multiplyScalar(60); LAMPS.glow.push(lm);
+    const lens = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.55), lm);
     lens.rotation.x = Math.PI / 2; lens.position.set(0, 14.84, 0); mast.add(lens); scene.add(mast);
-    const sl = new THREE.SpotLight(0xffb764, 1400, 0, 0.62, 0.7, 2); sl.position.set(mx, 14.8, mz); sl.target.position.set(0, 0, -6);
+    const sl = new THREE.SpotLight(0xffb764, 0, 0, 0.62, 0.7, 2); sl.userData.on = 1400; LAMPS.lights.push(sl); sl.position.set(mx, 14.8, mz); sl.target.position.set(0, 0, -6);
     sl.castShadow = true; sl.shadow.mapSize.set(1024, 1024); sl.shadow.bias = -0.0004; sl.shadow.normalBias = 0.03; sl.shadow.camera.near = 5; sl.shadow.camera.far = 90;
     scene.add(sl, sl.target);
   }
+  for (const m of LAMPS.glow) m.userData.off = m.color.clone();
 }
 
 // ---------------------------------------------------------------- rain: streaks that fall round the camera, splashes on the ground
-const RAIN = WX === "rain" ? (() => {
+const RAIN = (() => {
   const N = 2600, BOX = 26, H = 14, seeds = new Float32Array(N * 2 * 3), ends = new Float32Array(N * 2);
   for (let i = 0; i < N; i++) { const a = Math.random(), b = Math.random(), c = Math.random(); for (let k = 0; k < 2; k++) { seeds.set([a, b, c], (i * 2 + k) * 3); ends[i * 2 + k] = k; } }
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(seeds, 3)); g.setAttribute("aEnd", new THREE.BufferAttribute(ends, 1));
@@ -2585,7 +2597,7 @@ const RAIN = WX === "rain" ? (() => {
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
       }`,
     fragmentShader: `varying float vA; void main(){ if (vA <= 0.0) discard; gl_FragColor = vec4(vec3(0.62, 0.66, 0.72) * vA, 1.0); }` });
-  const lines = new THREE.LineSegments(g, mat); lines.frustumCulled = false; lines.renderOrder = 5; scene.add(lines);
+  const lines = new THREE.LineSegments(g, mat); lines.frustumCulled = false; lines.renderOrder = 5; lines.visible = false; scene.add(lines);
   // splashes: a little crown that pops up and fades, wherever it lands on the open ground near you
   const NS = 360, sg = new THREE.BufferGeometry(), ss = new Float32Array(NS * 3);
   for (let i = 0; i < NS * 3; i++) ss[i] = Math.random();
@@ -2604,12 +2616,13 @@ const RAIN = WX === "rain" ? (() => {
     fragmentShader: `varying float vA, vPh; void main(){ vec2 q = gl_PointCoord - 0.5; q.y *= 1.6; float r = length(q) * 2.0;
       float ring = smoothstep(0.55 + vPh * 0.3, 0.7 + vPh * 0.3, r) * (1.0 - smoothstep(0.75 + vPh * 0.25, 1.0, r));
       float a = ring * vA; if (a < 0.01) discard; gl_FragColor = vec4(vec3(0.7, 0.74, 0.8) * a, 1.0); }` });
-  const spl = new THREE.Points(sg, smat); spl.frustumCulled = false; scene.add(spl);
-  let snd = null;
+  const spl = new THREE.Points(sg, smat); spl.frustumCulled = false; spl.visible = false; scene.add(spl);
+  let snd = null, on = false;
   return {
-    update(dt) { U.uT.value += dt; camera.getWorldPosition(U.uCam.value);
+    set(v) { on = v; lines.visible = spl.visible = v; },
+    update(dt) { if (!on && !snd) return; U.uT.value += dt; camera.getWorldPosition(U.uCam.value);
       U.uPx.value = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360));   // metres -> pixels at 1 m
-      if (AC && !snd) {   // the hiss of rain, and a darker drumming on the roof when you're inside
+      if (AC && !snd && on) {   // the hiss of rain, and a darker drumming on the roof when you're inside
         const src = AC.createBufferSource(); src.buffer = noiseBuf; src.loop = true; src.playbackRate.value = 0.7;
         const hp = AC.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 350;
         const lp = AC.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 7000;
@@ -2618,10 +2631,10 @@ const RAIN = WX === "rain" ? (() => {
       }
       if (snd) { const ins = underRoof(U.uCam.value.x, U.uCam.value.y, U.uCam.value.z), k = 1 - Math.exp(-dt * 3);
         snd.lp.frequency.value += ((ins ? 900 : 7000) - snd.lp.frequency.value) * k;
-        snd.gn.gain.value += ((state === "pause" ? 0.02 : ins ? 0.11 : 0.075) - snd.gn.gain.value) * k; }
+        snd.gn.gain.value += ((!on ? 0 : state === "pause" ? 0.02 : ins ? 0.11 : 0.075) - snd.gn.gain.value) * k; }
     }
   };
-})() : null;
+})();
 
 // ---------------------------------------------------------------- dust in the air inside the house: hangs and drifts, catches the light
 // from the windows by day and glitters in the beam of your light
@@ -2629,7 +2642,7 @@ const DUST = MAP === "house" ? (() => {
   const N = 420, a = new Float32Array(N * 3);
   for (let i = 0; i < N; i++) a.set([ROOF.x0 + Math.random() * (ROOF.x1 - ROOF.x0), 0.1 + Math.random() * 2.6, ROOF.z0 + Math.random() * (ROOF.z1 - ROOF.z0)], i * 3);
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(a, 3));
-  const U = { uT: { value: 0 }, uPx: { value: 300 }, uDay: { value: WX === "night" ? 0.0 : WX === "clear" ? 1.0 : 0.55 }, uFP: { value: new V3() }, uFD: { value: new V3() }, uFOn: { value: 0 } };
+  const U = { uT: { value: 0 }, uPx: { value: 300 }, uDay: { value: 1 }, uFP: { value: new V3() }, uFD: { value: new V3() }, uFOn: { value: 0 } };
   const m = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
     vertexShader: `uniform float uT, uDay, uFOn, uPx; uniform vec3 uFP, uFD; varying float vA;
       void main(){ vec3 p = position; float s = p.x * 3.1 + p.z * 1.7;
@@ -2640,9 +2653,31 @@ const DUST = MAP === "house" ? (() => {
         gl_Position = projectionMatrix * mv; gl_PointSize = clamp(0.006 * uPx / dc, 1.0, 4.0); }`,
     fragmentShader: `varying float vA; void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = vA * (1.0 - smoothstep(0.2, 1.0, r)); if (a < 0.003) discard; gl_FragColor = vec4(vec3(1.0, 0.95, 0.85) * a, 1.0); }` });
   const pts = new THREE.Points(g, m); pts.frustumCulled = false; scene.add(pts);
-  return { update(dt) { U.uT.value += dt; U.uPx.value = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360)); FLASH.L.getWorldPosition(U.uFP.value); camera.getWorldDirection(U.uFD.value); U.uFOn.value = FLASH.on ? 1 : 0; } };
+  return { U, update(dt) { U.uT.value += dt; U.uPx.value = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360)); FLASH.L.getWorldPosition(U.uFP.value); camera.getWorldDirection(U.uFD.value); U.uFOn.value = FLASH.on ? 1 : 0; } };
 })() : null;
-function wxUpdate(dt) { if (RAIN) RAIN.update(dt); if (DUST) DUST.update(dt); }
+// ---------------------------------------------------------------- switch the weather in place
+// Everything for every weather already exists, so this only changes values: no reload, no new shaders.
+function applyWeather(w, first) {
+  WX = w; WXP = WX_P[w]; const night = w === "night";
+  setSunDir(night);
+  SKY_U.uWC.value = WXP.cloud; SKY_U.uWD.value = WXP.dark; SKY_U.uWN.value = WXP.night; SKY_U.uHZ.value.setRGB(...WXP.fogC);
+  if (scene.environment) scene.environment.dispose();
+  scene.environment = pmrem.fromScene(envScene, 0.02).texture; scene.environmentIntensity = WXP.env;
+  scene.fog.color.setRGB(...WXP.fogC); scene.fog.density = WXP.fog;
+  sun.color.set(WXP.sunC); sun.intensity = WXP.sun; sun.shadow.needsUpdate = true;
+  hemi.color.set(night ? 0x6d82b8 : 0xc4dcff); hemi.intensity = WXP.hemi;
+  for (const l of LAMPS.lights) { l.intensity = night ? l.userData.on : 0; if (l.shadow) { l.shadow.autoUpdate = night; l.shadow.needsUpdate = night; } }
+  for (const m of LAMPS.glow) m.color.copy(night ? m.userData.on : m.userData.off);
+  RAIN.set(!!WXP.wet); WX_WET[0] = WXP.wet;
+  if (DUST) DUST.U.uDay.value = night ? 0 : w === "clear" ? 1 : 0.55;
+  if (!first) FLASH.set(night);
+  for (const id of ["wxBtn", "wxBtn2"]) { const el = document.getElementById(id); if (el) el.textContent = "WEATHER: " + WX_NAMES[w]; }
+  try { localStorage.setItem("bcWx", w); const u = new URL(location.href); if (u.searchParams.has("wx")) { u.searchParams.set("wx", w); history.replaceState(null, "", u.href); } } catch (e) {}
+}
+applyWeather(WX, true);
+function wxUpdate(dt) {
+  RAIN.update(dt); if (DUST) DUST.update(dt);
+}
 // the yard's concrete: weathered the way poured concrete really goes - blotchy cure, rust and water streaks down from
 // the top, dark splash-back and soil along the foot, chipped patches
 concreteMat.onBeforeCompile = sh => {
@@ -5895,10 +5930,8 @@ for (const id of ["blurBtn", "blurBtn2"]) $(id).addEventListener("click", () => 
 for (const id of ["mapBtn", "mapBtn2"]) { const el = $(id); el.textContent = "MAP: " + MAP_NAMES[MAP];
   el.addEventListener("click", () => { const next = MAPS[(MAPS.indexOf(MAP) + 1) % MAPS.length]; try { localStorage.setItem("bcMap", next); } catch (e) {}
     el.textContent = "LOADING " + MAP_NAMES[next] + "…"; const u = new URL(location.href); u.searchParams.set("map", next); location.replace(u.href); }); }
-for (const id of ["wxBtn", "wxBtn2"]) { const el = $(id); el.textContent = "WEATHER: " + WX_NAMES[WX];
-  el.addEventListener("click", () => { const next = WXS[(WXS.indexOf(WX) + 1) % WXS.length]; try { localStorage.setItem("bcWx", next); } catch (e) {}
-    el.textContent = "LOADING " + WX_NAMES[next] + "…"; const u = new URL(location.href); u.searchParams.set("wx", next); location.replace(u.href); }); }
-if (WX === "night") FLASH.set(true);
+for (const id of ["wxBtn", "wxBtn2"]) $(id).addEventListener("click", () => applyWeather(WXS[(WXS.indexOf(WX) + 1) % WXS.length]));
+if (WX === "night") FLASH.set(true);   // starting at night: light on
 setFaceBlur(faceBlur);
 const FACE_BAND = [0.04, -0.04, 0.08, 0.075, 0.012];
 function updateFaceCensor() {
@@ -6477,7 +6510,8 @@ function loRender() {
   const D = asp < 1 ? 6.9 : 5.4, hf = Math.atan(Math.tan(loCam.fov * Math.PI / 360) * asp), shift = asp < 1 ? 0 : D * Math.tan(hf) * 0.4;
   const ty = asp < 1 ? -0.3 : 1.05;
   loCam.position.set(-shift + 0.15, ty + 0.12, D); loCam.lookAt(-shift, ty, 0);
-  renderer.setRenderTarget(rt); renderer.render(loScene, loCam);
+  const wet = WX_WET[0]; WX_WET[0] = 0;   // the staging room is indoors: dry whatever the weather
+  renderer.setRenderTarget(rt); renderer.render(loScene, loCam); WX_WET[0] = wet;
   const now = performance.now(), dtR = loRender.last ? Math.min(0.1, (now - loRender.last) / 1000) : 0; loRender.last = now;
   postPasses(dtR); postMat.uniforms.uMB.value = 0; postMat.uniforms.uEvMax.value = 1.25;   // the dark stage stays dark
   
@@ -6535,6 +6569,7 @@ addEventListener("keydown", e => {
 $("loGo").addEventListener("click", loDeploy); $("loBack").addEventListener("click", loBack); $("loadBtn").addEventListener("click", () => openLoadout());
 
 // ---------------------------------------------------------------- boot
+const PAR_COMPILE = !!renderer.getContext().getExtension("KHR_parallel_shader_compile");
 resize();
 updateAmmo();
 spawnNPC(-1.4, -3.5, 0.15, NPC_TYPES[0]);
@@ -6549,8 +6584,13 @@ spawnNPC(1.8, -6.5, -0.3, NPC_TYPES[2]);
   show(casings[0].m); show(flash); show(ghost.root); show(handMag); show(lmA); show(handMagA); show(rkA);
   kick.add(ak.gun);
   flashLight.intensity = 0.0001;
-  renderer.compile(scene, camera);
+  // compile every shader in parallel on the GPU driver's own threads (KHR_parallel_shader_compile) instead of one after
+  // another on the page's thread - this was most of the wait on phones
+  $("loading").textContent = "PREPARING GRAPHICS…";
+  RAIN.set(true);   // the rain's shaders too, so picking RAIN later is instant
+  if (PAR_COMPILE) await renderer.compileAsync(scene, camera); else renderer.compile(scene, camera);
   render();
+  RAIN.set(!!WXP.wet);
   for (const o of shown) o.visible = false;
   kick.remove(ak.gun);
 }
@@ -6560,8 +6600,10 @@ camera.rotation.set(0, 0, 0);
 state = "menu"; setFocus(0);
 $("loading").classList.add("hidden");
 requestAnimationFrame(loop);
+// while you're on the menu: build the loadout stage and compile its shaders in the background, so PLAY opens it at once
+setTimeout(() => { try { if (state === "menu") { loBuildPreview(); if (PAR_COMPILE) renderer.compileAsync(loScene, loCam).catch(() => {}); else renderer.compile(loScene, loCam); } } catch (e) { console.warn("loadout warm-up", e); } }, 600);
 
-window.__bc = { THREE, HGRIP, FLASH, WX, get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, get loGun() { return loGun; }, get loPistol() { return loPistol; }, loSwapGun, LO, LO_ROWS, openLoadout, loChange, get loAnim() { return loAnim; }, loBuildPreview, get loScene() { return loScene; }, VM_FIT, VM_GEO, SOL_GEO, SOL_RIG, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, playerHit, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
+window.__bc = { THREE, HGRIP, FLASH, get WX() { return WX; }, applyWeather, get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, get loGun() { return loGun; }, get loPistol() { return loPistol; }, loSwapGun, LO, LO_ROWS, openLoadout, loChange, get loAnim() { return loAnim; }, loBuildPreview, get loScene() { return loScene; }, VM_FIT, VM_GEO, SOL_GEO, SOL_RIG, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, playerHit, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
   wallHoles, audio: { get AC() { return AC; }, shotBuf, shotBufs, foleySet, foleyBufs, FOLEY }, setFx(v) { fx = v; } };
 </script>
 <script type="text/plain" id="cannon-lib">/* cannon-es 0.20.0 (MIT License, Copyright (c) 2015 cannon.js Authors, pmndrs) */
