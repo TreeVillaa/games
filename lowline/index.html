@@ -2865,7 +2865,7 @@ class NPC {
     this.alive = true; this.fountainDue = false; this.fountain = null; this.coreHits = 0; this.chestHits = 0; this.legHits = 0; this.plateHits = 0; this.bodyHits = 0; this.bleedOut = 0; this.grit = 0; this.deadT = 0; this.headYaw = 0; this.mode = "anim"; this.blend = null; this.bal = null; this.fall = null; this.flail = 0; this.stum = null; this.buckle = null; this.dazedHits = 0; this.lastHit = null;
     this.crumple = null; this.limp = 0; this.stagger = 0; this.pool = null; this.thudded = false;
     this.L = REST.map(() => new V3()); this.lastP = new Float32Array(NP * 3); this.lastDt = 0; this.react = null; this.hurt = null; this.slideV = new V3(); this.pendingDown = null; this.groanT = 0;
-    this.handAim = [new V3(), new V3()]; this.handW = [0, 0];
+    this.handAim = [new V3(), new V3()]; this.handW = [0, 0]; this.hOff = [new V3(), new V3()];
     this.fwd = new V3(); this.origin = new V3(); this.bx = new V3(); this.by = new V3(); this.bz = new V3();
     this.initArms();
     this.pose(0); this.p.set(this.tp); this.lastP.set(this.p);
@@ -3479,10 +3479,28 @@ class NPC {
       _m4.makeBasis(_x, _v, _z); pt[nm].quaternion.setFromRotationMatrix(_m4); pt[nm].position.copy(_a);
     }
     driveSoldier(this);
+    if (this.sol && this.alive && !this.ownHands && this.gunL && this.gunL.kind) this.gripHands();
     if (this.sol && this.sol.rig.LQ) {   // fingers: wrapped round the gun they hold, half-closed otherwise
       const live = this.alive || this.down, kR = live && (this.hasAK || this.gState === "hand" || (this.down && this.down.drawT > 0)) ? 1.05 : live ? 0.55 : 0.3, kL = live && this.hasAK ? 1.0 : live ? 0.55 : 0.3;
       if (!this.ownHands) solCurl(this.sol, kL, kR, this.sol.rig.names[0] === "Hips" ? SWAT_CAX : SOL_CAX, 1);
     }
+  }
+  // the hands take hold of the gun: the shooting hand round the pistol grip, the other under the AK's handguard
+  // (palm up, fingers up its far side) or wrapped over the shooting hand on the pistol
+  gripHands() {
+    const S = this.sol, R = S.rig, cal = R._hcal === undefined ? (R._hcal = handCal(R)) : R._hcal; if (!cal) return;
+    const gl = this.gunL, c = Math.cos(this.yaw), sn = Math.sin(this.yaw), G = HGRIP;
+    const D = (v, o) => o.set(v.x * c + v.z * sn, v.y, -v.x * sn + v.z * c);
+    const F = D(gl.F, _ga).normalize(), U = D(gl.U, _gb).normalize(), X = _gc.crossVectors(U, _gd.copy(F).negate()).normalize();
+    const dir = (a, o) => o.set(0, 0, 0).addScaledVector(F, a[0]).addScaledVector(U, a[1]).addScaledVector(X, a[2]);
+    const rifle = gl.kind === "ak";
+    for (let i = 0; i < 2; i++) {   // where this rig's wrist bone really is, relative to the arm's hand point (body frame, unscaled)
+      const d = _gd.subVectors(S.Pw[cal[i].h], this.get(i ? P.RH : P.LH, _ge)).multiplyScalar(1 / this.s);
+      this.hOff[i].lerp(_ge.set(d.x * c - d.z * sn, d.y, d.x * sn + d.z * c), 0.3);
+    }
+    const r = rifle ? G.akR : G.gR; setHand(S, cal[1], dir(r.fd, _ge), dir(r.pn, _gf), 1);
+    const lw = rifle ? 1 : this.gunL.lw || 0;
+    if (lw > 0.01) { const l = rifle ? G.akL : G.gL; setHand(S, cal[0], dir(l.fd, _ge), dir(l.pn, _gf), lw); }
   }
   kill(hitPoint, dir, part, again) {
     if (this.hasAK) this.dropGun("ak", dir); if (this.gState === "hand") this.dropGun("glock", dir); this.down = null;
@@ -3824,13 +3842,12 @@ class NPC {
     const bendUp = (fw, tw) => { for (const i of UPPER) { bendPt(L[i], fw, 0); const x = L[i].x, z = L[i].z, c = Math.cos(tw), s = Math.sin(tw); L[i].x = x * c + z * s; L[i].z = -x * s + z * c; } };
     if (this.hasAK) {
       bendUp(0.04 + 0.13 * aimK, -0.15 * aimK);
-      const F = _gc.set(0.22, -0.8, 0.56).normalize().lerp(A, aimK).normalize(); F.y += 0.12 * kick; F.normalize();
+      const F = _gc.set(0.2, -0.62, 0.76).normalize().lerp(A, aimK).normalize(); F.y += 0.12 * kick; F.normalize();
       const butt = _gd.set(-0.12, 1.43 - this.bobY, 0.0 - 0.025 * kick);
-      gl.G.set(-0.12, 1.07 - this.bobY, 0.22).lerp(_ge.copy(butt).addScaledVector(F, AK_BUTT), aimK);
+      gl.G.set(-0.11, 1.11 - this.bobY, 0.19).lerp(_ge.copy(butt).addScaledVector(F, AK_BUTT), aimK);
       gl.F.copy(F); gl.U.set(0, 1, 0).addScaledVector(F, -F.y).normalize(); gl.kind = "ak";
       const X = _gf.crossVectors(gl.U, _gh.copy(F).negate());   // the gun's right side
-      const RHt = _gh.copy(gl.G).addScaledVector(gl.U, 0.03).addScaledVector(F, -0.07);
-      const LHt = _gi.copy(gl.G).addScaledVector(F, 0.27).addScaledVector(gl.U, -0.055).addScaledVector(X, -0.02);
+      const RHt = hgW(gl.G, F, gl.U, X, HGRIP.akR.w, _gh).sub(this.hOff[1]), LHt = hgW(gl.G, F, gl.U, X, hgLerp(HGRIP.akL.wi, HGRIP.akL.w, aimK), _gi).sub(this.hOff[0]);
       ik2(L[P.RS], RHt, BLEN.ua, BLEN.fa, _pole.set(-0.8, -0.6, -0.2), L[P.RE], L[P.RH]);
       ik2(L[P.LS], LHt, BLEN.ua, BLEN.fa, _pole.set(0.3, -1, 0), L[P.LE], L[P.LH]);
       gl.off.subVectors(gl.G, L[P.RH]);
@@ -3851,13 +3868,14 @@ class NPC {
     bendUp(0.06 * aimK, -0.05 * aimK);
     gl.G.copy(G); gl.F.copy(F); gl.U.set(0, 1, 0).addScaledVector(F, -F.y).normalize();
     if (this.gState === "hand") gl.kind = "glock";
-    const RHt = _gl.copy(G).addScaledVector(gl.U, 0.03).addScaledVector(F, -0.06);
+    const Xg = _gm2.crossVectors(gl.U, _gj.copy(F).negate()).normalize(), RHt = hgW(G, F, gl.U, Xg, HGRIP.gR.w, _gl).sub(this.hOff[1]);
     ik2(L[P.RS], RHt, BLEN.ua, BLEN.fa, _pole.set(-0.7, -0.7, -0.2), L[P.RE], L[P.RH]);
     gl.off.subVectors(G, L[P.RH]);
     this.handAim[1].copy(G).addScaledVector(gl.U, -0.06); this.handW[1] = 1;
+    gl.lw = aimK > 0.05 && !drawing ? aimK : 0;
     if (aimK > 0.05 && !drawing) {   // support hand cups the firing hand
       const X = _gf.crossVectors(gl.U, _gj.copy(F).negate());
-      ik2(L[P.LS], _gk.copy(G).addScaledVector(X, -0.045).addScaledVector(gl.U, -0.02).addScaledVector(F, -0.04), BLEN.ua, BLEN.fa, _pole.set(0.6, -0.8, -0.2), L[P.LE], L[P.LH], aimK);
+      ik2(L[P.LS], hgW(G, F, gl.U, X, HGRIP.gL.w, _gk).sub(this.hOff[0]), BLEN.ua, BLEN.fa, _pole.set(0.6, -0.8, -0.2), L[P.LE], L[P.LH], aimK);
     }
   }
   // ---- downed: crawl away from the shooter, then roll up on an elbow, draw the pistol and fight back
@@ -5960,6 +5978,33 @@ function loStartAnim(kind) { loAnim = { kind, t: 0, dur: kind === "inspect" ? 1.
 const _lw = new V3(), _lf = new V3(), _lu = new V3();
 // close the hands round the rifle: fold each finger joint about its own bend axis (bones are posed flat in world space)
 const _cq1 = new THREE.Quaternion(), _cax = new V3();
+// ---- hands on a gun: each hand bone is turned from the gun's own axes so the palm faces the grip / handguard and the
+// fingers (curled by solCurl) close round it. Calibrated per rig in its bind pose: which way the fingers point out of the
+// hand and which way they fold (the palm side), using the same curl axis solCurl uses.
+const _hq = new THREE.Quaternion(), _hq2 = new THREE.Quaternion(), _hm = new THREE.Matrix4(), _hm2 = new THREE.Matrix4(), _hd = new V3(), _hn = new V3(), _hz = new V3();
+function handCal(R) {
+  const swat = R.names[0] === "Hips", ix = n => R.names.indexOf(n), ax = new V3().fromArray(swat ? SWAT_CAX : SOL_CAX), out = [];
+  for (const sd of [0, 1]) {   // 0 left, 1 right
+    const h = ix(swat ? (sd ? "RightHand" : "LeftHand") : (sd ? "hand_r" : "hand_l"));
+    const m1 = ix(swat ? (sd ? "RightHandMiddle1" : "LeftHandMiddle1") : (sd ? "middle_01_r" : "middle_01_l"));
+    const m2 = ix(swat ? (sd ? "RightHandMiddle2" : "LeftHandMiddle2") : (sd ? "middle_02_r" : "middle_02_l"));
+    if (h < 0 || m1 < 0 || m2 < 0) return null;
+    const fd = R.BWP[m1].clone().sub(R.BWP[h]).normalize();
+    const p2 = R.LP[m2].clone().applyQuaternion(R.BWQ[m1]).add(R.BWP[m1]);
+    const p2c = R.LP[m2].clone().applyQuaternion(R.BWQ[m1].clone().multiply(new THREE.Quaternion().setFromAxisAngle(ax, sd ? -1 : 1))).add(R.BWP[m1]);
+    const pn = p2c.sub(p2); pn.addScaledVector(fd, -pn.dot(fd)).normalize();
+    const z = new V3().crossVectors(fd, pn);
+    out.push({ h, Fbt: new THREE.Matrix4().makeBasis(fd, pn, z).transpose(), Q0: R.BWQ[h].clone() });
+  }
+  return out;
+}
+// turn a hand bone so its fingers point along fd and fold toward pn (world directions); w blends from where it was
+function setHand(S, cal, fd, pn, w) {
+  _hd.copy(fd).normalize(); _hn.copy(pn).addScaledVector(_hd, -_hn.dot(_hd)); if (_hn.lengthSq() < 1e-6) return; _hn.normalize(); _hz.crossVectors(_hd, _hn);
+  _hm.makeBasis(_hd, _hn, _hz).multiply(_hm2.copy(cal.Fbt)); _hq.setFromRotationMatrix(_hm).multiply(cal.Q0);
+  const q = S.Qw[cal.h]; if (w < 1) q.slerp(_hq, w); else q.copy(_hq);
+  S.bones[cal.h].quaternion.copy(q);
+}
 function solCurl(S, kL, kR, ax, sideFlip) {
   const R = S.rig, Pw = S.Pw, Qw = S.Qw;
   const F = R._fing || (R._fing = R.names.map((n, i) => ({ i, pa: R.parent[i], n })).filter(o => o.pa >= 0 && /^(index|middle|ring|pinky|thumb)_0[123]_[lr]$|Hand(Index|Middle|Ring|Pinky|Thumb)[1-4]$/.test(o.n))
@@ -5974,6 +6019,16 @@ function solCurl(S, kL, kR, ax, sideFlip) {
   }
 }
 const SOL_CAX = [0, 0, 1], SWAT_CAX = [1, 0, 0];
+// hand directions in the gun's frame [forward, up, right]: fd = where the fingers point out of the hand, pn = the palm side
+// w = where that wrist goes, from the gun's grip point [forward, up, right] (metres): behind and right of the pistol grip
+// for the shooting hand, under and left of the AK handguard / low on the left of the pistol for the support hand
+// (each body measures how far its rig's wrist bone sits from the arm's hand point and aims the arm to cancel it, so every
+// model lands its wrist here). akL.wi = the support hand at low ready, back at the front of the magazine well where the arm reaches
+const HGRIP = { akR: { fd: [0.94, -0.26, -0.16], pn: [0, 0, -1], w: [-0.112, 0.017, 0.027] },
+  akL: { fd: [0.36, 0.31, 0.88], pn: [0, 1, 0], w: [0.323, -0.009, -0.085], wi: [0.23, 0.019, -0.09] },
+  gR: { fd: [0.95, -0.21, -0.14], pn: [0, 0, -1], w: [-0.095, -0.001, 0.025] }, gL: { fd: [0.95, 0.05, 0.31], pn: [0, 0, 1], w: [-0.06, -0.04, -0.06] } };
+const _hw = [0, 0, 0], hgLerp = (a, b, k) => { for (let i = 0; i < 3; i++) _hw[i] = a[i] + (b[i] - a[i]) * k; return _hw; };
+const hgW = (G, F, U, X, w, o) => o.copy(G).addScaledVector(F, w[0]).addScaledVector(U, w[1]).addScaledVector(X, w[2]);
 const LO_POSE = { curl: 1.1, cax: [0, 0, 1], caxS: [1, 0, 0], palm: 0.06, cflip: 1, yaw: 0.25, rh: [-0.3, 1.32, 0.19], gf: [0.04, 1, 0.1], gu: [0.3, 0, -1], lhK: 0.22, re: [-0.9, -0.5, -0.3], le: [0.6, -0.8, 0.2], head: -0.2 };
 function loPose(dt) {
   const B = loPV, L = B.L, t = (loT += dt), Q = LO_POSE;
@@ -6112,7 +6167,7 @@ state = "menu"; setFocus(0);
 $("loading").classList.add("hidden");
 requestAnimationFrame(loop);
 
-window.__bc = { get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, get loGun() { return loGun; }, get loPistol() { return loPistol; }, loSwapGun, LO, LO_ROWS, openLoadout, loChange, get loAnim() { return loAnim; }, loBuildPreview, get loScene() { return loScene; }, VM_FIT, VM_GEO, SOL_GEO, SOL_RIG, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, playerHit, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
+window.__bc = { THREE, HGRIP, get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, get loGun() { return loGun; }, get loPistol() { return loPistol; }, loSwapGun, LO, LO_ROWS, openLoadout, loChange, get loAnim() { return loAnim; }, loBuildPreview, get loScene() { return loScene; }, VM_FIT, VM_GEO, SOL_GEO, SOL_RIG, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, playerHit, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
   wallHoles, audio: { get AC() { return AC; }, shotBuf, shotBufs, foleySet, foleyBufs, FOLEY }, setFx(v) { fx = v; } };
 </script>
 <script type="text/plain" id="cannon-lib">/* cannon-es 0.20.0 (MIT License, Copyright (c) 2015 cannon.js Authors, pmndrs) */
