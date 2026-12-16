@@ -4441,7 +4441,7 @@ const plBody = { p: new Float32Array(NP * 3), L: REST.map(() => new V3()), s: 1,
 const PL_LEGS = 0.4, PL_BACK = 0.06, PL_BACK_DOWN = 0.32;   // the body sits this far behind the eyes, so looking down shows the vest and legs, not the inside of the chest
 let plStanceDrop = 0;
 function updatePlayerBody(dt, lth) {
-  const B = plBody, show = state !== "dead" && state !== "menu" && state !== "loadout" && !life.down;
+  const B = plBody, show = state !== "dead" && state !== "menu" && state !== "loadout";
   plSol.group.visible = plShadow.group.visible = show; if (!show) return;
   // the body turns with the view, the hips lag a little behind fast turns
   let dy = player.yaw + Math.PI - B.byaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
@@ -5690,7 +5690,7 @@ function step(dt) {
     const sprint = (keys.ShiftLeft || keys.ShiftRight || sprintLatch) && my < -0.3 && !W.reloading;
     W.sprinting = sprint && ml > 0.3;
     vmS.run = lerp(vmS.run || 0, W.sprinting ? 1 : 0, 1 - Math.exp(-dt * 6));
-    const speed = (sprint && !life.down ? 5.6 : 3.3) * lerp(1, 0.75, W.aim) * (1 - 0.4 * Math.abs(lean.x)) * (life.down ? 0.12 : 1);   // down: only a slow drag along the floor
+    const speed = (sprint && !life.down ? 5.6 : 3.3) * lerp(1, 0.75, W.aim) * (1 - 0.4 * Math.abs(lean.x)) * (life.down ? 0.55 : 1);   // leg wound: a limp, no sprinting
     const fx_ = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
     const tvx = (rx * mx - fx_ * my) * speed, tvz = (rz * mx - fz * my) * speed;
     const acc = 1 - Math.exp(-dt * 10);
@@ -5751,7 +5751,11 @@ function step(dt) {
   camera.position.x += Math.cos(player.yaw) * Math.sin(lth) * LL; camera.position.z -= Math.sin(player.yaw) * Math.sin(lth) * LL;
   camera.position.y -= (1 - Math.cos(lth)) * LL;
   camera.position.y -= plStanceDrop;   // your eyes sink with your stance
-  if (life.down) { const k = smooth(clamp(life.downT / 0.6, 0, 1)); camera.position.y -= 1.12 * k; camera.rotation.z += 0.12 * k * Math.sin(timeNow * 0.7); }
+  if (life.down) {   // shot in the leg: you stay on your feet. The leg buckles for a moment when it hits, then you limp on it -
+    // the view dips and tips each time your weight goes onto the bad leg
+    const buckle = life.downT < 0.9 ? Math.sin(Math.PI * clamp(life.downT / 0.9, 0, 1)) : 0, step = Math.max(0, Math.sin(player.bob)) * bobA;
+    camera.position.y -= 0.22 * buckle + 0.07 * step; camera.rotation.z += 0.05 * buckle + 0.03 * step; camera.rotation.x -= 0.04 * buckle;
+  }
   camera.rotation.z -= lth * 0.45;
   if (state === "dead") {   // you go down: the camera drops to the floor and rolls onto its side
     life.deadT += dt; const k = smooth(clamp(life.deadT / 0.9, 0, 1));
@@ -5759,7 +5763,7 @@ function step(dt) {
   }
   vm.visible = state !== "dead";
   updatePlayerBody(dt, lth);
-  if (canDie && state === "play" && life.down) {   // shot in the leg: on the floor, bleeding out
+  if (canDie && state === "play" && life.down) {   // shot in the leg: still standing, but bleeding out
     life.downT += dt; life.hp -= dt * 100 / 24; updateHP(); if (life.hp <= 0) playerDie();
   } else if (canDie && state === "play" && life.hp < 100 && timeNow - life.lastHit > 6) { life.hp = Math.min(100, life.hp + 7 * dt); updateHP(); }
   life.flash = Math.max(0, life.flash - dt * 1.6);
