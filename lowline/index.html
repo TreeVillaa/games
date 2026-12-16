@@ -2596,6 +2596,68 @@ function kneelPose(L) {   // one step from lying to standing: crouched on both f
   for (const [S, E, H, x] of [[P.LS, P.LE, P.LH, 1], [P.RS, P.RE, P.RH, -1]]) ik2(L[S], _pw.set(x * 0.2, 0.62, 0.42), BLEN.ua, BLEN.fa, _pole.set(x * 0.4, -0.4, -0.8), L[E], L[H]);
   return L;
 }
+// ---- getting up off the floor, in stages, the arms doing the work (body frame: +z = the way he'll face once up, y from the floor)
+const _gpx = new V3(), _gpu = new V3(), _gpf = new V3(), _gpc = new V3();
+// trunk from the pelvis centre, the spine direction and the way the chest faces; then arms to the hands, legs to the feet (IK)
+function gpPose(L, o) {
+  const u = _gpu.set(...o.u).normalize(), f = _gpf.set(...o.f), x = _gpx.crossVectors(u, f).normalize(); f.crossVectors(x, u).normalize();
+  const pc = _gpc.set(...o.pc);
+  L[P.LP].copy(pc).addScaledVector(x, 0.09); L[P.RP].copy(pc).addScaledVector(x, -0.09);
+  L[P.N].copy(pc).addScaledVector(u, 0.61).addScaledVector(f, -0.054);
+  L[P.LS].copy(pc).addScaledVector(u, 0.54).addScaledVector(x, 0.176).addScaledVector(f, -0.09);
+  L[P.RS].copy(pc).addScaledVector(u, 0.54).addScaledVector(x, -0.176).addScaledVector(f, -0.09);
+  L[P.H].copy(L[P.N]).addScaledVector(_pv.set(...o.hd).normalize(), 0.2);
+  const arm = (S, E, H, T, pl) => ik2(L[S], _pw.set(...T), BLEN.ua, BLEN.fa, _pole.set(...pl), L[E], L[H]);
+  const leg = (Hp, K, F, T, pl) => ik2(L[Hp], _pw.set(...T), BLEN.th, BLEN.sh, _pole.set(...pl), L[K], L[F]);
+  arm(P.LS, P.LE, P.LH, o.lh, o.lhp); arm(P.RS, P.RE, P.RH, o.rh, o.rhp);
+  leg(P.LP, P.LK, P.LF, o.lf, o.lfp); leg(P.RP, P.RK, P.RF, o.rf, o.rfp);
+  return L;
+}
+// the last stage is the same from either side: one foot forward, pushing up off the front knee with a hand on it
+const GP_RISE = { pc: [0, 0.8, 0.02], u: [0, 1, 0.42], f: [0, -0.42, 1], hd: [0, 0.6, 1],
+  lh: [0.26, 0.72, 0.16], lhp: [0.4, -0.5, -0.6], rh: [-0.15, 0.6, 0.3], rhp: [-0.6, 0, -0.6],
+  lf: [0.12, 0.06, -0.18], lfp: [0, 0.1, 1], rf: [-0.14, 0.06, 0.3], rfp: [0, 0.2, 1] };
+const GP = {
+  // face down: push-up -> hands and knees -> one knee up -> rise
+  prone: [
+    { pc: [0, 0.17, -0.25], u: [0, 0.33, 0.94], f: [0, -0.94, 0.33], hd: [0, 0.35, 1],
+      lh: [0.24, 0.03, 0.3], lhp: [1, 0.4, -0.4], rh: [-0.24, 0.03, 0.3], rhp: [-1, 0.4, -0.4],
+      lf: [0.12, 0.05, -1.08], lfp: [0, -1, 0], rf: [-0.12, 0.05, -1.08], rfp: [0, -1, 0], d: 0.5 },
+    { pc: [0, 0.55, -0.22], u: [0, 0.12, 1], f: [0, -1, 0.12], hd: [0, 0.45, 1],
+      lh: [0.21, 0.03, 0.36], lhp: [0.3, 0, -1], rh: [-0.21, 0.03, 0.36], rhp: [-0.3, 0, -1],
+      lf: [0.11, 0.05, -0.66], lfp: [0, -1, 0.2], rf: [-0.11, 0.05, -0.66], rfp: [0, -1, 0.2], d: 0.55 },
+    { pc: [0, 0.6, -0.12], u: [0, 1, 0.5], f: [0, -0.5, 1], hd: [0, 0.6, 1],
+      lh: [0.3, 0.03, 0.22], lhp: [0.6, 0, -1], rh: [-0.15, 0.52, 0.26], rhp: [-0.6, 0, -0.6],
+      lf: [0.12, 0.05, -0.55], lfp: [0, -1, 0.4], rf: [-0.14, 0.06, 0.3], rfp: [0, 0.2, 1], d: 0.55 },
+    Object.assign({ d: 0.5 }, GP_RISE)],
+  // on the back: sit up on the hands -> knees drawn up, a hand behind -> rock forward over the feet, a hand on the floor -> rise
+  supine: [
+    { pc: [0, 0.12, 0], u: [0, 0.5, -0.87], f: [0, 0.87, 0.5], hd: [0, 0.5, 0.6],
+      lh: [0.25, 0.03, -0.42], lhp: [0.4, 0.3, -1], rh: [-0.25, 0.03, -0.42], rhp: [-0.4, 0.3, -1],
+      lf: [0.13, 0.05, 0.76], lfp: [0, 1, 0.2], rf: [-0.13, 0.05, 0.76], rfp: [0, 1, 0.2], d: 0.5 },
+    { pc: [0, 0.11, 0.04], u: [0, 0.9, -0.45], f: [0, 0.45, 0.9], hd: [0, 0.25, 1],
+      lh: [0.3, 0.03, -0.2], lhp: [0.6, 0.2, -1], rh: [-0.15, 0.44, 0.36], rhp: [-0.6, 0, -0.6],
+      lf: [0.15, 0.05, 0.48], lfp: [0, 1, 0.3], rf: [-0.14, 0.05, 0.48], rfp: [0, 1, 0.3], d: 0.5 },
+    { pc: [0, 0.42, 0.0], u: [0, 1, 0.65], f: [0, -0.65, 1], hd: [0, 0.6, 1],
+      lh: [0.3, 0.03, 0.26], lhp: [0.6, 0, -1], rh: [-0.15, 0.5, 0.4], rhp: [-0.6, 0, -0.6],
+      lf: [0.14, 0.06, 0.2], lfp: [0.2, 0.2, 1], rf: [-0.14, 0.06, 0.24], rfp: [-0.2, 0.2, 1], d: 0.6 },
+    Object.assign({ d: 0.5 }, GP_RISE)]
+};
+const GP_SWAP = [0, 1, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12];
+// the stages as world-space particle frames for this body (mirrored = the other knee / hand)
+function gpFrames(n, kind, mirror, slow) {
+  const out = [], c = Math.cos(n.yaw), s = Math.sin(n.yaw), L = REST.map(r => new V3(...r));
+  for (const o of GP[kind]) {
+    gpPose(L, o);
+    const fr = new Float32Array(NP * 3);
+    for (let i = 0; i < NP; i++) {
+      const q = L[mirror ? GP_SWAP[i] : i], lx = (mirror ? -q.x : q.x) * n.s, y = q.y * n.s, lz = q.z * n.s;
+      fr[i * 3] = n.pos.x + lx * c + lz * s; fr[i * 3 + 1] = Math.max(y, 0.04); fr[i * 3 + 2] = n.pos.z - lx * s + lz * c;
+    }
+    out.push({ p: fr, d: o.d * n.phy.stepT * rr(0.88, 1.15) * slow });
+  }
+  return out;
+}
 function updateNPCs(dt) {
   playerBody.position.set(player.pos.x, player.pos.y, player.pos.z); playerBody.velocity.set(player.vel.x, 0, player.vel.z);
   for (const n of npcs) n.pre(dt);
@@ -2790,6 +2852,8 @@ function npcHear(x, z, range) {
 class NPC {
   constructor(x, z, yaw, type) {
     this.s = rr(0.95, 1.06);
+    // every body a little different: how heavy it carries itself, how quick its feet are, how much the arms fly out, how loose the trunk
+    this.phy = { mass: rr(0.85, 1.2), stepT: rr(0.88, 1.18), arms: rr(0.75, 1.15), lean: rr(0.8, 1.25) };
     this.look = { female: false }; this.wounds = 0;
     const h = buildProxies(); this.root = h.root; this.parts = h.parts;
     for (const k in this.parts) { this.parts[k].scale.setScalar(this.s); this.parts[k].traverse(o => { if (o.isMesh) { o.userData.npc = this; o.userData.part = k; } }); }
@@ -2798,7 +2862,7 @@ class NPC {
     this.hdir = [new V3(0, -1, 0), new V3(0, -1, 0)];
     this.pos = new V3(x, 0, z); this.yaw = yaw; this.t = rr(0, 100);
     this.p = new Float32Array(NP * 3); this.tp = new Float32Array(NP * 3); this._fl = new Float32Array(NP * 3);
-    this.alive = true; this.fountainDue = false; this.fountain = null; this.coreHits = 0; this.chestHits = 0; this.legHits = 0; this.plateHits = 0; this.bodyHits = 0; this.bleedOut = 0; this.grit = 0; this.deadT = 0; this.headYaw = 0; this.mode = "anim"; this.blend = null; this.bal = null; this.fall = null; this.flail = 0; this.buckle = null; this.dazedHits = 0; this.lastHit = null;
+    this.alive = true; this.fountainDue = false; this.fountain = null; this.coreHits = 0; this.chestHits = 0; this.legHits = 0; this.plateHits = 0; this.bodyHits = 0; this.bleedOut = 0; this.grit = 0; this.deadT = 0; this.headYaw = 0; this.mode = "anim"; this.blend = null; this.bal = null; this.fall = null; this.flail = 0; this.stum = null; this.buckle = null; this.dazedHits = 0; this.lastHit = null;
     this.crumple = null; this.limp = 0; this.stagger = 0; this.pool = null; this.thudded = false;
     this.L = REST.map(() => new V3()); this.lastP = new Float32Array(NP * 3); this.lastDt = 0; this.react = null; this.hurt = null; this.slideV = new V3(); this.pendingDown = null; this.groanT = 0;
     this.handAim = [new V3(), new V3()]; this.handW = [0, 0];
@@ -2828,12 +2892,22 @@ class NPC {
     }
     this.handW[0] = this.handW[1] = 0; this.gunL.kind = null;
     this.stancePose(dt);
-    if (!this.react) this.walkPose(dt);
+    if (!this.react) { this.walkPose(dt); if (this.mode === "anim" && dt > 0) this.weightPose(dt); }
     if (this.react) this.reactPose(dt);
     else this.armsPose(dt);
-    if (!this.react && !this.gunL.kind && this.flail > 0.01) {   // off balance: arms come up and out
-      const f = this.flail;
-      for (const [S, E, H, x] of [[P.LS, P.LE, P.LH, 1], [P.RS, P.RE, P.RH, -1]]) ik2(L[S], _pw.set(x * 0.52, 1.28, 0.1), BLEN.ua, BLEN.fa, _pole.set(x * 0.3, -0.8, -0.4), L[E], L[H], f);
+    const fl = this.flail * (this.react ? (this.react.kind === "chest" || this.react.kind === "arm" || this.react.kind === "shoulder" ? 0.8 : 0) : 1);
+    if (!this.gunL.kind && fl > 0.01 && this.bal) {   // off balance: the arms go out against the way he's falling
+      const b = this.bal, c = Math.cos(this.yaw), sn = Math.sin(this.yaw), dl = Math.hypot(b.dx || 0, b.dz || 0) || 1;
+      const lx = ((b.dx || 0) * c - (b.dz || 0) * sn) / dl, lz = ((b.dx || 0) * sn + (b.dz || 0) * c) / dl;   // body frame, +x left, +z forward
+      const w = Math.min(1, fl * this.phy.arms), ph = this.t * 8.5;
+      for (const [S, E, H, x] of [[P.LS, P.LE, P.LH, 1], [P.RS, P.RE, P.RH, -1]]) {
+        const far = -x * lx;   // > 0: this arm is on the high side (away from the fall): it goes up and out to counter it
+        const wm = Math.sin(ph + (x > 0 ? 0 : 2.2)) * 0.11 * fl;   // a little windmill while it's bad
+        _pw.set(x * (0.48 + 0.14 * Math.max(0, far)), 1.2 + 0.22 * Math.max(0, far) - 0.12 * Math.max(0, -far) + 0.12 * Math.max(0, -lz) + wm,
+          0.1 + 0.32 * Math.max(0, -lz) - 0.1 * Math.max(0, lz) + wm * 0.7);
+        ik2(L[S], _pw, BLEN.ua, BLEN.fa, _pole.set(x * 0.3, -0.8, -0.4), L[E], L[H], w);
+      }
+      L[P.H].x -= lx * 0.03 * w; L[P.H].z -= lz * 0.03 * w;   // head pulls against it too
     }
     // stagger from the impact
     this.pos.addScaledVector(this.slideV, dt); this.slideV.multiplyScalar(Math.exp(-dt * 5));
@@ -2973,10 +3047,10 @@ class NPC {
       const Wl = new V3(_v.dot(this.bx) / this.s, 0.95 + _v.dot(this.by) / this.s, _v.dot(this.bz) / this.s + 0.06);
       const c0 = Math.cos(this.yaw), s0 = Math.sin(this.yaw);
       this.react = { kind: "chest", side: Wl.x >= 0 ? 1 : -1, W: Wl, t: 0, dur: rr(1.6, 2.6), fx: clamp(dir.x * c0 - dir.z * s0, -1, 1), headYaw: 0, groan: 0.05 };
-      const ch = this.rag.bodies[B.CH], pl = this.rag.bodies[B.PEL], J = rr(50, 72);   // the recoil (a flinch away from the hit): a step or two back
-      ch.applyImpulse(new CANNON.Vec3(dir.x * J, 0, dir.z * J)); pl.applyImpulse(new CANNON.Vec3(dir.x * J * 0.5, 0, dir.z * J * 0.5));
+      // the recoil: from a flinch and a half step to a heavy stagger that may take him over (a plate spreads it, but still shoves)
+      const r = Math.random(), I = (r < 0.3 ? rr(0.2, 0.4) : r < 0.8 ? rr(0.45, 0.75) : rr(0.8, 1.15)) * (armor ? 1.1 : 1);
+      this.stumble(_v.set(dir.x, 0, dir.z).normalize(), I);
       this.joltHit("chest", this.react.side);
-      if (this.bal) { this.bal.stable = 0; this.bal.age = 0; }
       return;
     }
     if (z.kind === "leg" && this.legHits < 2) {
@@ -2987,6 +3061,7 @@ class NPC {
       return;
     }
     if (this.buckle && z.kind === "leg") this.buckle = null;
+    if (z.kind === "arm" || z.kind === "shoulder") this.stumble(_v.set(dir.x, 0, dir.z).normalize(), z.kind === "shoulder" ? rr(0.2, 0.5) : rr(0.08, 0.3));
     this.joltHit(z.kind, z.side || 1);
     this.slideV.set(dir.x, 0, dir.z).normalize().multiplyScalar(z.kind === "foot" ? 0.25 : 0.55);
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
@@ -3021,6 +3096,7 @@ class NPC {
   // ---- physics modes: "anim" (kinematic, follows the animation), "phys" (active ragdoll), "blend" (back to animation)
   activate() {
     if (this.mode === "phys") { this.rag.wake(); return; }
+    if (this.mv) this.mv.set(0, 0, 0); this.tstep = null; this.turnAcc = 0;
     this.rag.makeDynamic(this.p, this.lastP, this.lastDt);
     this.mode = "phys"; this.blend = null;
     this.bal = { feet: [this.get(P.LF, new V3()), this.get(P.RF, new V3())], sw: -1, from: new V3(), to: new V3(), t: 0, dur: 0.26, lift: 0, steps: 0, stable: 0, cool: 0, err: 0 };
@@ -3032,6 +3108,18 @@ class NPC {
     const R = this.rag;
     for (const b of [R.bodies[B.CH], R.bodies[B.PEL]]) b.applyImpulse(new CANNON.Vec3(dir.x * power, 0, dir.z * power));
     if (this.bal) this.bal.stable = 0;
+  }
+  // knocked off balance. I ~0.1 = a flinch and a half step, ~0.5 = a stagger of a few heavy steps, ~1 = he probably goes over
+  stumble(dir, I) {
+    this.activate();
+    const R = this.rag, J = (24 + 62 * I) / this.phy.mass, ch = R.bodies[B.CH], pl = R.bodies[B.PEL];
+    ch.applyImpulse(new CANNON.Vec3(dir.x * J * 0.8, 0, dir.z * J * 0.8), new CANNON.Vec3(0, 0.1 * this.s, 0));   // high on the chest: the trunk pitches as well as moves
+    pl.applyImpulse(new CANNON.Vec3(dir.x * J * 0.45, 0, dir.z * J * 0.45));
+    const st = this.stum, k = clamp(Math.max(I, st ? st.k * 0.7 : 0), 0, 1.3);
+    // a hard one: some stagger a few steps and get it back, some stagger and go over anyway
+    const over = k > 0.7 && Math.random() < (k - 0.65) * 1.3;
+    this.stum = { k, t: 0, dur: 0.45 + 0.9 * k, over: over ? rr(0.45, 0.95) : 0 };
+    if (this.bal) { this.bal.stable = 0; this.bal.age = 0; }
   }
   syncRoot(dt, k = Math.min(1, dt * 8)) {   // the animation follows the physical body around
     const p = this.p;
@@ -3149,7 +3237,7 @@ class NPC {
     // where the swing foot should land: the capture point, a hip-width to its own side, within reach of the other foot
     const aim = (i, out) => {
       const o = F[1 - i], w = (i ? -0.1 : 0.1) * s;
-      out.set(cpx + side.x * w, 0, cpz + side.z * w);
+      out.set(cpx + side.x * w + (b.jx || 0), 0, cpz + side.z * w + (b.jz || 0));
       const dx = out.x - o.x, dz = out.z - o.z, dl = Math.hypot(dx, dz), mx = 0.72 * s;
       if (dl > mx) { out.x = o.x + dx / dl * mx; out.z = o.z + dz / dl * mx; }
       if (dl < 0.16 * s) { out.x = o.x + side.x * w * 1.8; out.z = o.z + side.z * w * 1.8; }
@@ -3157,7 +3245,9 @@ class NPC {
     };
     if (b.sw < 0 && b.err > 0.14 * s && b.cool <= 0) {
       const dL = Math.hypot(F[0].x - cpx, F[0].z - cpz), dR = Math.hypot(F[1].x - cpx, F[1].z - cpz), i = dL > dR ? 0 : 1;
-      aim(i, b.to); b.from.copy(F[i]); b.sw = i; b.t = 0; b.dur = clamp(0.2 + Math.hypot(b.to.x - b.from.x, b.to.z - b.from.z) * 0.25, 0.22, 0.34); b.steps++; b.stable = 0;
+      aim(i, b.to); b.from.copy(F[i]); b.sw = i; b.t = 0; b.steps++; b.stable = 0;
+      b.dur = clamp(0.2 + Math.hypot(b.to.x - b.from.x, b.to.z - b.from.z) * 0.25, 0.22, 0.34) * this.phy.stepT * rr(0.85, 1.2);   // no two steps alike
+      b.jx = rr(-0.05, 0.05) * s; b.jz = rr(-0.04, 0.04) * s;
     } else if (b.sw >= 0 && b.t < b.dur * 0.7) b.to.lerp(aim(b.sw, _r3), Math.min(1, dt * 10));   // keep adjusting the step mid-swing
     b.lift = 0;
     if (b.sw >= 0) {
@@ -3197,8 +3287,17 @@ class NPC {
     if (b.sw !== 0) R.footT[0] = null; if (b.sw !== 1) R.footT[1] = null;
     R.supX = (F[0].x + F[1].x) / 2; R.supZ = (F[0].z + F[1].z) / 2; R.supK = 16; R.supD = 3; R.supA = 2.5; R.supW = 0.65; R.supZone = 0.02 * s;
     R.upK = clamp(1 - (b.err - 0.15 * s) / 0.45, 0.12, 1);
+    b.dx = cpx - cx; b.dz = cpz - cz;   // which way he's going over (the arms answer it)
+    const st = this.stum;
+    if (st) {   // just knocked: the trunk is loose for a moment, so it pitches with the push and has to be caught by the feet
+      st.t += dt; const a = clamp(st.k * Math.pow(1 - clamp(st.t / st.dur, 0, 1), 1.4), 0, 1) * this.phy.lean;
+      R.upK *= 1 - 0.6 * clamp(a, 0, 0.95); R.supA *= 1 - 0.35 * clamp(a, 0, 1); R.supK *= 1 - 0.3 * clamp(a, 0, 1);
+      R.hT -= 0.07 * s * clamp(a, 0, 1);   // the knees soak it up
+      if (st.over && st.t > st.over) { st.over = 0; this.startFall(); return; }
+      if (st.t > st.dur) this.stum = null;
+    }
     R.hT -= (0.035 + 0.1 * clamp(b.err / s, 0, 0.5)) * s;   // knees give a little while catching balance, so the feet can reach   // far off balance the trunk can't be held upright
-    this.flail = lerp(this.flail || 0, clamp((b.err - 0.12) / 0.3, 0, 1), Math.min(1, dt * 8));
+    this.flail = lerp(this.flail || 0, clamp((b.err - 0.1 * s) / 0.28 + (st ? 0.35 * st.k : 0), 0, 1), Math.min(1, dt * 8));
   }
   checkBalance(dt) {
     const R = this.rag, s = this.s;
@@ -3232,7 +3331,7 @@ class NPC {
     const dazed = h && Math.random() < 0.5;
     this.fall = { t: 0, ground: 0, dir: d.clone(), style, arm: Math.random() < 0.5 ? 1 : -1, twist: rr(-0.45, 0.45), kt: rr(0.22, 0.5),
       down: dazed ? rr(3.5, 7) : rr(0.7, 2.4), dazed, h: dazed ? { kind: h.kind === "leg" || h.kind === "foot" ? "leg" : "stomach", side: h.side, a: h.a, b: h.b, wt: h.wt, t: 0, ph: rr(0, TAU) } : null };
-    this.flail = 0; this.buckle = null; this.voice(0.7);
+    this.flail = 0; this.stum = null; this.buckle = null; this.voice(0.7);
     // momentum carries into the tumble: a little spin about the body's own axis
     const pel = R.bodies[B.PEL]; pel.angularVelocity.y += rr(-1.2, 1.2) + (this.fall.twist * 2);
   }
@@ -3261,6 +3360,11 @@ class NPC {
     poseRel(flatL(L, this._fl), R.rel);
     R.str.fill(0.4); for (const j of LEGJ) R.str[j] = 0.18; R.str[J_NECK] = 0.8;
     if (f.style === 1) { R.str[f.arm > 0 ? 4 : 2] = 0.12; R.str[f.arm > 0 ? 5 : 3] = 0.12; }
+    if (f.ground > 0) {   // landed: the bracing lets go, arms and legs settle where they fell (no arm left pointing at the sky)
+      const g = 1 - smooth(clamp(f.ground / 0.5, 0, 1));
+      for (let j = 0; j < NJ; j++) if (j !== J_NECK && j !== J_SPINE) R.str[j] *= 0.15 + 0.85 * g;
+      R.str[J_NECK] = 0.35 + 0.45 * g;
+    }
   }
   toAnim(dur) {
     this.syncRoot(0, 1);
@@ -3272,16 +3376,33 @@ class NPC {
     this.syncRoot(0, 1);
     // face the way the body can get up: on the back -> toward the feet, face down -> toward the head
     const hx = (p[24] + p[27]) / 2, hz = (p[26] + p[29]) / 2, dx = p[3] - hx, dz = p[5] - hz;
-    const chestFwd = _c1.set(0, 0, 1).applyQuaternion(cq(this.rag.bodies[B.CH], _cq));
-    this.yaw = chestFwd.y > 0 ? Math.atan2(-dx, -dz) : Math.atan2(dx, dz);
-    if (chestFwd.y > 0) { this.pos.x = hx + dx * 0.35; this.pos.z = hz + dz * 0.35; }
-    const L = kneelPose(this._L2 || (this._L2 = REST.map(r => new V3(...r)))), mid = new Float32Array(NP * 3), c = Math.cos(this.yaw), s = Math.sin(this.yaw);
-    for (let i = 0; i < NP; i++) { const x = L[i].x * this.s, y = L[i].y * this.s, z = L[i].z * this.s; mid[i * 3] = this.pos.x + x * c + z * s; mid[i * 3 + 1] = y; mid[i * 3 + 2] = this.pos.z - x * s + z * c; }
-    this.mode = "blend"; this.blend = { from: p.slice(), mid, t: 0, dur: 1.5 };
+    const chestFwd = _c1.set(0, 0, 1).applyQuaternion(cq(this.rag.bodies[B.CH], _cq)), back = chestFwd.y > 0;
+    // on the back he faces his feet and sits up; face down he faces the way his head points and pushes up
+    this.yaw = back ? Math.atan2(-dx, -dz) : Math.atan2(dx, dz);
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+    this.pos.x = hx + (back ? 0 : fx * 0.25 * this.s); this.pos.z = hz + (back ? 0 : fz * 0.25 * this.s);   // first stage's hips where his hips are
+    // which side does the work (the arm nearer the floor if he's half on his side), and how hurt / tired he is
+    const sideUp = _c2.set(1, 0, 0).applyQuaternion(cq(this.rag.bodies[B.CH], _cq)).y;
+    const mirror = Math.abs(sideUp) > 0.35 ? (sideUp > 0) !== back : Math.random() < 0.5;
+    const slow = (this.legHits || this.bodyHits ? 1.25 : 1) * (this.fall && this.fall.dazed ? 1.2 : 1);
+    this.mode = "blend"; this.blend = { from: p.slice(), keys: gpFrames(this, back ? "supine" : "prone", mirror, slow), t: 0, seg: 0, segT: 0 };
     this.fall = null; this.react = null; this.flail = 0; this.thudded = false; this.rag.setKin(p);
   }
   blendStep(dt) {
     const b = this.blend, p = this.p, tp = this.tp; this.pose(dt); b.t += dt;
+    if (b.keys) {   // getting up: a smooth curve through the stages (no stop-start between them), then into the live animation
+      const K = b.keys, pts = [b.from, ...K.map(k => k.p), tp], n = pts.length - 1;
+      b.segT += dt; let d = b.seg < K.length ? K[b.seg].d : 0.55;
+      while (b.segT >= d && b.seg < n) { b.segT -= d; b.seg++; d = b.seg < K.length ? K[b.seg].d : 0.55; }
+      if (b.seg >= n) { p.set(tp); this.mode = "anim"; this.blend = null; return; }
+      const u = b.segT / d, i1 = b.seg, i0 = Math.max(0, i1 - 1), i2 = i1 + 1, i3 = Math.min(n, i1 + 2);
+      const A0 = pts[i0], A1 = pts[i1], A2 = pts[i2], A3 = pts[i3], u2 = u * u, u3 = u2 * u;
+      for (let i = 0; i < NP * 3; i++) {   // Catmull-Rom
+        const v = 0.5 * (2 * A1[i] + (-A0[i] + A2[i]) * u + (2 * A0[i] - 5 * A1[i] + 4 * A2[i] - A3[i]) * u2 + (-A0[i] + 3 * A1[i] - 3 * A2[i] + A3[i]) * u3);
+        p[i] = i % 3 === 1 ? Math.max(v, 0.035) : v;
+      }
+      return;
+    }
     let A = b.from, Bp = tp, k;
     if (b.mid) { const t1 = b.dur * 0.5; if (b.t < t1) { Bp = b.mid; k = smooth(b.t / t1); } else { A = b.mid; k = smooth((b.t - t1) / (b.dur - t1)); } }
     else k = smooth(b.t / b.dur);
@@ -3372,18 +3493,25 @@ class NPC {
       this.limp = head ? 0.06 : rr(0.45, 0.75); this.stagger = head ? 0 : rr(0.12, 0.25);
       const R = this.rag;
       this.frame();
-      // no rigid stand: the legs give way while the upper body slumps forward over them (mostly forward / to a side)
-      const fw = rr(0.3, 0.8), sd = rr(-0.45, 0.45);
+      // no rigid stand: the legs give way while the upper body goes. Three ways down: slumping forward / to a side (most),
+      // knocked over backward by a round from the front, or straight down onto the knees first and then over
+      const fromFront = dir.x * this.bz.x + dir.z * this.bz.z < -0.3, torsoHit = part === "torso", rs = Math.random();
+      const style = head ? (rs < 0.35 ? "knees" : "slump") : torsoHit && fromFront && rs < 0.3 ? "back" : rs < 0.55 ? "knees" : "slump";
+      const fw = style === "back" ? -rr(0.35, 0.6) : style === "knees" ? rr(0.15, 0.4) : rr(0.3, 0.8), sd = rr(-0.45, 0.45);
+      if (style === "knees") { this.stagger = rr(0.3, 0.45); if (head) this.limp = rr(0.25, 0.35); }
+      if (style === "back") { const ch = R.bodies[B.CH]; ch.velocity.x += dir.x * rr(0.8, 1.4); ch.velocity.z += dir.z * rr(0.8, 1.4); }
       this.buckle = null; R.bodies[B.PEL].angularVelocity.y += rr(-1.4, 1.4);
       const qf = new THREE.Quaternion().setFromAxisAngle(this.bx, fw), qs = new THREE.Quaternion().setFromAxisAngle(this.bz, sd);
       this.dieQ = [cq(R.bodies[B.PEL], new THREE.Quaternion()), cq(R.bodies[B.CH], new THREE.Quaternion())];
       this.dieQ[0].premultiply(_q2.copy(qf).slerp(_q3.identity(), 0.6)); this.dieQ[1].premultiply(qf).premultiply(qs);
-      this.dieH0 = R.bodies[B.PEL].position.y; this.dieH = this.dieH0 * rr(0.55, 0.7);
+      this.dieH0 = R.bodies[B.PEL].position.y; this.dieH = this.dieH0 * (style === "knees" ? rr(0.42, 0.5) : rr(0.55, 0.7));
       // dying muscles: knees buckle forward, hips fold, spine and neck slump, arms loosen, one hand goes to the wound
       const L = REST.map(r => new V3(...r));
       if (!head) for (const i of UPPER) bendPt(L[i], fw * 0.9, sd * 0.5);
-      for (const k of [P.LK, P.RK]) { L[k].z += head ? 0.14 : 0.32; L[k].y += head ? 0.02 : 0.08; }
-      for (const f of [P.LF, P.RF]) L[f].z -= head ? 0.04 : 0.12;
+      if (head && style === "knees") for (const i of UPPER) bendPt(L[i], 0.25, sd * 0.4);
+      const kz = style === "knees" ? 0.42 : style === "back" ? 0.16 : head ? 0.14 : 0.32;
+      for (const k of [P.LK, P.RK]) { L[k].z += kz * rr(0.8, 1.15); L[k].y += head ? 0.02 : 0.08; }
+      for (const f of [P.LF, P.RF]) L[f].z -= style === "knees" ? 0.25 : head ? 0.04 : 0.12;
       for (const h of [P.LH, P.RH]) { L[h].z += 0.1; L[h].y += 0.05; L[h].x *= 0.85; }
       L[P.H].z += 0.05; L[P.H].y -= 0.03;   // chin drops
       if (!head && part !== "thL" && part !== "thR" && part !== "shL" && part !== "shR") {
@@ -3599,7 +3727,10 @@ class NPC {
     ai.aimK = clamp(ai.aimK + (ai.aimK < aimGoal ? dt / 0.35 : -dt / 0.5), 0, 1);
     if (Math.abs(ai.aimK - aimGoal) < dt / 0.3) ai.aimK = aimGoal;
     if (wantYaw !== null) this.yaw += clamp(wrapA(wantYaw - this.yaw), -dt * 3.2, dt * 3.2);
-    let wx = mx, wz = mz;
+    // weight: speed builds up over a few steps and bleeds off, it never snaps on or off
+    const mv = this.mv || (this.mv = new V3()), ax = mx - mv.x, az = mz - mv.z, al = Math.hypot(ax, az), am = ((mx || mz) ? 3.2 : 4.5) * dt / this.phy.mass;
+    if (al > am) { mv.x += ax / al * am; mv.z += az / al * am; } else { mv.x = mx; mv.z = mz; }
+    let wx = Math.abs(mv.x) + Math.abs(mv.z) > 0.02 ? mv.x : 0, wz = wx ? mv.z : 0;
     if (wx || wz) {
       let nx = this.pos.x + wx * dt, nz = this.pos.z + wz * dt;
       const pr = insideProp(this.pos.x, this.pos.z, 0.35) ? 0.2 : 0.35;   // brushing a wall edge: let him slide off it
@@ -3607,7 +3738,7 @@ class NPC {
       if (bad(nx, nz)) {   // sidestep round a crate / a mate rather than give up
         let ok = false;
         if (ai.search) for (const da of [0.7, -0.7, 1.4, -1.4]) { const c = Math.cos(da), s = Math.sin(da), tx = wx * c + wz * s, tz = -wx * s + wz * c; nx = this.pos.x + tx * dt; nz = this.pos.z + tz * dt; if (!bad(nx, nz)) { wx = tx; wz = tz; ok = true; break; } }
-        if (!ok) { ai.dest = null; ai.strafe = 0; wx = wz = 0; }
+        if (!ok) { ai.dest = null; ai.strafe = 0; wx = wz = 0; mv.set(0, 0, 0); }
       }
       if (wx || wz) { this.pos.x = nx; this.pos.z = nz; }
     }
@@ -3617,7 +3748,7 @@ class NPC {
     }
     const c = Math.cos(this.yaw), sn = Math.sin(this.yaw);
     this.walkV.set(wx * c - wz * sn, 0, wx * sn + wz * c);
-    this.walkK = lerp(this.walkK, (wx || wz) ? 1 : 0, Math.min(1, dt * 6));
+    this.walkK = clamp(Math.hypot(wx, wz) / 0.55, 0, 1);   // short steps while getting going / slowing down
     // drawing the pistol
     if (ai.drawT >= 0) { ai.drawT += dt; if (ai.drawT > 0.32 && this.gState === "holster") { this.gState = "hand"; SFX.holster(); } if (ai.drawT > 0.8) ai.drawT = -1; }
   }
@@ -3647,12 +3778,36 @@ class NPC {
     L[P.H].z -= 0.06 * k; L[P.H].y += 0.02 * k;              // head stays up, eyes level
     for (const [hp, kn, ft] of [[P.LP, P.LK, P.LF], [P.RP, P.RK, P.RF]]) ik2(L[hp], _pw.copy(L[ft]), BLEN.th, BLEN.sh, _pole.set(0, 0.1, 1), L[kn], L[ft]);
   }
+  // the body carrying its own weight: leans into a speed change and into a turn; standing, the feet stay planted
+  // while he turns and catch up with a quick step each (no pivoting on the spot)
+  weightPose(dt) {
+    const L = this.L, dy = wrapA(this.yaw - (this.lastYaw ?? this.yaw)); this.lastYaw = this.yaw;
+    const v = this.walkV, lv = this.lastWV || (this.lastWV = new V3()), al = this.accL || (this.accL = new V3());
+    al.lerp(_pv.set((v.x - lv.x) / dt, 0, (v.z - lv.z) / dt), Math.min(1, dt * 6)); lv.copy(v);
+    this.yawV = lerp(this.yawV || 0, dy / dt, Math.min(1, dt * 5));
+    const sp = Math.hypot(v.x, v.z), lean = this.phy.lean;
+    const fwd = clamp(0.06 * v.z + 0.045 * al.z, -0.1, 0.14) * lean, side = clamp(0.05 * this.yawV * sp + 0.03 * al.x, -0.12, 0.12) * lean;
+    if (Math.abs(fwd) + Math.abs(side) > 0.002) for (const i of UPPER) bendPt(L[i], fwd, side);
+    if (this.walkK < 0.25 && !this.ai.dest) {
+      this.turnAcc = (this.turnAcc || 0) + dy;
+      if (!this.tstep && Math.abs(this.turnAcc) > 0.32) { this.tstep = { t: 0, dur: 0.42 * this.phy.stepT, a: this.turnAcc, lead: this.turnAcc > 0 ? 0 : 1 }; this.turnAcc = 0; }
+      const ts = this.tstep; if (ts) { ts.t += dt; if (ts.t > ts.dur) { this.tstep = null; SFX.step(clamp(1.2 / (this.pos.distanceTo(player.pos) + 1), 0.03, 0.4)); } }
+      for (let i = 0; i < 2; i++) {
+        let lag = this.turnAcc, lift = 0;
+        if (ts) { const w = clamp((ts.t / ts.dur - (i === ts.lead ? 0 : 0.42)) / 0.58, 0, 1); lag += ts.a * (1 - smooth(w)); lift = Math.sin(w * Math.PI) * 0.06; }
+        if (Math.abs(lag) < 1e-3 && !lift) continue;
+        const [hp, kn, ft] = i ? [P.RP, P.RK, P.RF] : [P.LP, P.LK, P.LF], q = L[ft], c = Math.cos(lag), sn = Math.sin(lag);
+        _pw.set(q.x * c - q.z * sn, q.y + lift, q.x * sn + q.z * c);   // where that foot still stands, seen from the turned body
+        ik2(L[hp], _pw, BLEN.th, BLEN.sh, _pole.set(0, 0.1, 1), L[kn], L[ft]);
+      }
+    } else { this.turnAcc = 0; this.tstep = null; }
+  }
   // legs: a walk cycle in any direction (body frame), feet planted while in stance
   walkPose(dt) {
     const k = this.walkK, L = this.L; this.bobY = 0;
     if (k < 0.01) return;
     const v = this.walkV, sp = Math.max(Math.hypot(v.x, v.z), 0.05), ux = v.x / sp, uz = v.z / sp, S = 0.5;
-    this.walkU = (this.walkU + dt * sp / (2 * S * this.s)) % 1;
+    this.walkU = (this.walkU + dt * sp / (2 * S * Math.max(k, 0.3) * this.s)) % 1;   // stride shrinks with speed, so the planted foot never skates
     const bob = (0.025 + (Math.cos(this.walkU * TAU * 2) * 0.5 + 0.5) * 0.02) * k; this.bobY = bob;
     for (const i of UPPER) L[i].y -= bob; L[P.LP].y -= bob; L[P.RP].y -= bob;
     for (const [hp, kn, ft, ph] of [[P.LP, P.LK, P.LF, 0], [P.RP, P.RK, P.RF, 0.5]]) {
