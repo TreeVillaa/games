@@ -6151,22 +6151,140 @@ function applyGunSkins() {
   for (const id of ["g17", "m9", "p08"]) skinGun(gunParts(id), id === LO.pistol ? LO.pskin : "orig");
   for (const id of ["ak", "m4", "mp5", "m870"]) skinGun(gunParts(id), id === LO.rifle ? LO.rskin : "orig");
 }
+// ---- world armies: real camouflage patterns of ~60 countries' forces, drawn in code (tiling), plus faction presets.
+// styles: blob (woodland / DPM / CCE), digital (MARPAT / CADPAT / EMR...), fleck (Flecktarn dots), multi (MultiCam / MTP / OCP),
+// tiger (stripes), splinter (angular shards), lizard (vertical streaks), solid (plain uniform). cols[0] is the base.
+const ARMY_CAMO = {
+  marpatw: ["USMC MARPAT WOODLAND", "digital", ["#6d6a4f", "#8a7c5d", "#3f4430", "#211f1a"], 11],
+  marpatd: ["USMC MARPAT DESERT", "digital", ["#b59f7b", "#8c7556", "#6c5a45", "#d2c2a0"], 11, 1],
+  ocp: ["US ARMY OCP", "multi", ["#a39579", "#6f6b4c", "#806a4c", "#4f4532", "#c4b691"], 7],
+  aor1: ["US NAVY AOR1", "digital", ["#b8a582", "#8f7a5a", "#6b5a43", "#d3c4a1"], 12, 1],
+  aor2: ["US NAVY AOR2", "digital", ["#5d6145", "#3f4630", "#7d7556", "#26261f"], 12],
+  dcu: ["US DESERT DCU", "blob", ["#c9b48e", "#a28c68", "#7d6547", "#e0d2b0"], 8, 1],
+  mtp: ["BRITISH MTP", "multi", ["#9a8c6b", "#6a6646", "#4e4632", "#b7a983", "#2f2b22"], 7],
+  dpm: ["BRITISH DPM", "blob", ["#8a8357", "#4d5532", "#5c4130", "#1e1b17"], 12],
+  fleckt: ["GERMAN FLECKTARN", "fleck", ["#6f6c4d", "#4a5335", "#5b4a35", "#252720", "#8c8a5f"], 10],
+  tropen: ["GERMAN TROPENTARN", "fleck", ["#c3b28d", "#94875d", "#7a6a4c", "#6f7449"], 10, 1],
+  cce: ["FRENCH CCE", "blob", ["#6c6a4b", "#45503a", "#5f4b37", "#1f1e1a"], 10],
+  daguet: ["FRENCH DAGUET DESERT", "blob", ["#c9b48d", "#8f7451", "#a6987a"], 8, 1],
+  emr: ["RUSSIAN EMR DIGITAL", "digital", ["#7a7d63", "#4d5638", "#5f533f", "#1f201b"], 10],
+  emrd: ["RUSSIAN EMR DESERT", "digital", ["#bca984", "#8d7957", "#a3906c", "#6a5a45"], 10, 1],
+  flora: ["RUSSIAN FLORA", "tiger", ["#7f876a", "#5a6a46", "#a8a07c", "#4a4f39"], 8],
+  gorka: ["RUSSIAN GORKA", "solid", ["#5d5b43"], 1],
+  mm14: ["UKRAINE MM14", "digital", ["#77775a", "#4b5236", "#5e4b39", "#a9a17e"], 11],
+  ttsko: ["UKRAINE TTSKO", "blob", ["#8b8b63", "#4f5b3b", "#5c4532", "#2a2a20"], 9],
+  cadtw: ["CANADA CADPAT TW", "digital", ["#717257", "#4e5a3d", "#3e3e30", "#1d1e19"], 13],
+  cadar: ["CANADA CADPAT AR", "digital", ["#b8a888", "#8b7858", "#a69a7a", "#6d5f48"], 13, 1],
+  pantera: ["POLAND PANTERA", "blob", ["#6e6e4a", "#3f4a30", "#5f4a33", "#1f1f19"], 11],
+  idf: ["ISRAEL IDF OLIVE", "solid", ["#5f5c40"], 1],
+  type07: ["CHINA TYPE 07", "digital", ["#62704f", "#3c4b35", "#879066", "#25302a"], 12],
+  type07d: ["CHINA TYPE 07 DESERT", "digital", ["#b5a586", "#8e7d5f", "#c8bea3", "#6e624d"], 12, 1],
+  jgsdf: ["JAPAN JGSDF", "blob", ["#5e6a46", "#3a462f", "#6e5b3f", "#1c1f18"], 9],
+  granite: ["SOUTH KOREA GRANITE", "digital", ["#6a6d4f", "#3d4733", "#5d4c3a", "#1d1d18", "#8d8a6b"], 12],
+  dprk: ["NORTH KOREA KPA", "solid", ["#5a5b3d"], 1],
+  india: ["INDIA DIGITAL", "digital", ["#76785a", "#4e5a3d", "#594634", "#1f201a", "#8d8a68"], 12],
+  pak: ["PAKISTAN WOODLAND", "blob", ["#6f6a4c", "#3d4a33", "#59452f", "#1e1d18"], 10],
+  amcu: ["AUSTRALIA AMCU", "multi", ["#9b8d6c", "#6d6a48", "#7d6247", "#504a34", "#b8a982"], 7],
+  dpcu: ["AUSTRALIA DPCU", "blob", ["#8b7f5e", "#516046", "#6e4b34", "#2b2a22", "#b19f7d"], 9],
+  nzmcu: ["NEW ZEALAND MCU", "multi", ["#8f8566", "#5e6243", "#6f5a40", "#454231"], 7],
+  veget: ["ITALY VEGETATO", "blob", ["#7a7356", "#4b5537", "#5c4a37", "#1f1e19"], 13],
+  spain: ["SPAIN PIXELADO", "digital", ["#6e6f50", "#47533a", "#5f4b37", "#1f1f19"], 11],
+  nfp: ["NETHERLANDS NFP", "multi", ["#7a7a5c", "#565b3e", "#43442f", "#9a9375"], 7],
+  m90: ["SWEDEN M90", "splinter", ["#7a8160", "#3f4c32", "#23281e", "#a6aa87"], 6],
+  m98: ["NORWAY M98", "blob", ["#6b6a4a", "#44502f", "#5d4a34", "#1e1f19"], 10],
+  m05: ["FINLAND M05", "digital", ["#6f7556", "#4b5737", "#433c2d", "#1f201b"], 13],
+  m84: ["DENMARK M84", "blob", ["#5d6447", "#2f3a25", "#7d7c5c"], 9],
+  taz90: ["SWISS TAZ 90", "fleck", ["#6b704d", "#3f4a30", "#6c5536", "#1e1e1a"], 14],
+  vz95: ["CZECH VZ.95", "fleck", ["#6c6a4b", "#4a5336", "#5b4a35", "#25261f"], 9],
+  jigsaw: ["BELGIUM JIGSAW", "blob", ["#7d7656", "#465134", "#5a4432", "#1f1d18"], 12],
+  greek: ["GREECE LIZARD", "lizard", ["#7b7c5c", "#3f4a32", "#5e4a36", "#2a2a21"], 9],
+  turkey: ["TURKEY DIGITAL", "digital", ["#7b7357", "#56603d", "#4a3c2b", "#26261e"], 12],
+  iran: ["IRAN DIGITAL", "digital", ["#706d50", "#4d5638", "#5d4a36", "#1f201b"], 11],
+  saudi: ["SAUDI DESERT DIGITAL", "digital", ["#c0ab86", "#9a8463", "#7a6649", "#ddd0b0"], 12, 1],
+  uae: ["UAE DESERT", "multi", ["#c2ae8a", "#9b8665", "#7f6c50", "#d9cbad"], 7, 1],
+  egypt: ["EGYPT DESERT", "blob", ["#c3ae89", "#9c8565", "#7c6a4f"], 8, 1],
+  iraq: ["IRAQ DESERT", "blob", ["#c3b08c", "#8d7759", "#6f5e46", "#e0d3b6"], 9, 1],
+  brazil: ["BRAZIL DIGITAL", "digital", ["#6d6a4c", "#3e4c33", "#5b4a36", "#22231c"], 12],
+  mexico: ["MEXICO DIGITAL", "digital", ["#7d7a5a", "#4c5637", "#5f4b37", "#25261e"], 12],
+  argent: ["ARGENTINA WOODLAND", "blob", ["#706b4c", "#3f4a31", "#5c4733", "#1f1e19"], 10],
+  colomb: ["COLOMBIA DIGITAL", "digital", ["#6a6d4d", "#3b4931", "#5c4b37", "#1f201a"], 12],
+  safr: ["SOUTH AFRICA SOLDIER 2000", "blob", ["#7b7255", "#5c5a40", "#4b3e2f", "#99896a"], 9],
+  nigeria: ["NIGERIA WOODLAND", "blob", ["#6a6847", "#36432c", "#5d4530", "#1d1c17"], 10],
+  indo: ["INDONESIA MALVINAS", "blob", ["#5b6a47", "#2f3b26", "#7a6b49", "#1c1d18"], 11],
+  phil: ["PHILIPPINES TIGER", "tiger", ["#7a7656", "#3e4a30", "#1f1f19", "#5c4a35"], 9],
+  vietnam: ["VIETNAM TIGER STRIPE", "tiger", ["#6d6f4c", "#2c3424", "#1d1d17", "#5a4c35"], 9],
+  taiwan: ["TAIWAN DIGITAL", "digital", ["#6c704f", "#3f4b33", "#5e4c38", "#1f201a"], 13],
+  serbia: ["SERBIA M10 DIGITAL", "digital", ["#76755a", "#4b5537", "#5c4a36", "#25251e"], 12],
+  croatia: ["CROATIA DIGITAL", "digital", ["#77785a", "#4f5b3d", "#5f4d38", "#1f201a"], 13],
+  georgia: ["GEORGIA MULTICAM", "multi", ["#9a8b6a", "#6c6947", "#7b6346", "#4c4632"], 7],
+  romania: ["ROMANIA M93", "blob", ["#6b6c4a", "#3e4a31", "#614b34", "#1f1f19"], 11],
+  hungary: ["HUNGARY 2015M", "digital", ["#6f7352", "#475337", "#5a4835", "#1f201a"], 12],
+  belarus: ["BELARUS DIGITAL", "digital", ["#717560", "#4b5438", "#5e5241", "#1f201b"], 11],
+  kazakh: ["KAZAKHSTAN DESERT", "digital", ["#b5a481", "#8b7a5a", "#6f6147", "#cfc19f"], 12, 1]
+};
+// faction presets: the camo plus vest colour, gear colour, helmet, face
+const ARMY_PRESETS = [
+  ["usmc", "US MARINE", "marpatw", "coyote", "coyote", "helm", "bare"],
+  ["usmcd", "US MARINE (DESERT)", "marpatd", "coyote", "coyote", "helm", "bare"],
+  ["usarmy", "US ARMY", "ocp", "coyote", "coyote", "helm", "bare"],
+  ["ranger", "US ARMY RANGER", "ocp", "ranger", "ranger", "helm", "bare"],
+  ["seal", "US NAVY SEAL", "aor2", "ranger", "ranger", "helm", "mask"],
+  ["delta", "US DELTA FORCE", "multicam", "coyote", "coyote", "cap", "bare"],
+  ["sas", "BRITISH SAS", "mtp", "ranger", "ranger", "helm", "mask"],
+  ["russia", "RUSSIAN SOLDIER", "emr", "ranger", "od", "helm", "bare"],
+  ["spetsnaz", "RUSSIAN SPETSNAZ", "gorka", "ranger", "od", "helm", "mask"],
+  ["ukraine", "UKRAINIAN SOLDIER", "mm14", "ranger", "od", "helm", "bare"],
+  ["canada", "CANADIAN SOLDIER", "cadtw", "ranger", "od", "helm", "bare"],
+  ...Object.keys(ARMY_CAMO).filter(k => !/^(marpat|ocp|aor|mm14$|cadtw$|emr$|gorka)/.test(k)).map(k => { const A = ARMY_CAMO[k];
+    return [k, A[0], k, A[4] ? "tan" : "ranger", A[4] ? "coyote" : "od", "helm", "bare"]; })
+];
+// tiling value noise (period gx by gy cells) and the patterns
+function _ah(x, y, s) { let h = (x * 374761393 + y * 668265263 + s * 2246822519) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; }
+function _avn(u, v, gx, gy, s) { const x = u * gx, y = v * gy, ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+  const m = (a, n) => ((a % n) + n) % n, a = _ah(m(ix, gx), m(iy, gy), s), b = _ah(m(ix + 1, gx), m(iy, gy), s), c = _ah(m(ix, gx), m(iy + 1, gy), s), d = _ah(m(ix + 1, gx), m(iy + 1, gy), s);
+  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy; }
+function _afb(u, v, gx, gy, s, oct = 3) { let t = 0, a = 0.5, n = 0; for (let o = 0; o < oct; o++) { t += a * _avn(u, v, gx << o, gy << o, s + o * 17); n += a; a *= 0.5; } return t / n; }
+function armyCamoPx(key, N = 256) {
+  const A = ARMY_CAMO[key], [, st, cols, g] = A, C = cols.map(c => { const k = new THREE.Color(c).convertLinearToSRGB(); return [k.r * 255, k.g * 255, k.b * 255]; });
+  const d = new Uint8ClampedArray(N * N * 4), L = C.length, seed = [...key].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) & 0xffff;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    let u = x / N, v = y / N, ci = 0;
+    if (st === "digital") { const q = N / 4 / g * 1.3 | 0 || 1, cq = Math.max(2, q); u = Math.floor(x / cq) * cq / N; v = Math.floor(y / cq) * cq / N; }
+    if (st === "blob" || st === "digital") { for (let l = 1; l < L; l++) if (_afb(u, v, g, g, seed + l * 101) > 0.52 + l * 0.026) ci = l; }
+    else if (st === "multi") { if (_afb(u, v, Math.max(2, g >> 1), Math.max(2, g >> 1), seed + 1) > 0.5) ci = 1;
+      for (let l = 2; l < L; l++) if (_afb(u, v, g, g, seed + l * 101, 4) > 0.56 + l * 0.015) ci = l; }
+    else if (st === "fleck") { const cl = _afb(u, v, Math.max(2, g >> 2), Math.max(2, g >> 2), seed + 3);
+      for (let l = 1; l < L; l++) if (_afb(u, v, g * 3, g * 3, seed + l * 101, 2) > 0.66 - 0.16 * cl + l * 0.01) ci = l; }
+    else if (st === "tiger") { for (let l = 1; l < L; l++) { const n = _afb(u, v, Math.max(1, g >> 2), g * 3, seed + l * 101, 3); if (n > 0.55 + l * 0.02) ci = l; } }
+    else if (st === "lizard") { for (let l = 1; l < L; l++) { const n = _afb(u, v, g * 3, Math.max(1, g >> 1), seed + l * 101, 3); if (n > 0.6 + l * 0.01) ci = l; } }
+    else if (st === "splinter") { for (let l = 1; l < L; l++) { const a1 = 1, b1 = l, a2 = -l, b2 = 1, k = g + l;
+        const s1 = ((Math.floor((u * a1 + v * b1) * k) % k) + k) % k, s2 = ((Math.floor((u * a2 + v * b2) * k) % k) + k) % k; if (_ah(s1, s2, seed + l) > 0.62) ci = l; } }
+    const c = C[ci], gr = 0.93 + _ah(x, y, 5) * 0.14, i = (y * N + x) * 4;
+    d[i] = c[0] * gr; d[i + 1] = c[1] * gr; d[i + 2] = c[2] * gr; d[i + 3] = 255;
+  }
+  return d;
+}
+function armyCamoTex(key) { return cached("army" + key, () => texFromData(armyCamoPx(key), 256, true, 3)); }
+function armyFab(key) { return solMat("armyFab" + key, () => new THREE.MeshStandardMaterial({ color: 0xc4c4c4, map: armyCamoTex(key), roughness: 0.92, normalMap: weaveTex, normalScale: new THREE.Vector2(0.7, 0.7) })); }
+const ARMY_UNI = Object.keys(ARMY_CAMO).map(k => [k, ARMY_CAMO[k][0]]);
 const LO_ROWS = [
   { k: "char", label: "CHARACTER", opts: [["soldier", "SOLDIER"], ["swat", "SWAT"]] },
-  { k: "uniform", label: "UNIFORM", soldier: 1, opts: [["ranger", "RANGER GREEN"], ["black", "BLACK"], ["multicam", "MULTICAM"], ["woodland", "WOODLAND"], ["desert", "DESERT"], ["acu", "ACU DIGITAL"], ["desdig", "DESERT DIGITAL"], ["urban", "URBAN"], ["fleck", "FLECKTARN"]] },
-  { k: "swUni", label: "UNIFORM", swat: 1, opts: [["black", "BLACK"], ["camo", "SWAT CAMO"], ["multicam", "MULTICAM"], ["woodland", "WOODLAND"], ["desert", "DESERT"], ["urban", "URBAN"], ["fleck", "FLECKTARN"], ["acu", "ACU DIGITAL"], ["desdig", "DESERT DIGITAL"], ["ranger", "RANGER GREEN"], ["navy", "NAVY"], ["tan", "TAN"]] },
+  { k: "army", label: "ARMY", opts: [["custom", "CUSTOM"], ...ARMY_PRESETS.map(p => [p[0], p[1]])] },
+  { k: "uniform", label: "UNIFORM", soldier: 1, opts: [["ranger", "RANGER GREEN"], ["black", "BLACK"], ["multicam", "MULTICAM"], ["woodland", "WOODLAND"], ["desert", "DESERT"], ["acu", "ACU DIGITAL"], ["desdig", "DESERT DIGITAL"], ["urban", "URBAN"], ["fleck", "FLECKTARN"], ...ARMY_UNI] },
+  { k: "swUni", label: "UNIFORM", swat: 1, opts: [["black", "BLACK"], ["camo", "SWAT CAMO"], ["multicam", "MULTICAM"], ["woodland", "WOODLAND"], ["desert", "DESERT"], ["urban", "URBAN"], ["fleck", "FLECKTARN"], ["acu", "ACU DIGITAL"], ["desdig", "DESERT DIGITAL"], ["ranger", "RANGER GREEN"], ["navy", "NAVY"], ["tan", "TAN"], ...ARMY_UNI] },
   { k: "vest", label: "VEST", soldier: 1, opts: [["v6", "ASSAULT RIG"], ["v5", "PLATE CARRIER"], ["v3", "HEAVY REINFORCED"], ["vrf", "BREACHER CARRIER"], ["v7", "RECON CARRIER"], ["vls", "SCOUT CARRIER"], ["op", "OPERATOR CARRIER"], ["swat", "SWAT VEST"], ["none", "NONE"]] },
   { k: "vcol", label: "VEST COLOR", soldier: 1, opts: [["orig", "ORIGINAL"], ["black", "BLACK"], ["coyote", "COYOTE"], ["ranger", "RANGER GREEN"], ["tan", "TAN"], ["wolf", "WOLF GREY"], ["multicam", "MULTICAM"], ["woodland", "WOODLAND"], ["urban", "URBAN"]] },
   { k: "helmet", label: "HELMET", soldier: 1, opts: [["helm", "SWAT HELMET + NVG"], ["cap", "PATROL CAP"], ["none", "NONE"]] },
   { k: "gear", label: "GEAR COLOR", opts: [["black", "BLACK"], ["tan", "TAN"], ["coyote", "COYOTE"], ["ranger", "RANGER GREEN"], ["od", "OD GREEN"], ["wolf", "WOLF GREY"], ["navy", "NAVY"]] },
   { k: "face", label: "FACE", soldier: 1, opts: [["mask", "BALACLAVA"], ["bare", "NONE"]] },
+  { k: "flag", label: "FLAG PATCH", soldier: 1, opts: [["auto", "COUNTRY FLAG"], ["none", "NONE"]] },
   { k: "skin", label: "SKIN TONE", soldier: 1, opts: SOL_SKINS.map((c, i) => [String(i), "TONE " + (i + 1)]) },
   { k: "pistol", label: "PISTOL", opts: [["g17", "GLOCK 17"], ["m9", "M9"], ["p08", "P08 LUGER"]] },
   { k: "pskin", label: "PISTOL SKIN", opts: GUN_SKINS },
   { k: "rifle", label: "ASSAULT", opts: [["ak", "AK-47"], ["m4", "M4"], ["mp5", "MP5"], ["m870", "870 SHOTGUN"]] },
   { k: "rskin", label: "RIFLE SKIN", opts: GUN_SKINS }
 ];
-const LO_DEF = { char: "soldier", uniform: "black", swUni: "black", vest: "v6", vcol: "black", helmet: "helm", gear: "black", face: "mask", skin: "0", pistol: "g17", pskin: "orig", rifle: "ak", rskin: "orig" };
+const LO_DEF = { char: "soldier", army: "custom", flag: "auto", uniform: "black", swUni: "black", vest: "v6", vcol: "black", helmet: "helm", gear: "black", face: "mask", skin: "0", pistol: "g17", pskin: "orig", rifle: "ak", rskin: "orig" };
 let LO = (() => { let v = {}; try { v = JSON.parse(localStorage.getItem("llLoadout") || "{}") || {}; } catch (e) {}
   if (v.char === "swatc") { v.char = "swat"; v.swUni = "camo"; v.gear = "tan"; }       // older saves
   if (v.helmet === "helmt") { v.helmet = "helm"; v.gear = v.gear || "tan"; }
@@ -6283,7 +6401,8 @@ function swatPaintBody(cv, uni, gear) {
   const B = SWAT_PX.body_black.data, Cm = SWAT_PX.body_camo.data, M = SWAT_PX.cloth.data, VM = gear !== "black" && swatVest() ? SWAT_VEST.uvMask : null;
   const x = cv.getContext("2d"), img = x.createImageData(1024, 1024), o = img.data, U = SW_UNI[uni];
   let pat = null, pN = 256, col = null;
-  if (U && U.cam) { pat = cached("swPat" + U.cam.key, () => baCamoPx(U.cam.cols, U.cam.scale * 0.8, 256)); }
+  if (!U && ARMY_CAMO[uni]) { if (ARMY_CAMO[uni][1] === "solid") { _sRGB.set(ARMY_CAMO[uni][2][0]); col = [_sRGB.r * 255, _sRGB.g * 255, _sRGB.b * 255]; } else pat = cached("swArmy" + uni, () => { const d = armyCamoPx(uni, 256), o = new Uint8ClampedArray(256 * 256 * 3); for (let i = 0; i < 256 * 256; i++) { o[i * 3] = d[i * 4]; o[i * 3 + 1] = d[i * 4 + 1]; o[i * 3 + 2] = d[i * 4 + 2]; } return o; }); }
+  else if (U && U.cam) { pat = cached("swPat" + U.cam.key, () => baCamoPx(U.cam.cols, U.cam.scale * 0.8, 256)); }
   else if (U && U.tac) { const d = SWAT_PX["tac" + U.tac]; if (d) { pat = new Uint8ClampedArray(256 * 256 * 3); for (let i = 0; i < 256 * 256; i++) { pat[i * 3] = d.data[i * 4]; pat[i * 3 + 1] = d.data[i * 4 + 1]; pat[i * 3 + 2] = d.data[i * 4 + 2]; } } }
   else if (U && U.col) { _sRGB.set(U.col); col = [_sRGB.r * 255, _sRGB.g * 255, _sRGB.b * 255]; }
   let gc = null; if (VM) { _sRGB.set(GEAR_COL[gear]); gc = [_sRGB.r * 255, _sRGB.g * 255, _sRGB.b * 255]; }
@@ -6341,6 +6460,7 @@ function addRigid(sol, geo, mat, bone, armor) {
 }
 // uniforms: [shirt material, pants material, the first-person sleeve look]
 function loUniform(u) {
+  if (ARMY_CAMO[u]) { const A = ARMY_CAMO[u], m = A[1] === "solid" ? fabric(A[2][0], null) : armyFab(u); return [m, m, A[1] === "solid" ? { color: A[2][0] } : { army: u }]; }
   const f = c => fabric(c, null), cm = k => fabric(0, CAMO[k]);
   const tac = k => solMat("tacP" + k, () => new THREE.MeshStandardMaterial({ map: tacCamo(k), roughness: 0.93, normalMap: weaveTex, normalScale: new THREE.Vector2(0.75, 0.75) }));
   switch (u) {
@@ -6355,11 +6475,122 @@ function loUniform(u) {
     default: return [tac("des"), tac("des"), { tac: "des" }];
   }
 }
+// ---- country flag patches (velcro, on the upper sleeve: US flags reversed on the right shoulder, others on the left)
+const CAMO_FLAG = { marpatw: "us", marpatd: "us", ocp: "us", aor1: "us", aor2: "us", dcu: "us", mtp: "gb", dpm: "gb", fleckt: "de", tropen: "de", cce: "fr", daguet: "fr",
+  emr: "ru", emrd: "ru", flora: "ru", gorka: "ru", mm14: "ua", ttsko: "ua", cadtw: "ca", cadar: "ca", pantera: "pl", idf: "il", type07: "cn", type07d: "cn", jgsdf: "jp",
+  granite: "kr", dprk: "kp", india: "in", pak: "pk", amcu: "au", dpcu: "au", nzmcu: "nz", veget: "it", spain: "es", nfp: "nl", m90: "se", m98: "no", m05: "fi", m84: "dk",
+  taz90: "ch", vz95: "cz", jigsaw: "be", greek: "gr", turkey: "tr", iran: "ir", saudi: "sa", uae: "ae", egypt: "eg", iraq: "iq", brazil: "br", mexico: "mx", argent: "ar",
+  colomb: "co", safr: "za", nigeria: "ng", indo: "id", phil: "ph", vietnam: "vn", taiwan: "tw", serbia: "rs", croatia: "hr", georgia: "ge", romania: "ro", hungary: "hu", belarus: "by", kazakh: "kz" };
+function flagCode(L) { const p = ARMY_PRESETS.find(q => q[0] === L.army); return CAMO_FLAG[L.uniform] || (p && /^US /.test(p[1]) ? "us" : null); }
+function drawFlag(x, c, W, H) {
+  const hb = cols => cols.forEach((k, i) => { x.fillStyle = k; x.fillRect(0, H * i / cols.length, W, H / cols.length + 1); });
+  const vb = cols => cols.forEach((k, i) => { x.fillStyle = k; x.fillRect(W * i / cols.length, 0, W / cols.length + 1, H); });
+  const nordic = (bg, cr, inner) => { x.fillStyle = bg; x.fillRect(0, 0, W, H); x.fillStyle = cr; x.fillRect(W * 0.3, 0, W * 0.14, H); x.fillRect(0, H * 0.42, W, H * 0.16); if (inner) { x.fillStyle = inner; x.fillRect(W * 0.33, 0, W * 0.08, H); x.fillRect(0, H * 0.455, W, H * 0.09); } };
+  const star = (cx, cy, r, col, n = 5, rot = -Math.PI / 2) => { x.fillStyle = col; x.beginPath(); for (let i = 0; i < n * 2; i++) { const a = rot + i * Math.PI / n, rr2 = i % 2 ? r * 0.42 : r; x.lineTo(cx + Math.cos(a) * rr2, cy + Math.sin(a) * rr2); } x.closePath(); x.fill(); };
+  const disc = (cx, cy, r, col) => { x.fillStyle = col; x.beginPath(); x.arc(cx, cy, r, 0, TAU); x.fill(); };
+  const cres = (cx, cy, r, col, bg) => { disc(cx, cy, r, col); disc(cx + r * 0.25, cy, r * 0.8, bg); };
+  const ujack = (w, h) => { x.save(); x.beginPath(); x.rect(0, 0, w, h); x.clip(); x.fillStyle = "#012169"; x.fillRect(0, 0, w, h); x.lineWidth = h * 0.2; x.strokeStyle = "#fff"; x.beginPath(); x.moveTo(0, 0); x.lineTo(w, h); x.moveTo(w, 0); x.lineTo(0, h); x.stroke();
+    x.lineWidth = h * 0.07; x.strokeStyle = "#c8102e"; x.stroke(); x.fillStyle = "#fff"; x.fillRect(w * 0.42, 0, w * 0.16, h); x.fillRect(0, h * 0.37, w, h * 0.26); x.fillStyle = "#c8102e"; x.fillRect(w * 0.45, 0, w * 0.1, h); x.fillRect(0, h * 0.41, w, h * 0.18); x.restore(); };
+  switch (c) {
+    case "us": for (let i = 0; i < 13; i++) { x.fillStyle = i % 2 ? "#fff" : "#b22234"; x.fillRect(0, H * i / 13, W, H / 13 + 1); } x.fillStyle = "#3c3b6e"; x.fillRect(0, 0, W * 0.4, H * 7 / 13);
+      for (let r = 0; r < 5; r++) for (let k = 0; k < 6; k++) disc(W * 0.035 + k * W * 0.066 + (r % 2) * W * 0.03, H * 0.06 + r * H * 0.1, W * 0.012, "#fff"); break;
+    case "gb": ujack(W, H); break;
+    case "de": hb(["#000", "#dd0000", "#ffce00"]); break;
+    case "fr": vb(["#0055a4", "#fff", "#ef4135"]); break;
+    case "ru": hb(["#fff", "#0039a6", "#d52b1e"]); break;
+    case "ua": hb(["#0057b7", "#ffd700"]); break;
+    case "ca": vb(["#d80621", "#fff", "#fff", "#d80621"]); star(W / 2, H * 0.5, H * 0.3, "#d80621", 11); x.fillRect(W / 2 - 1.5, H * 0.6, 3, H * 0.22); break;
+    case "pl": hb(["#fff", "#dc143c"]); break;
+    case "il": x.fillStyle = "#fff"; x.fillRect(0, 0, W, H); x.fillStyle = "#0038b8"; x.fillRect(0, H * 0.1, W, H * 0.13); x.fillRect(0, H * 0.77, W, H * 0.13);
+      x.strokeStyle = "#0038b8"; x.lineWidth = 2.5; for (const s of [1, -1]) { x.beginPath(); for (let i = 0; i < 3; i++) { const a = s * -Math.PI / 2 + i * TAU / 3; x.lineTo(W / 2 + Math.cos(a) * H * 0.17, H / 2 + Math.sin(a) * H * 0.17); } x.closePath(); x.stroke(); } break;
+    case "cn": x.fillStyle = "#de2910"; x.fillRect(0, 0, W, H); star(W * 0.17, H * 0.27, H * 0.16, "#ffde00"); for (const [a, b] of [[.33, .1], [.4, .2], [.4, .35], [.33, .45]]) star(W * a, H * b, H * 0.05, "#ffde00"); break;
+    case "jp": x.fillStyle = "#fff"; x.fillRect(0, 0, W, H); disc(W / 2, H / 2, H * 0.3, "#bc002d"); break;
+    case "kr": x.fillStyle = "#fff"; x.fillRect(0, 0, W, H); disc(W / 2, H / 2, H * 0.25, "#0047a0"); x.save(); x.beginPath(); x.rect(0, 0, W, H / 2); x.clip(); disc(W / 2, H / 2, H * 0.25, "#cd2e3a"); x.restore();
+      x.fillStyle = "#000"; for (const [a, b] of [[.15, .2], [.85, .2], [.15, .8], [.85, .8]]) for (let k = 0; k < 3; k++) x.fillRect(W * a - 7, H * b - 7 + k * 5, 14, 3); break;
+    case "kp": hb(["#024fa2", "#fff", "#ed1c27", "#ed1c27", "#ed1c27", "#fff", "#024fa2"]); disc(W * 0.33, H / 2, H * 0.2, "#fff"); star(W * 0.33, H / 2, H * 0.19, "#ed1c27"); break;
+    case "in": hb(["#ff9933", "#fff", "#138808"]); x.strokeStyle = "#000080"; x.lineWidth = 2; x.beginPath(); x.arc(W / 2, H / 2, H * 0.13, 0, TAU); x.stroke(); break;
+    case "pk": x.fillStyle = "#01411c"; x.fillRect(0, 0, W, H); x.fillStyle = "#fff"; x.fillRect(0, 0, W * 0.25, H); cres(W * 0.62, H * 0.52, H * 0.28, "#fff", "#01411c"); star(W * 0.7, H * 0.38, H * 0.08, "#fff"); break;
+    case "au": case "nz": x.fillStyle = "#012169"; x.fillRect(0, 0, W, H); ujack(W / 2, H / 2); { const sc = c === "au" ? "#fff" : "#c8102e"; star(W * 0.25, H * 0.75, H * 0.12, "#fff", 7); for (const [a, b] of [[.75, .25], [.62, .5], [.88, .45], [.75, .82]]) star(W * a, H * b, H * 0.07, sc, c === "au" ? 7 : 5); } break;
+    case "it": vb(["#009246", "#fff", "#ce2b37"]); break;
+    case "es": hb(["#aa151b", "#f1bf00", "#f1bf00", "#aa151b"]); break;
+    case "nl": hb(["#ae1c28", "#fff", "#21468b"]); break;
+    case "se": nordic("#006aa7", "#fecc00"); break;
+    case "no": nordic("#ba0c2f", "#fff", "#00205b"); break;
+    case "fi": nordic("#fff", "#002f6c"); break;
+    case "dk": nordic("#c8102e", "#fff"); break;
+    case "ch": x.fillStyle = "#da291c"; x.fillRect(0, 0, W, H); x.fillStyle = "#fff"; x.fillRect(W / 2 - H * 0.08, H * 0.2, H * 0.16, H * 0.6); x.fillRect(W / 2 - H * 0.3, H * 0.42, H * 0.6, H * 0.16); break;
+    case "cz": hb(["#fff", "#d7141a"]); x.fillStyle = "#11457e"; x.beginPath(); x.moveTo(0, 0); x.lineTo(W * 0.5, H / 2); x.lineTo(0, H); x.fill(); break;
+    case "be": vb(["#000", "#fdda24", "#ef3340"]); break;
+    case "gr": for (let i = 0; i < 9; i++) { x.fillStyle = i % 2 ? "#fff" : "#0d5eaf"; x.fillRect(0, H * i / 9, W, H / 9 + 1); } x.fillStyle = "#0d5eaf"; x.fillRect(0, 0, H * 5 / 9, H * 5 / 9); x.fillStyle = "#fff"; x.fillRect(H * 2 / 9, 0, H / 9, H * 5 / 9); x.fillRect(0, H * 2 / 9, H * 5 / 9, H / 9); break;
+    case "tr": x.fillStyle = "#e30a17"; x.fillRect(0, 0, W, H); cres(W * 0.38, H / 2, H * 0.25, "#fff", "#e30a17"); star(W * 0.56, H / 2, H * 0.1, "#fff", 5, Math.PI); break;
+    case "ir": hb(["#239f40", "#fff", "#da0000"]); disc(W / 2, H / 2, H * 0.09, "#da0000"); break;
+    case "sa": x.fillStyle = "#006c35"; x.fillRect(0, 0, W, H); x.fillStyle = "#fff"; x.fillRect(W * 0.2, H * 0.66, W * 0.6, H * 0.04); for (let i = 0; i < 7; i++) x.fillRect(W * (0.22 + i * 0.08), H * 0.28, W * 0.05, H * 0.2); break;
+    case "ae": hb(["#00732f", "#fff", "#000"]); x.fillStyle = "#ff0000"; x.fillRect(0, 0, W * 0.25, H); break;
+    case "eg": hb(["#ce1126", "#fff", "#000"]); disc(W / 2, H / 2, H * 0.1, "#c09300"); break;
+    case "iq": hb(["#ce1126", "#fff", "#000"]); x.fillStyle = "#007a3d"; x.fillRect(W * 0.3, H * 0.44, W * 0.4, H * 0.1); break;
+    case "br": x.fillStyle = "#009c3b"; x.fillRect(0, 0, W, H); x.fillStyle = "#ffdf00"; x.beginPath(); x.moveTo(W * 0.08, H / 2); x.lineTo(W / 2, H * 0.1); x.lineTo(W * 0.92, H / 2); x.lineTo(W / 2, H * 0.9); x.fill(); disc(W / 2, H / 2, H * 0.24, "#002776"); x.fillStyle = "#fff"; x.fillRect(W * 0.34, H * 0.47, W * 0.32, H * 0.05); break;
+    case "mx": vb(["#006847", "#fff", "#ce1126"]); disc(W / 2, H / 2, H * 0.14, "#8c5a2b"); break;
+    case "ar": hb(["#74acdf", "#fff", "#74acdf"]); disc(W / 2, H / 2, H * 0.1, "#f6b40e"); break;
+    case "co": hb(["#fcd116", "#fcd116", "#003893", "#ce1126"]); break;
+    case "za": hb(["#e03c31", "#002395"]); x.strokeStyle = "#fff"; x.lineWidth = H * 0.32; x.beginPath(); x.moveTo(0, 0); x.lineTo(W * 0.4, H / 2); x.lineTo(0, H); x.moveTo(W * 0.4, H / 2); x.lineTo(W, H / 2); x.stroke();
+      x.strokeStyle = "#007749"; x.lineWidth = H * 0.2; x.stroke(); x.fillStyle = "#ffb612"; x.beginPath(); x.moveTo(0, H * 0.18); x.lineTo(W * 0.3, H / 2); x.lineTo(0, H * 0.82); x.fill(); x.fillStyle = "#000"; x.beginPath(); x.moveTo(0, H * 0.26); x.lineTo(W * 0.24, H / 2); x.lineTo(0, H * 0.74); x.fill(); break;
+    case "ng": vb(["#008751", "#fff", "#008751"]); break;
+    case "id": hb(["#ce1126", "#fff"]); break;
+    case "ph": hb(["#0038a8", "#ce1126"]); x.fillStyle = "#fff"; x.beginPath(); x.moveTo(0, 0); x.lineTo(W * 0.43, H / 2); x.lineTo(0, H); x.fill(); star(W * 0.14, H / 2, H * 0.12, "#fcd116", 8); break;
+    case "vn": x.fillStyle = "#da251d"; x.fillRect(0, 0, W, H); star(W / 2, H * 0.52, H * 0.3, "#ffff00"); break;
+    case "tw": x.fillStyle = "#fe0000"; x.fillRect(0, 0, W, H); x.fillStyle = "#000095"; x.fillRect(0, 0, W / 2, H / 2); star(W / 4, H / 4, H * 0.17, "#fff", 12); disc(W / 4, H / 4, H * 0.08, "#000095"); disc(W / 4, H / 4, H * 0.065, "#fff"); break;
+    case "rs": hb(["#c6363c", "#0c4076", "#fff"]); x.fillStyle = "#c6363c"; x.fillRect(W * 0.26, H * 0.25, W * 0.12, H * 0.42); break;
+    case "hr": hb(["#ff0000", "#fff", "#171796"]); for (let i = 0; i < 5; i++) for (let k = 0; k < 4; k++) { x.fillStyle = (i + k) % 2 ? "#fff" : "#ff0000"; x.fillRect(W * 0.42 + i * W * 0.032, H * 0.3 + k * W * 0.032, W * 0.032, W * 0.032); } break;
+    case "ge": x.fillStyle = "#fff"; x.fillRect(0, 0, W, H); x.fillStyle = "#ff0000"; x.fillRect(W * 0.44, 0, W * 0.12, H); x.fillRect(0, H * 0.41, W, H * 0.18);
+      for (const [a, b] of [[.22, .2], [.78, .2], [.22, .8], [.78, .8]]) { x.fillRect(W * a - 2, H * b - 7, 4, 14); x.fillRect(W * a - 7, H * b - 2, 14, 4); } break;
+    case "ro": vb(["#002b7f", "#fcd116", "#ce1126"]); break;
+    case "hu": hb(["#ce2939", "#fff", "#477050"]); break;
+    case "by": hb(["#c8313e", "#c8313e", "#4aa657"]); x.fillStyle = "#fff"; x.fillRect(0, 0, W * 0.12, H); x.fillStyle = "#c8313e"; for (let i = 0; i < 8; i++) x.fillRect(W * 0.03, H * (0.04 + i * 0.12), W * 0.06, H * 0.06); break;
+    case "kz": x.fillStyle = "#00afca"; x.fillRect(0, 0, W, H); disc(W / 2, H * 0.45, H * 0.17, "#fec50c"); x.fillStyle = "#fec50c"; x.fillRect(W * 0.04, H * 0.1, W * 0.05, H * 0.8); break;
+  }
+}
+function flagTex(code) {
+  return cached("flag" + code, () => {
+    const W = 128, H = 84, cv = document.createElement("canvas"); cv.width = W; cv.height = H; const x = cv.getContext("2d");
+    x.fillStyle = "#2b2b25"; x.fillRect(0, 0, W, H);                         // the patch's stitched border
+    x.save(); x.translate(5, 5); drawFlag(x, code, W - 10, H - 10); x.restore();
+    const im = x.getImageData(0, 0, W, H), d = im.data;                     // woven texture: slightly worn, a touch of grime
+    for (let i = 0; i < d.length; i += 4) { const p = i / 4, g = 0.84 + 0.1 * ((p % 2) ^ ((p / W | 0) % 2)) + Math.random() * 0.08; d[i] *= g; d[i + 1] *= g; d[i + 2] *= g * 0.97; }
+    x.putImageData(im, 0, 0);
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; return t;
+  });
+}
+// a flat patch sewn on the outside of the upper sleeve, in the model's bind pose, weighted like the sleeve under it
+// the same flag on the front of the vest (upper left chest, where carriers have their velcro ID panel) or on the shirt
+function addChestFlag(sol, code, geo) {
+  const P = (geo || SOL_GEO.shirt).attributes.position, cx = 8.5, cy = 138; let z = -1e9, v = new THREE.Vector3();
+  for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); if (Math.abs(v.x - cx) < 4.5 && Math.abs(v.y - cy) < 3 && v.z > z) z = v.z; }
+  if (z < -1e8) return null;
+  const hw = 4.3, hh = 2.8, zz = z + 0.35, g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute([cx - hw, cy - hh, zz, cx + hw, cy - hh, zz, cx + hw, cy + hh, zz, cx - hw, cy + hh, zz], 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2)); g.setIndex([0, 1, 2, 0, 2, 3]); g.computeVertexNormals();
+  const mat = solMat("flagM" + code, () => new THREE.MeshStandardMaterial({ map: flagTex(code), roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
+  const m = wearSkinned(sol, g, mat); m.userData.armor = false; m.castShadow = false; return m;
+}
+function addFlagPatch(sol, code) {
+  const right = code === "us", s = right ? -1 : 1, R = SOL_RIG, iu = SBN[right ? "upperarm_r" : "upperarm_l"], il = SBN[right ? "lowerarm_r" : "lowerarm_l"];
+  const A = R.BWP[iu], Bp = R.BWP[il], ax = new THREE.Vector3().subVectors(Bp, A), len = ax.length(); ax.normalize();
+  const c = A.clone().addScaledVector(ax, len * 0.3), n = new THREE.Vector3(s, 0, 0).addScaledVector(ax, -ax.x * s).normalize();
+  const fw = new THREE.Vector3(0, 0, 1).addScaledVector(ax, -ax.z).normalize();
+  let r = 5; const P = SOL_GEO.shirt.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).sub(c); if (Math.abs(v.dot(ax)) < 3 && Math.abs(v.dot(fw)) < 3) r = Math.max(r, v.dot(n)); }
+  const o = c.clone().addScaledVector(n, r + 0.3), up = ax.clone().negate(), w = new THREE.Vector3().crossVectors(up, n).normalize(), hw = 4.3, hh = 2.8;
+  const q = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => o.clone().addScaledVector(w, a * hw).addScaledVector(up, b * hh));
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(q.flatMap(p => p.toArray()), 3));
+  const U = right ? [1, 0, 0, 1] : [0, 1, 1, 0]; g.setAttribute("uv", new THREE.Float32BufferAttribute([U[0], 0, U[1], 0, U[2], 1, U[3], 1], 2)); g.setIndex([0, 1, 2, 0, 2, 3]); g.computeVertexNormals();
+  const mat = solMat("flagM" + code, () => new THREE.MeshStandardMaterial({ map: flagTex(code), roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
+  const m = wearSkinned(sol, g, mat); m.userData.armor = false; m.castShadow = false; return m;   // skinned like the sleeve under it, so it moves with the cloth
+}
 // the soldier kit for a loadout. fp: the first-person copy (no head / arms / headgear; the vest cut below the collar)
 function loKit(L, fp) {
   if (L.char !== "soldier") return { rig: SWAT_RIG, parts: { swat: swatMats(L.swUni, L.gear) } };
   const skin = SOL_SKINS[+L.skin] || SOL_SKINS[0], [shirt, pants] = loUniform(L.uniform), mask = L.face === "mask";
-  const boot = L.uniform === "desert" || L.uniform === "desdig" ? "#7a6146" : "#1b1a19";
+  const boot = L.uniform === "desert" || L.uniform === "desdig" || (ARMY_CAMO[L.uniform] && ARMY_CAMO[L.uniform][4]) ? "#7a6146" : "#1b1a19";
   const parts = { shirt, pants, boots: solMat("boot" + boot, () => new THREE.MeshStandardMaterial({ color: boot, roughness: 0.62, normalMap: poreTex, normalScale: new THREE.Vector2(0.3, 0.3) })) };
   if (!fp) {
     parts.head = mask ? [VM_MAT.mask, solEyes] : [solSkin(skin, true), solEyes];
@@ -6367,12 +6598,14 @@ function loKit(L, fp) {
     if (L.helmet === "cap") parts.cap = shirt;
   }
   const extra = sol => {
-    if (L.vest === "op") { const g = fp ? plCutGeo(skinLikeTorso(vmGeo("vest"))) : vmGeo("vest"); wearSkinned(sol, g, VM_MAT.vest); }
-    else if (L.vest === "swat") { const g0 = swatVestGeo(); if (g0) wearSkinned(sol, fp ? plCutGeo(skinLikeTorso(g0)) : g0, swatVestMat(L.gear)); }
-    else if (L.vest !== "none") { const g = fp ? plCutGeo(skinLikeTorso(baGeo(L.vest))) : baGeo(L.vest); wearSkinned(sol, g, baMat(L.vest, L.vcol === "orig" ? null : L.vcol)); }
+    let vg = null;
+    if (L.vest === "op") { vg = vmGeo("vest"); const g = fp ? plCutGeo(skinLikeTorso(vg)) : vg; wearSkinned(sol, g, VM_MAT.vest); }
+    else if (L.vest === "swat") { const g0 = swatVestGeo(); vg = g0; if (g0) wearSkinned(sol, fp ? plCutGeo(skinLikeTorso(g0)) : g0, swatVestMat(L.gear)); }
+    else if (L.vest !== "none") { vg = baGeo(L.vest); const g = fp ? plCutGeo(skinLikeTorso(vg)) : vg; wearSkinned(sol, g, baMat(L.vest, L.vcol === "orig" ? null : L.vcol)); }
     if (fp) return;
     if (L.helmet === "helm") addRigid(sol, helmGeo(), swatMats("black", L.gear)[1], "head", true);
     if (mask) addRigid(sol, vmGeo("mask"), VM_MAT.mask, VM_FIT.mask.bone, false);
+    const fc = L.flag !== "none" && flagCode(L); if (fc) { addFlagPatch(sol, fc); addChestFlag(sol, fc, vg); }
   };
   return { rig: fp ? PL_SOL_RIG : SOL_RIG, parts, skin, extra };
 }
@@ -6407,7 +6640,7 @@ function applyLoadout(boot) {
   // first-person sleeves match the uniform (SWAT: black)
   const su = LO.swUni, sl = LO.char === "soldier" ? loUniform(LO.uniform)[2] : su === "black" ? { color: "#2c2d31" } : su === "camo" ? { camo: CAMO.multicam }
     : su === "navy" ? { color: "#262d3d" } : su === "tan" ? { color: "#9c8862" } : loUniform(su)[2];
-  const map = sl.camo ? camoTex(sl.camo.cols, sl.camo.scale, sl.camo.key) : sl.tac ? tacCamo(sl.tac) : null;
+  const map = sl.army ? armyCamoTex(sl.army) : sl.camo ? camoTex(sl.camo.cols, sl.camo.scale, sl.camo.key) : sl.tac ? tacCamo(sl.tac) : null;
   const rep = map && cached("fpSl" + map.uuid, () => { const t = map.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 4); t.needsUpdate = true; return t; });
   for (const m of [M.sleeve, ...FP_SLEEVES]) { m.map = map ? (m === M.sleeve ? map : rep) : (m === M.sleeve ? fabricNoise : null); m.color.set(map ? "#ffffff" : sl.color === "#232427" ? "#2c2d31" : sl.color); m.needsUpdate = true; }
   // guns
@@ -6599,14 +6832,28 @@ function loDraw() {
     const val = r.opts.find(p => p[0] === LO[r.k]);
     const d = document.createElement("div"); d.className = "loRow" + (i === loSel ? " sel" : "");
     d.innerHTML = `<span class="k">${r.label}</span><button class="arr" data-d="-1">◀</button><span class="v">${val[1]}</span><button class="arr" data-d="1">▶</button>`;
-    d.addEventListener("click", e => { const b = e.target.closest(".arr"); loSel = i; if (b) loChange(i, +b.dataset.d); else if (e.target.classList.contains("v")) loChange(i, 1); else loDraw(); });
+    d.addEventListener("click", e => { const b = e.target.closest(".arr"); loSel = i; if (b) loChange(i, +b.dataset.d); else if (e.target.classList.contains("v")) { if (r.opts.length > 12) loPick(i); else loChange(i, 1); } else loDraw(); });
     box.appendChild(d);
   });
-  $("loName").textContent = LO.char === "soldier" ? "SOLDIER · CUSTOM" : "SWAT · CUSTOM";
+  const ap = ARMY_PRESETS.find(q => q[0] === LO.army); $("loName").textContent = (LO.char === "soldier" ? "SOLDIER · " : "SWAT · ") + (ap ? ap[1] : "CUSTOM");
+}
+// long lists (armies, camos): tap the value for a scrolling list to pick from
+function loPick(i) {
+  const r = LO_ROWS[i], old = document.getElementById("loPick"); if (old) old.remove();
+  const o = document.createElement("div"); o.id = "loPick";
+  o.style.cssText = "position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.86);overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 12px 40px;font:600 14px system-ui,sans-serif;color:#e8e8e8;touch-action:pan-y";
+  o.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><b style="letter-spacing:.1em">${r.label}</b><button data-x="1" style="font:700 16px system-ui;padding:10px 16px;background:#333;color:#fff;border:0;border-radius:8px">✕</button></div>`
+    + `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px">` + r.opts.map((p, j) => { const cam = r.k === "army" ? (ARMY_PRESETS.find(q => q[0] === p[0]) || [])[2] : p[0], A = ARMY_CAMO[cam];
+      const sw = A ? (A[1] === "solid" ? `background:${A[2][0]}` : `background:linear-gradient(135deg,${A[2].join(",")})`) : "background:#2a2a2a";
+      return `<button data-j="${j}" style="min-height:52px;text-align:left;padding:8px 10px;border-radius:8px;border:2px solid ${p[0] === LO[r.k] ? "#ffd75e" : "#444"};background:#1c1c1c;color:#eee;font:600 12px system-ui;display:flex;gap:8px;align-items:center"><span style="flex:0 0 26px;height:26px;border-radius:5px;${sw}"></span>${p[1]}</button>`; }).join("") + "</div>";
+  o.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; o.remove(); if (b.dataset.j !== undefined) { const j = +b.dataset.j, c = r.opts.findIndex(p => p[0] === LO[r.k]); loSel = i; if (j !== c) loChange(i, j - c); else loDraw(); } });
+  document.body.appendChild(o);
 }
 function loChange(i, d) {
   const r = LO_ROWS[i]; if (!loRowOn(r)) return;
   const j = r.opts.findIndex(p => p[0] === LO[r.k]); LO[r.k] = r.opts[(j + d + r.opts.length) % r.opts.length][0];
+  if (r.k === "army" && LO.army !== "custom") { const p = ARMY_PRESETS.find(q => q[0] === LO.army); if (p) { LO.uniform = p[2]; LO.swUni = ARMY_CAMO[p[2]] || SW_UNI[p[2]] ? p[2] : LO.swUni; LO.vcol = p[3]; LO.gear = p[4]; LO.helmet = p[5]; LO.face = p[6]; if (LO.vest === "none") LO.vest = "v5"; } }
+  else if (["uniform", "swUni", "vest", "vcol", "helmet", "gear", "face"].includes(r.k)) LO.army = "custom";   // changed by hand
   saveLO(); SFX.cloth && SFX.cloth(0.35);
   if (r.k === "rifle" || r.k === "pistol") loStartAnim(r.k);
   else if (r.k === "rskin" || r.k === "pskin") { const g = r.k === "rskin" ? loGun : loPistol, list = []; g.traverse(x => { if (x.isMesh && x.visible) list.push(x); }); skinGun(list, LO[r.k]); if (r.k === "rskin") loStartAnim("inspect"); }
@@ -7262,7 +7509,7 @@ requestAnimationFrame(loop);
 // while you're on the menu: build the loadout stage and compile its shaders in the background, so PLAY opens it at once
 setTimeout(() => { try { if (state === "menu") { loBuildPreview(); if (PAR_COMPILE) renderer.compileAsync(loScene, loCam).catch(() => {}); else renderer.compile(loScene, loCam); } } catch (e) { console.warn("loadout warm-up", e); } }, 600);
 
-window.__bc = { THREE, screamBufs, playScream, get AC() { return AC; }, m870, shellGeo, shellMat, GR, grArms, grHeld, GR_GRIP, GRP, GR_T, grenadeStart, grenadeRelease, grenadeCycle, get grLive() { return GR.live; }, CLOUD, smokeBlocks, HGRIP, get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, get loGun() { return loGun; }, get loPistol() { return loPistol; }, loSwapGun, LO, LO_ROWS, openLoadout, loChange, get loAnim() { return loAnim; }, loBuildPreview, get loScene() { return loScene; }, VM_FIT, VM_GEO, SOL_GEO, SOL_RIG, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, playerHit, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
+window.__bc = { THREE, flagTex, CAMO_FLAG, screamBufs, playScream, get AC() { return AC; }, m870, shellGeo, shellMat, GR, grArms, grHeld, GR_GRIP, GRP, GR_T, grenadeStart, grenadeRelease, grenadeCycle, get grLive() { return GR.live; }, CLOUD, smokeBlocks, HGRIP, get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, get loGun() { return loGun; }, get loPistol() { return loPistol; }, loSwapGun, LO, LO_ROWS, openLoadout, loChange, get loAnim() { return loAnim; }, loBuildPreview, get loScene() { return loScene; }, VM_FIT, VM_GEO, SOL_GEO, SOL_RIG, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, playerHit, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
   wallHoles, audio: { get AC() { return AC; }, shotBuf, shotBufs, foleySet, foleyBufs, FOLEY }, setFx(v) { fx = v; } };
 </script>
 <script type="text/plain" id="cannon-lib">/* cannon-es 0.20.0 (MIT License, Copyright (c) 2015 cannon.js Authors, pmndrs) */
