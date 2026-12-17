@@ -96,6 +96,15 @@
     padding: max(18px, env(safe-area-inset-top)) 18px max(18px, env(safe-area-inset-bottom)); text-align: center;
     background: radial-gradient(ellipse at center, rgba(8,10,14,.55), rgba(4,5,8,.88)); overflow-y: auto; }
   .overlay { justify-content: safe center; } .overlay > * { flex-shrink: 0; }
+  /* killed: the body cam's feed drops - a burst of static, then a black screen glitching */
+  #camLost { position: fixed; inset: 0; z-index: 19; background: #000; display: none; overflow: hidden; pointer-events: none; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  #camLost.on { display: block; }
+  #camLost canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+  #camLost .cl { position: absolute; left: 0; right: 0; top: 20%; text-align: center; color: #e8e8e8; font-weight: 800; letter-spacing: .14em;
+    font-size: clamp(22px, 6.2vw, 48px); text-shadow: -3px 0 rgba(255,0,60,.75), 3px 0 rgba(0,220,255,.75); }
+  #camLost .cs { position: absolute; left: 0; right: 0; top: calc(20% + clamp(34px, 9vw, 62px)); text-align: center; color: #9a9a9a; font-size: clamp(11px, 2.6vw, 15px); letter-spacing: .3em; }
+  #camLost .ct { position: absolute; left: max(14px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top)); color: #bbb; font-size: 13px; letter-spacing: .08em; }
+  #deadScr { background: transparent; justify-content: flex-end; padding-bottom: max(26px, env(safe-area-inset-bottom)); }
   .title { font-size: clamp(30px, 8vw, 56px); font-weight: 900; letter-spacing: .06em; line-height: 1; text-shadow: 0 3px 18px rgba(0,0,0,.6); }
   .title span { color: #ff3030; }
   .sub { opacity: .85; font-size: 15px; max-width: 520px; line-height: 1.4; }
@@ -215,8 +224,8 @@
   <div class="hint">🎮 D-pad to choose, <b>A</b> to select, <b>B</b>/<b>Start</b> to resume</div>
 </div>
 
+<div id="camLost"><canvas id="clNoise" width="160" height="90"></canvas><div class="ct" id="clTime"></div><div class="cl" id="clText">CAMERA DISCONNECTED</div><div class="cs" id="clSub">NO SIGNAL</div></div>
 <div class="overlay hidden" id="deadScr">
-  <div class="title" style="font-size:44px;color:#ff3b30">YOU DIED</div>
   <button class="btn" id="respawnBtn">RESPAWN</button>
   <a class="btn alt" href="../">← GAMES</a>
   <div class="hint">🎮 <b>A</b> to respawn · turn off <b>DIE TO NPCs</b> in the pause menu to be unkillable</div>
@@ -3019,12 +3028,54 @@ function playerDie() {
   W.trigHeld = W.padTrig = false; if (W.reloading) W.reloading = false;
   document.body.classList.remove("playing"); SFX.thud(1); SFX.flesh(1);
   if (document.pointerLockElement) document.exitPointerLock?.();
+  camLostStart();
   setTimeout(() => { if (state === "dead") { $("deadScr").classList.remove("hidden"); setFocus(0); } }, 1400);
+}
+// ---- killed: no fall, the body cam just loses its feed. A hard flash of static, the sound cut with a crackle,
+// then black with the "CAMERA DISCONNECTED" card glitching - tearing, RGB split, dropouts, the odd burst of snow
+const CL = { t0: 0, raf: 0 };
+function camLostStart() {
+  const el = $("camLost"); el.classList.add("on"); CL.t0 = performance.now();
+  const d = new Date(); $("clTime").textContent = "● REC  " + d.toISOString().slice(0, 10) + " " + d.toTimeString().slice(0, 8) + "   UNIT 4471";
+  if (AC) {   // the feed's audio: a crackle of static, then nothing (the world goes quiet)
+    const t = AC.currentTime; master.gain.cancelScheduledValues(t); master.gain.setValueAtTime(master.gain.value, t); master.gain.linearRampToValueAtTime(0.0001, t + 0.06);
+    const src = AC.createBufferSource(); src.buffer = noiseBuf; const bp = AC.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 2400; bp.Q.value = 0.6;
+    const g = AC.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.5, t + 0.01); g.gain.setValueAtTime(0.5, t + 0.28); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+    src.connect(bp); bp.connect(g); g.connect(earLP); src.start(t); src.stop(t + 0.45);
+    const o = AC.createOscillator(); o.type = "square"; o.frequency.value = 1000; const og = AC.createGain(); og.gain.setValueAtTime(0.0001, t + 0.42); og.gain.linearRampToValueAtTime(0.03, t + 0.43); og.gain.setValueAtTime(0.03, t + 0.6); og.gain.linearRampToValueAtTime(0.0001, t + 0.61);
+    o.connect(og); og.connect(earLP); o.start(t + 0.4); o.stop(t + 0.65);
+  }
+  cancelAnimationFrame(CL.raf); CL.raf = requestAnimationFrame(camLostTick);
+}
+function camLostStop() { $("camLost").classList.remove("on"); cancelAnimationFrame(CL.raf);
+  if (AC) { const t = AC.currentTime; master.gain.cancelScheduledValues(t); master.gain.setValueAtTime(0.0001, t); master.gain.linearRampToValueAtTime(0.85, t + 0.25); } }
+function camLostTick() {
+  if (state !== "dead") { camLostStop(); return; }
+  const el = $("camLost"), cv = $("clNoise"), g = cv.getContext("2d"), t = (performance.now() - CL.t0) / 1000;
+  const W_ = cv.width, H_ = cv.height, img = g.createImageData(W_, H_), d = img.data;
+  // static: full and bright for the first instant, then black with rare snow bursts and rolling bars
+  const burst = t < 0.32 ? 1 - t / 0.32 * 0.35 : Math.random() < 0.035 ? rr(0.25, 0.6) : 0;
+  const bar = (t * 0.35) % 1.3 - 0.15;
+  for (let y = 0; y < H_; y++) {
+    const yy = y / H_, band = Math.abs(yy - bar) < 0.04 ? 0.18 : 0, tear = Math.random() < (burst ? 0.3 : 0.015) ? rr(0.2, 0.7) : 0;
+    for (let x = 0; x < W_; x++) { const i = (y * W_ + x) * 4, v = Math.random() * 255 * Math.min(1, burst + band + tear * Math.random()); d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
+  }
+  g.putImageData(img, 0, 0);
+  // the card: shows once the static dies down, then jitters, splits and drops out now and then
+  const txt = $("clText"), sub = $("clSub"), on = t > 0.3 && Math.random() > 0.04;
+  const j = Math.random() < 0.12 ? rr(-14, 14) : rr(-1.5, 1.5), sp = Math.random() < 0.1 ? rr(4, 10) : 3;
+  txt.style.opacity = sub.style.opacity = on ? (Math.random() < 0.08 ? 0.4 : 1) : 0;
+  txt.style.transform = `translateX(${j}px) skewX(${Math.random() < 0.06 ? rr(-12, 12) : 0}deg)`;
+  txt.style.textShadow = `${-sp}px 0 rgba(255,0,60,.75), ${sp}px 0 rgba(0,220,255,.75)`;
+  txt.style.clipPath = Math.random() < 0.07 ? `inset(${rr(0, 40)}% 0 ${rr(0, 40)}% 0)` : "none";
+  sub.textContent = Math.floor(t * 2) % 2 ? "NO SIGNAL" : "NO SIGNAL _";
+  $("clTime").style.opacity = t > 0.3 && Math.random() > 0.05 ? 0.85 : 0;
+  CL.raf = requestAnimationFrame(camLostTick);
 }
 function respawn() {
   if (state !== "dead") return;
   grReset();
-  $("deadScr").classList.add("hidden");
+  $("deadScr").classList.add("hidden"); camLostStop();
   life.hp = 100; life.deadT = -1; life.flash = 0; life.safeUntil = timeNow + 3; life.down = 0; updateHP();
   player.pos.set(0, 0, 0); player.vy = 0; player.yaw = 0; player.pitch = 0;
   W.mag = W.cap; updateAmmo(); lastPlayerShot = -99;
@@ -5788,10 +5839,7 @@ function step(dt) {
     camera.position.y -= 0.22 * buckle + 0.07 * step; camera.rotation.z += 0.05 * buckle + 0.03 * step; camera.rotation.x -= 0.04 * buckle;
   }
   camera.rotation.z -= lth * 0.45;
-  if (state === "dead") {   // you go down: the camera drops to the floor and rolls onto its side
-    life.deadT += dt; const k = smooth(clamp(life.deadT / 0.9, 0, 1));
-    camera.position.y = lerp(camera.position.y, player.pos.y + 0.18, k); camera.rotation.z += 1.35 * k * life.side; camera.rotation.x += 0.3 * k;
-  }
+  if (state === "dead") life.deadT += dt;   // no fall: the feed has gone (see camLostTick)
   vm.visible = state !== "dead";
   updatePlayerBody(dt, lth);
   if (life.down) life.downT += dt;   // shot in the leg: you limp on it (no bleeding out)
