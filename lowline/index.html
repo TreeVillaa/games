@@ -931,14 +931,14 @@ function loadScreams() {
   SCREAM_MP3.forEach((b64, i) => { const bin = atob(b64), u8 = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
     const ok = buf => { screamBufs[i] = buf; }, p = AC.decodeAudioData(u8.buffer, ok, () => {}); if (p && p.catch) p.catch(() => {}); });
 }
-function playScream(npc, v) {
+function playScream(npc, v, ground) {
   if (!AC) return; loadScreams();
-  const long = v >= 0.8 && Math.random() < 0.55, pool = SCREAM_MP3.map((_, i) => i).filter(i => screamBufs[i] && SCREAM_LONG[i] === long);
+  const long = ground ? Math.random() < 0.7 : v >= 0.8 && Math.random() < 0.55, pool = SCREAM_MP3.map((_, i) => i).filter(i => screamBufs[i] && SCREAM_LONG[i] === long);
   if (!pool.length) return;
   let k = pool[(Math.random() * pool.length) | 0]; if (k === screamLast && pool.length > 1) k = pool[(pool.indexOf(k) + 1) % pool.length]; screamLast = k;
   stopScream(npc, 0.03);
   const d = npc.pos.distanceTo(player.pos), t = AC.currentTime;
-  const src = AC.createBufferSource(); src.buffer = screamBufs[k]; src.playbackRate.value = npc.voicePitch * (npc.look && npc.look.female ? 1.22 : 1) * rr(0.97, 1.03);
+  const src = AC.createBufferSource(); src.buffer = screamBufs[k]; src.playbackRate.value = npc.voicePitch * (npc.look && npc.look.female ? 1.22 : 1) * rr(0.97, 1.03) * (ground ? 0.93 + 0.07 * Math.min(1, v) : 1);   // weaker as he fades
   const g = AC.createGain(); g.gain.value = clamp(5 / (d + 2), 0.07, 1) * v * 0.9;
   const lp = AC.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = clamp(16000 - d * 450, 3500, 16000);   // farther away: duller
   src.connect(lp); lp.connect(g); g.connect(master); const r = AC.createGain(); r.gain.value = 0.1 + Math.min(0.35, d * 0.02); g.connect(r); r.connect(revIn);
@@ -3346,11 +3346,8 @@ class NPC {
       if (t > 3) { this.downInfo = r; this.react = null; this.pendingDown = "foot"; }
     }
   }
-  voice(v = 1) {
-    return;   // pain voices removed
-    const d = this.pos.distanceTo(player.pos);
-    SFX.groan(clamp(4 / (d + 1), 0.06, 1) * v, this.look.female ? 1.75 : rr(0.9, 1.1), rr(0.8, 1.3));
-  }
+  // on the ground and still alive: he keeps screaming, one cry after another, until he's dead
+  voice(v = 1) { if ((this.alive || this.hurt) && !this._scr) playScream(this, v, true); }
   hit(hp, dir, part, weak, armor) {
     const z = hitZone(this, part, hp), wasDown = !!this.down;
     { const d = Math.hypot(player.pos.x - this.pos.x, player.pos.z - this.pos.z), e = d * 0.06 + (weak ? 1.5 : 0); this.alertTo(player.pos.x + rr(-e, e), player.pos.z + rr(-e, e), rr(0.4, 0.9)); this.ai.aw = Math.max(this.ai.aw, 0.7); }
@@ -3549,11 +3546,11 @@ class NPC {
         if (m < 0.8 && R.bodies[B.CH].position.y < 0.55 * this.s) { this.startCrawl(); return; }
       }
       const act = h.t < 14 ? 1 : Math.max(0, 1 - (h.t - 14) / 5);
-      if (act <= 0) this.hurt = null;
+      if (act <= 0) { this.hurt = null; stopScream(this, 0.4); }
       else {
         poseRel(flatL(this.writhePose(h), this._fl), R.rel);
         R.str.fill(0.32 * act * smooth(h.t / 0.6)); R.str[J_NECK] = 0.5 * act;
-        h.groanT -= dt; if (h.groanT <= 0) { h.groanT = rr(1.4, 3.2) / Math.max(act, 0.3); this.voice(act * rr(0.6, 1)); }
+        if (!this._scr) { h.groanT -= dt; if (h.groanT <= 0) { h.groanT = rr(0.25, 1.1) / Math.max(act, 0.3); this.voice(act * rr(0.65, 1)); } }
       }
       R.setMuscles(8);
     } else {
@@ -4312,6 +4309,7 @@ class NPC {
     }
     const fx = D.sees ? player.pos.x : ai.lkp.x, fz = D.sees ? player.pos.z : ai.lkp.z, fy = D.sees ? player.pos.y : 0;
     const toP = Math.atan2(fx - this.pos.x, fz - this.pos.z);
+    if (!this._scr) { D.groanT -= dt; if (D.groanT <= 0) { D.groanT = D.phase === "crawl" ? rr(0.4, 1.6) : rr(1.2, 3); this.voice(rr(0.6, 0.85)); } }   // still screaming, crawling or shooting
     if (D.phase === "crawl") {
       if (settled && dt > 0) {
         const off = wrapA(toP + Math.PI - this.yaw);
@@ -4320,7 +4318,6 @@ class NPC {
         D.u = (D.u + dt * f) % 1;
         const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), nx = this.pos.x + fx * v * dt, nz = this.pos.z + fz * v * dt;
         if (!insideProp(nx + fx * 0.7, nz + fz * 0.7, 0.15)) { this.pos.x = nx; this.pos.z = nz; } else D.t = Math.max(D.t, D.dur);
-        D.groanT -= dt; if (D.groanT <= 0) { D.groanT = rr(2.5, 5); this.scream(0.4); }
       }
       if (D.prone) this.crawlProne(L, D.u); else this.crawlSupine(L, D.u);
       if (settled && D.t > D.dur) { this.writeTP(); this.startAim(); return; }
