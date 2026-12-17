@@ -206,7 +206,7 @@
     <div id="loName">SOLDIER · CUSTOM</div>
     <div id="loRows"></div>
     <div id="loBtns"><button id="loBack">◀ BACK</button><button id="loGo">DEPLOY ▶</button></div>
-    <div id="loHint">👆 tap ◀ ▶ to change · 🎮 <b>D-pad ↑↓</b> choose, <b>←→</b> change, <b>A</b> deploy, <b>B</b> back</div>
+    <div id="loHint">👆 tap ◀ ▶ to change · drag the soldier to turn him · 🎮 <b>D-pad ↑↓</b> choose, <b>←→</b> change, <b>A</b> deploy, <b>B</b> back</div>
   </div>
   <div id="loStamp">BODY CAM X-41<br>UNIT 4471 · STAGING</div>
 </div>
@@ -5015,6 +5015,7 @@ function pollPad(dt) {
     const sx = Math.abs(out.mx) > 0.6 ? Math.sign(out.mx) : 0, sy = Math.abs(out.my) > 0.6 ? Math.sign(out.my) : 0;
     if (sy && sy !== loStick.y) loMove(sy); if (sx && sx !== loStick.x) loChange(loSel, sx);
     loStick.x = sx; loStick.y = sy;
+    if (out.lx) { loSpin += out.lx * 3 * dt; loSpinV = 0; }   // right stick turns the character
     if (pressed(0) || pressed(9)) loDeploy(); else if (pressed(1)) loBack();
   } else if (state === "play") {
     if (pressed(0) || pressed(7)) { initAudio(); fire(); }
@@ -6815,9 +6816,18 @@ const HGRIP = { akR: { fd: [0.94, -0.26, -0.16], pn: [0, 0, -1], w: [-0.112, 0.0
 const _hw = [0, 0, 0], hgLerp = (a, b, k) => { for (let i = 0; i < 3; i++) _hw[i] = a[i] + (b[i] - a[i]) * k; return _hw; };
 const hgW = (G, F, U, X, w, o) => o.copy(G).addScaledVector(F, w[0]).addScaledVector(U, w[1]).addScaledVector(X, w[2]);
 const LO_POSE = { curl: 1.1, cax: [0, 0, 1], caxS: [1, 0, 0], palm: 0.06, cflip: 1, yaw: 0.25, rh: [-0.3, 1.32, 0.19], gf: [0.04, 1, 0.1], gu: [0.3, 0, -1], lhK: 0.22, re: [-0.9, -0.5, -0.3], le: [0.6, -0.8, 0.2], head: -0.2 };
+// drag the character on the loadout screen (finger or mouse) to turn him round; let go mid-swipe and he keeps spinning a little
+let loSpin = 0, loSpinV = 0, loDrag = null;
+{ const el = window, inUI = t => t.closest && t.closest("#loPanel, button, #loPick");   // the overlay lets touches through to the canvas, so listen on the window
+  el.addEventListener("pointerdown", e => { if (state !== "loadout" || inUI(e.target)) return; loDrag = { id: e.pointerId, x: e.clientX, t: performance.now() }; loSpinV = 0; });
+  el.addEventListener("pointermove", e => { if (!loDrag || e.pointerId !== loDrag.id) return; const dx = e.clientX - loDrag.x, now = performance.now(), dts = Math.max(0.008, (now - loDrag.t) / 1000);
+    const a = dx * 0.011; loSpin += a; loSpinV = loSpinV * 0.5 + (a / dts) * 0.5; loDrag.x = e.clientX; loDrag.t = now; });
+  const up = e => { if (loDrag && e.pointerId === loDrag.id) { if (performance.now() - loDrag.t > 90) loSpinV = 0; loDrag = null; } };
+  el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up); }
 function loPose(dt) {
   const B = loPV, L = B.L, t = (loT += dt), Q = LO_POSE;
-  B.yaw = Q.yaw; const c = Math.cos(B.yaw), s = Math.sin(B.yaw);
+  if (!loDrag) { loSpin += loSpinV * dt; loSpinV *= Math.exp(-dt * 3.5); }   // a flick keeps him turning a moment
+  B.yaw = Q.yaw + loSpin; const c = Math.cos(B.yaw), s = Math.sin(B.yaw);
   for (let i = 0; i < NP; i++) L[i].set(REST[i][0], REST[i][1], REST[i][2]);
   B.stancePose(dt);
   const br = Math.sin(t * 1.6) * 0.006; for (const i of UPPER) L[i].y += br * (L[i].y - 0.9) * 1.5;
