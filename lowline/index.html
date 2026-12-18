@@ -1724,11 +1724,56 @@ const fabricNoise = (() => {
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const v = 200 + (fbm(x / 9, y / 9, 3, N / 9) - 0.5) * 90 + (hash2(x, y + 3) - 0.5) * 30, i = (y * N + x) * 4; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
   return texFromData(d, N, true, 5);
 })();
+// ---- realistic uniform cloth: woven ripstop with crumple and fold relief, a soft fabric sheen, and wear that follows
+// the body (dust and mud up the boots and shins, grubby knees and elbows, a darker, greasier seat and cuffs, faded
+// shoulders), in the model's bind-pose space (cm), so it's the same on every uniform colour and pattern.
+const clothNrm = (() => {
+  const N = 512, H = new Float32Array(N * N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const wv = Math.sin(x * TAU / 4) * ((y >> 1) & 1 ? 1 : -1) + Math.sin(y * TAU / 4) * ((x >> 1) & 1 ? 1 : -1);   // plain weave
+    const rs = (x % 26 < 2 ? 1 : 0) + (y % 26 < 2 ? 1 : 0);                                                         // ripstop grid threads
+    const u = x / N, v = y / N, n1 = fbm(u * 5, v * 5, 4, 5), n2 = fbm(u * 3 + 7.3, v * 9 + 1.1, 3, 3);
+    const cr = (1 - Math.abs(n1 * 2 - 1)) * 2.4 + (1 - Math.abs(n2 * 2 - 1)) * 1.6;                                // crumples and soft creases
+    H[y * N + x] = wv * 0.22 + rs * 0.35 + cr * 5 + (hash2(x, y + 77) - 0.5) * 0.3;
+  }
+  return texFromData(heightToNormal(H, N, 0.55), N, false, 3);
+})();
+const CLOTH_GLSL_V = "varying vec3 vBind;\n";
+const CLOTH_GLSL_F = `varying vec3 vBind;
+float clH(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+float clN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(clH(i), clH(i + vec3(1,0,0)), f.x), mix(clH(i + vec3(0,1,0)), clH(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(clH(i + vec3(0,0,1)), clH(i + vec3(1,0,1)), f.x), mix(clH(i + vec3(0,1,1)), clH(i + vec3(1,1,1)), f.x), f.y), f.z); }
+`;
+function clothMat(o) {
+  const col = new THREE.Color(o.color ?? 0xffffff), sh = col.clone().lerp(new THREE.Color(0xd8d4c8), 0.3).multiplyScalar(0.13);
+  const m = new THREE.MeshPhysicalMaterial({ color: col, map: o.map || fabricNoise, roughness: o.roughness ?? 0.94, metalness: 0,
+    normalMap: clothNrm, normalScale: new THREE.Vector2(0.85, 0.85), sheen: 0.8, sheenRoughness: 0.7, sheenColor: sh });
+  m.onBeforeCompile = s => {
+    s.vertexShader = CLOTH_GLSL_V + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vBind = position;");
+    s.fragmentShader = CLOTH_GLSL_F + s.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
+      { vec3 p = vBind; float y = p.y;
+        float mott = clN(p * 0.09) * 0.6 + clN(p * 0.31) * 0.4;                                    // uneven fading and grime
+        float mud = smoothstep(48.0, 8.0, y + (mott - 0.5) * 18.0);                                 // dust and mud up the legs
+        float knee = exp(-pow((y - 50.0) / 7.0, 2.0)) * step(0.0, p.z) * 0.8;                       // knees, front
+        float seat = exp(-pow((y - 92.0) / 9.0, 2.0)) * step(p.z, -2.0) * 0.5;                      // seat
+        float elb = exp(-pow((abs(p.x) - 33.0) / 6.0, 2.0)) * exp(-pow((y - 127.0) / 8.0, 2.0)) * 0.6;   // elbows (A-pose)
+        float fade = smoothstep(135.0, 152.0, y) * 0.5;                                             // sun-faded shoulders
+        float dirt = clamp(mud * (0.55 + 0.45 * mott) + (knee + seat + elb) * (0.35 + 0.65 * mott), 0.0, 1.0);
+        vec3 mudC = vec3(0.32, 0.27, 0.2) * (0.7 + 0.3 * mott);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.62 + mudC * 0.16, dirt * 0.5);
+        diffuseColor.rgb *= 0.9 + 0.2 * mott;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))) * 1.12 + 0.015, fade * 0.12); }`)
+      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n roughnessFactor = clamp(roughnessFactor + 0.04 * (clN(vBind * 0.2) - 0.5), 0.0, 1.0);");
+  };
+  m.customProgramCacheKey = () => "cloth1";
+  return m;
+}
 const solMatCache = new Map();
 function solMat(key, make) { if (!solMatCache.has(key)) solMatCache.set(key, make()); return solMatCache.get(key); }
 function fabric(col, camo, rough = 0.92, ns = 0.7) {
   const key = "fab" + col + (camo ? camo.key : "");
-  return solMat(key, () => new THREE.MeshStandardMaterial({ color: camo ? 0xffffff : col, map: camo ? camoTex(camo.cols, camo.scale, camo.key) : fabricNoise, roughness: rough, normalMap: weaveTex, normalScale: new THREE.Vector2(ns, ns) }));
+  return solMat(key, () => clothMat({ color: camo ? 0xffffff : col, map: camo ? camoTex(camo.cols, camo.scale, camo.key) : fabricNoise, roughness: Math.min(1, rough + 0.02) }));
 }
 const CAMO = {
   woodland: { key: "wd", cols: ["#5b5b3a", "#2f3a25", "#6e5a3c", "#1a1a16"], scale: 22 },
@@ -1883,7 +1928,7 @@ function tacCamo(k) {
 }
 function tacKit(k) {
   const skin = pick(["#e3b796", "#d29d78", "#f0c9a8", "#c48f66"]), desert = k === "des";
-  const pants = solMat("tacP" + k, () => new THREE.MeshStandardMaterial({ map: tacCamo(k), roughness: 0.93, normalMap: weaveTex, normalScale: new THREE.Vector2(0.75, 0.75) }));
+  const pants = solMat("tacP" + k, () => clothMat({ map: tacCamo(k) }));
   const shirt = solMat("tacS" + k, () => new THREE.MeshStandardMaterial({ color: desert ? "#a08a64" : "#dcdad4", roughness: 0.95, normalMap: weaveTex, normalScale: new THREE.Vector2(0.5, 0.5) }));
   const boots = solMat("tacB", () => new THREE.MeshStandardMaterial({ color: "#a88b62", roughness: 0.8, normalMap: poreTex, normalScale: new THREE.Vector2(0.35, 0.35) }));
   return { parts: { head: [solSkin(skin, true), solEyes], shirt, pants, boots, arms: solSkin(skin, false) }, skin };
@@ -2136,7 +2181,7 @@ const BA_LOADOUTS = [
 ];
 function armorKit(L) {
   const skin = pick(SOL_SKINS), f = a => typeof a === "string" ? fabric(a, null) : fabric(a[0] || "#ffffff", a[1]);
-  const pants = L.pants === "tacdes" ? solMat("tacPdes", () => new THREE.MeshStandardMaterial({ map: tacCamo("des"), roughness: 0.93, normalMap: weaveTex, normalScale: new THREE.Vector2(0.75, 0.75) })) : f(L.pants);
+  const pants = L.pants === "tacdes" ? solMat("tacPdes", () => clothMat({ map: tacCamo("des") })) : f(L.pants);
   const dark = L.mask || L.sc === "black", boot = L.v === "vls" || L.sc === "tan" ? "#7a6146" : dark ? "#1b1a19" : "#3a2e22";
   const parts = { head: L.mask ? [VM_MAT.mask, solEyes] : [solSkin(skin, true), solEyes], shirt: f(L.shirt), pants,
     boots: solMat("boot" + boot, () => new THREE.MeshStandardMaterial({ color: boot, roughness: 0.62, normalMap: poreTex, normalScale: new THREE.Vector2(0.3, 0.3) })),
@@ -6319,7 +6364,7 @@ function armyCamoPx(key, N = 256) {
   return d;
 }
 function armyCamoTex(key) { return cached("army" + key, () => texFromData(armyCamoPx(key), 256, true, 3)); }
-function armyFab(key) { return solMat("armyFab" + key, () => new THREE.MeshStandardMaterial({ color: 0xc4c4c4, map: armyCamoTex(key), roughness: 0.92, normalMap: weaveTex, normalScale: new THREE.Vector2(0.7, 0.7) })); }
+function armyFab(key) { return solMat("armyFab" + key, () => clothMat({ color: 0xc4c4c4, map: armyCamoTex(key) })); }
 const ARMY_UNI = Object.keys(ARMY_CAMO).map(k => [k, ARMY_CAMO[k][0]]);
 const LO_ROWS = [
   { k: "char", label: "CHARACTER", opts: [["soldier", "SOLDIER"], ["swat", "SWAT"]] },
@@ -6516,7 +6561,7 @@ function addRigid(sol, geo, mat, bone, armor) {
 function loUniform(u) {
   if (ARMY_CAMO[u]) { const A = ARMY_CAMO[u], m = A[1] === "solid" ? fabric(A[2][0], null) : armyFab(u); return [m, m, A[1] === "solid" ? { color: A[2][0] } : { army: u }]; }
   const f = c => fabric(c, null), cm = k => fabric(0, CAMO[k]);
-  const tac = k => solMat("tacP" + k, () => new THREE.MeshStandardMaterial({ map: tacCamo(k), roughness: 0.93, normalMap: weaveTex, normalScale: new THREE.Vector2(0.75, 0.75) }));
+  const tac = k => solMat("tacP" + k, () => clothMat({ map: tacCamo(k) }));
   switch (u) {
     case "ranger": return [f("#4b5233"), f("#4b5233"), { color: "#4b5233" }];
     case "black": return [f("#1d1e20"), f("#232427"), { color: "#232427" }];
