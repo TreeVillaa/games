@@ -19,6 +19,8 @@ Live site: https://games-smoky-mu.vercel.app
 2. **Made for phones.** Mobile-first layout with a proper viewport meta tag, **touch controls**
    (keyboard can be an extra), big tap targets, no page scrolling/zooming while playing, and
    a "← Games" link back to `../`.
+   **Exception: Lowline (`lowline/`) is standalone** — the owner asked that it has no link back to
+   the other games, so don't add one there.
 3. **Xbox controller support too.** Every game must also be fully playable with a Bluetooth
    game controller (Xbox-style) using the browser Gamepad API (`navigator.getGamepads()`),
    polled every frame. Touch stays as well, so both work in every game. Standard mapping:
