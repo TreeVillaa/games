@@ -3058,9 +3058,25 @@ function boxExit(p, e, d, nOut) {
 }
 // bullet holes on concrete
 const wallHoles = []; let wallHoleK = 0; const _wh = new V3();
+// a small round hole punched in, ringed by a pale, ragged spall where the surface flaked off (fresh concrete is lighter than the weathered face)
+const chipTex = seed => { const N = 128, c = document.createElement("canvas"); c.width = c.height = N; const g = c.getContext("2d"), C = N / 2;
+  let s = seed; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const K = 48, R = []; for (let k = 0; k < K; k++) R.push(0.62 + 0.3 * rnd()); for (let it = 0; it < 2; it++) for (let k = 0; k < K; k++) R[k] = (R[k] * 2 + R[(k + 1) % K] + R[(k + K - 1) % K]) / 4;
+  for (let k = 0; k < K; k++) R[k] += (rnd() - 0.5) * 0.1;   // jagged flake edge
+  const blob = sc => { g.beginPath(); for (let k = 0; k <= K; k++) { const a = k / K * TAU, r = R[k % K] * C * sc; k ? g.lineTo(C + Math.cos(a) * r, C + Math.sin(a) * r) : g.moveTo(C + Math.cos(a) * r, C + Math.sin(a) * r); } g.closePath(); };
+  g.fillStyle = "rgba(70,68,65,0.55)"; blob(1.04); g.fill();   // thin shadowed lip
+  g.fillStyle = "rgb(212,210,205)"; blob(0.97); g.fill();
+  g.save(); blob(0.97); g.clip();
+  for (let i = 0; i < 260; i++) { const v = 150 + rnd() * 90 | 0; g.fillStyle = `rgba(${v},${v - 2},${v - 6},0.45)`; const a = rnd() * TAU, r = rnd() * C; g.fillRect(C + Math.cos(a) * r, C + Math.sin(a) * r, 1 + rnd() * 3, 1 + rnd() * 3); }
+  for (let i = 0; i < 7; i++) { g.strokeStyle = "rgba(90,88,84,0.5)"; g.lineWidth = 1; g.beginPath(); const a = rnd() * TAU; g.moveTo(C + Math.cos(a) * 8, C + Math.sin(a) * 8); g.lineTo(C + Math.cos(a + rnd() * 0.4) * C * 0.6, C + Math.sin(a + rnd() * 0.4) * C * 0.6); g.stroke(); }
+  g.restore();
+  let gr = g.createRadialGradient(C, C, 0, C, C, C * 0.42);   // the cone sloping down into the hole
+  gr.addColorStop(0, "rgba(10,10,10,1)"); gr.addColorStop(0.22, "rgba(14,13,12,1)"); gr.addColorStop(0.36, "rgba(60,58,55,0.9)"); gr.addColorStop(0.7, "rgba(140,138,134,0.35)"); gr.addColorStop(1, "rgba(160,158,154,0)");
+  g.fillStyle = gr; g.beginPath(); g.arc(C + 1, C + 1, C * 0.42, 0, TAU); g.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
 { const geo = new THREE.PlaneGeometry(1, 1);
-  const mat = new THREE.MeshStandardMaterial({ map: holeTex, color: 0x8a8580, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, roughness: 0.95, metalness: 0 });
-  for (let i = 0; i < 90; i++) { const m = new THREE.Mesh(geo, mat); m.visible = false; m.renderOrder = 1; scene.add(m); wallHoles.push(m); } }
+  const mats = [11, 4242, 90001, 777].map(sd => new THREE.MeshStandardMaterial({ map: chipTex(sd), color: 0xe4e1dc, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, roughness: 0.95, metalness: 0 }));
+  for (let i = 0; i < 120; i++) { const m = new THREE.Mesh(geo, mats[i % 4]); m.visible = false; m.renderOrder = 1; scene.add(m); wallHoles.push(m); } }
 function wallHole(p, nrm, size) {
   const m = wallHoles[wallHoleK]; wallHoleK = (wallHoleK + 1) % wallHoles.length;
   m.position.copy(p).addScaledVector(nrm, 0.002); m.lookAt(_wh.copy(m.position).add(nrm)); m.rotateZ(rr(0, TAU)); m.scale.setScalar(size); m.visible = true;
@@ -3068,7 +3084,7 @@ function wallHole(p, nrm, size) {
 function propImpact(p, nrm, dist, holeOn) {   // chips, dust and a hole where a round hits a wall / crate
   spawnSparks(p, 8, nrm, 4);
   for (let i = 0; i < 4; i++) dust.spawn(p, _x.copy(nrm).multiplyScalar(rr(0.3, 0.9)).add(_pv.set(rr(-0.3, 0.3), rr(0, 0.5), rr(-0.3, 0.3))), 0.03, rr(0.2, 0.4), rr(0.6, 1.2), 0.35, 0.1, 2);
-  if (holeOn) wallHole(p, nrm, rr(0.075, 0.095));
+  if (holeOn) wallHole(p, nrm, rr(0.032, 0.05));
   SFX.ping(clamp(6 / (dist + 1), 0.15, 1));
 }
 // the player (can't die): a jolt of the view, a thump
@@ -4745,7 +4761,7 @@ function fire(auto) {
         const th = boxExit(box, h.point, _d, _nn);
         if (th < 0.36) {
           const ex = h.point.clone().addScaledVector(_d, th + 0.004);
-          wallHole(ex, _nn, rr(0.1, 0.13)); for (let i = 0; i < 4; i++) dust.spawn(ex, _x.copy(_nn).multiplyScalar(rr(0.5, 1.4)).add(_pv.set(rr(-0.3, 0.3), rr(0, 0.4), rr(-0.3, 0.3))), 0.03, rr(0.2, 0.45), rr(0.7, 1.4), 0.4, 0.1, 2);
+          wallHole(ex, _nn, rr(0.055, 0.075)); for (let i = 0; i < 4; i++) dust.spawn(ex, _x.copy(_nn).multiplyScalar(rr(0.5, 1.4)).add(_pv.set(rr(-0.3, 0.3), rr(0, 0.4), rr(-0.3, 0.3))), 0.03, rr(0.2, 0.45), rr(0.7, 1.4), 0.4, 0.1, 2);
           o = ex; weak = true; ray.set(o, _d); hits = ray.intersectObjects(meshes.concat(propMeshes), false); tg = _d.y < -1e-4 ? -o.y / _d.y : Infinity;
           continue;
         }
