@@ -5180,7 +5180,7 @@ function updateBits(dt) {
     c.m.rotation.x += c.w.x * dt; c.m.rotation.y += c.w.y * dt; c.m.rotation.z += c.w.z * dt;
     if (c.m.position.y < (c.r || 0.005)) {
       c.m.position.y = c.r || 0.005;
-      if (Math.abs(c.v.y) > 0.4) { const d = c.m.position.distanceTo(player.pos); SFX.tink(clamp(Math.abs(c.v.y) / 3, 0.15, 1) * clamp(4 / (d + 1), 0.2, 1), c.r > 0.0055, c.snd); }
+      if (false && Math.abs(c.v.y) > 0.4) { const d = c.m.position.distanceTo(player.pos); SFX.tink(clamp(Math.abs(c.v.y) / 3, 0.15, 1) * clamp(4 / (d + 1), 0.2, 1), c.r > 0.0055, c.snd); }
       c.v.y = -c.v.y * 0.42; c.v.x *= 0.6; c.v.z *= 0.6; c.w.multiplyScalar(0.55); c.bounces++;
       if (c.bounces > 4 || Math.abs(c.v.y) < 0.15) { c.rest = true; c.m.position.y = c.r || 0.00495; c.m.rotation.set(0, c.m.rotation.y, 0); c.m.rotateX(0); c.m.rotation.z = 0; c.m.rotation.x = 0; }
     }
@@ -6160,9 +6160,19 @@ function step(dt) {
   const shkX = (Math.sin(rt * 13.1) + Math.sin(rt * 21.7 + 1) * 0.6 + Math.sin(rt * 31.3 + 2) * 0.3) * 0.0035 * rk;
   const shkY = (Math.sin(rt * 11.3 + 3) + Math.sin(rt * 19.9) * 0.6 + Math.sin(rt * 29.1 + 1) * 0.3) * 0.0035 * rk;
   _hp.x += shkX + Math.sin(player.bob) * 0.012 * rk; _hp.y += shkY - Math.abs(Math.cos(player.bob)) * 0.016 * rk;
+  // bodycam sway: the gun swings with every step (side to side, a dip on each footfall, a roll), and its weight lags behind
+  // the body when you start, stop or change direction, then overshoots and settles
+  const bs = bw * (1 - a * 0.55), sbw = Math.sin(player.bob), cbw = Math.cos(player.bob);
+  _hp.x += sbw * 0.024 * bs; _hp.y += (-Math.abs(cbw) * 0.02 + Math.sin(player.bob * 2) * 0.004) * bs;
+  if (vmS.mx === undefined) Object.assign(vmS, { mx: 0, mvx: 0, mz: 0, mvz: 0 });
+  { const k = 38, c = 2 * Math.sqrt(k) * 0.32, tx = -vRight * 0.0065, tz = vFwd * 0.0055;
+    vmS.mvx += (k * (tx - vmS.mx) - c * vmS.mvx) * dt; vmS.mvz += (k * (tz - vmS.mz) - c * vmS.mvz) * dt;
+    vmS.mx += vmS.mvx * dt; vmS.mz += vmS.mvz * dt; }
+  const mk = 1 - a * 0.6;
+  _hp.x += vmS.mx * mk; _hp.z += vmS.mz * mk; _hp.y -= Math.abs(vmS.mz) * 0.35 * mk;
   _w.set(rl.r.x + shkY * 6 - 0.3 * sp_ + breath2 * 0.006 * (1 - a * 0.1) + Math.sin(timeNow * 0.83 + 0.4) * 0.004 * a - clamp(vmS.lp * 0.06, -0.2, 0.2) * inert + Math.cos(player.bob * 2) * 0.02 * bw - 0.42 * sp_,
-    rl.r.y + shkX * 5 - clamp(vmS.ly * 0.06, -0.24, 0.24) * inert + Math.sin(player.bob) * 0.03 * bw + 0.08 * sp_,
-    rl.r.z + Math.sin(player.bob) * 0.04 * bw * sw - vRight * 0.045 * inert + clamp(vmS.ly * 0.035, -0.14, 0.14) * inert + 0.1 * sp_ + Math.sin(player.bob) * 0.05 * rk + lth * 0.12);
+    rl.r.y + shkX * 5 - clamp(vmS.ly * 0.06, -0.24, 0.24) * inert + Math.sin(player.bob) * 0.03 * bw + 0.08 * sp_ + sbw * 0.045 * bs - vmS.mx * 1.6 * mk,
+    rl.r.z + sbw * 0.075 * bs + vmS.mx * 3.2 * mk + Math.sin(player.bob) * 0.04 * bw * sw - vRight * 0.045 * inert + clamp(vmS.ly * 0.035, -0.14, 0.14) * inert + 0.1 * sp_ + Math.sin(player.bob) * 0.05 * rk + lth * 0.12);
   // the rifles' cant comes off for a reload (the hands need the gun upright) and goes back on after
   const rCant = cur.rifle && W.reloading ? smooth(W.rT / 0.3) * smooth((cur.rEnd(W.rEmpty) - W.rT) / 0.35) : 0, cantK = 1 - 0.9 * rCant;
   _w.x += cur.hipRot.x * (1 - a) + cur.adsRot.x * a; _w.y += cur.hipRot.y * (1 - a) + cur.adsRot.y * a; _w.z += cur.hipRot.z * (1 - a) * cantK + cur.adsRot.z * a;
@@ -7770,7 +7780,7 @@ requestAnimationFrame(loop);
 // while you're on the menu: build the loadout stage and compile its shaders in the background, so PLAY opens it at once
 setTimeout(() => { try { if (state === "menu") { loBuildPreview(); if (PAR_COMPILE) renderer.compileAsync(loScene, loCam).catch(() => {}); else renderer.compile(loScene, loCam); } } catch (e) { console.warn("loadout warm-up", e); } }, 600);
 
-window.__bc = { THREE, G2, XD, DE, m4, m4c, flagTex, CAMO_FLAG, screamBufs, playScream, get AC() { return AC; }, m870, shellGeo, shellMat, GR, grArms, grHeld, GR_GRIP, GRP, GR_T, grenadeStart, grenadeRelease, grenadeCycle, get grLive() { return GR.live; }, CLOUD, smokeBlocks, HGRIP, get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, get loGun() { return loGun; }, get loPistol() { return loPistol; }, loSwapGun, LO, LO_ROWS, openLoadout, loChange, get loAnim() { return loAnim; }, loBuildPreview, get loScene() { return loScene; }, VM_FIT, VM_GEO, SOL_GEO, SOL_RIG, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, playerHit, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
+window.__bc = { THREE, G2, XD, DE, m4, m4c, vmS, flagTex, CAMO_FLAG, screamBufs, playScream, get AC() { return AC; }, m870, shellGeo, shellMat, GR, grArms, grHeld, GR_GRIP, GRP, GR_T, grenadeStart, grenadeRelease, grenadeCycle, get grLive() { return GR.live; }, CLOUD, smokeBlocks, HGRIP, get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, get loGun() { return loGun; }, get loPistol() { return loPistol; }, loSwapGun, LO, LO_ROWS, openLoadout, loChange, get loAnim() { return loAnim; }, loBuildPreview, get loScene() { return loScene; }, VM_FIT, VM_GEO, SOL_GEO, SOL_RIG, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, playerHit, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
   wallHoles, audio: { get AC() { return AC; }, shotBuf, shotBufs, foleySet, foleyBufs, FOLEY }, setFx(v) { fx = v; } };
 </script>
 <script type="text/plain" id="cannon-lib">/* cannon-es 0.20.0 (MIT License, Copyright (c) 2015 cannon.js Authors, pmndrs) */
