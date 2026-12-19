@@ -7718,11 +7718,13 @@ function loPose(dt) {
 }
 function loRender() {
   const w = renderer.domElement.clientWidth || innerWidth, h = renderer.domElement.clientHeight || innerHeight, asp = w / Math.max(1, h);
-  loCam.aspect = asp; loCam.fov = asp < 1 ? 40 : 26; loCam.updateProjectionMatrix();
-  const strip = $("loadout").classList.contains("strip");   // the card strip covers the bottom: stand him higher in the frame
-  const D = (asp < 1 ? 6.9 : 5.4) * (strip && asp >= 1 ? +(window.__dk || 1.4) : 1), hf = Math.atan(Math.tan(loCam.fov * Math.PI / 360) * asp), shift = asp < 1 ? 0 : D * Math.tan(hf) * 0.4;
-  const ty = asp < 1 ? -0.3 : strip ? +(window.__ty || 1.0) : 1.05;
+  const strip = $("loadout").classList.contains("strip");   // the card strip covers the bottom: a wider view, and he stands higher in the frame
+  loCam.aspect = asp; loCam.fov = asp < 1 ? 40 : strip ? 34 : 26; loCam.updateProjectionMatrix();
+  const D = (asp < 1 ? 6.9 : 5.4) * 1, hf = Math.atan(Math.tan(loCam.fov * Math.PI / 360) * asp), shift = asp < 1 ? 0 : D * Math.tan(hf) * 0.4;
+  const ty = asp < 1 ? -0.3 : 1.05;
   loCam.position.set(-shift + 0.15, ty + 0.12, D); loCam.lookAt(-shift, ty, 0);
+  const sh = strip ? ($("loStrip").offsetHeight || 118) * 0.5 : 0;   // slide the picture up so he stands above the strip
+  if (sh) loCam.setViewOffset(w, h, 0, sh * 0.85, w, h); else loCam.clearViewOffset();
   renderer.setRenderTarget(rt); renderer.render(loScene, loCam);
   const now = performance.now(), dtR = loRender.last ? Math.min(0.1, (now - loRender.last) / 1000) : 0; loRender.last = now;
   postPasses(dtR); postMat.uniforms.uMB.value = 0; postMat.uniforms.uEvMax.value = 1.25;   // the dark stage stays dark
