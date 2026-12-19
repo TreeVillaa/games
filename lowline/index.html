@@ -7811,15 +7811,15 @@ const SHOUT_MP3 = ["SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjYwLjE2LjEwMAAAAAAAAAAAAAAA
 // Mission 1 · Abandoned House: get inside, open the door, make the armed suspect surrender by shouting at him.
 const MISSION = (() => { try { return new URLSearchParams(location.search).get("mission") === "1" && MAP === "house" ? 1 : 0; } catch (e) { return 0; } })();
 if (MISSION) document.body.classList.add("mission");
-let shoutBufs = [], shoutLoading = false, shoutLast = -1, shoutCD = 0, suspect = null, misDone = false, ctxKind = null;
+let shoutWant = 0, shoutBufs = [], shoutLoading = false, shoutLast = -1, shoutCD = 0, suspect = null, misDone = false, ctxKind = null;
 function loadShouts() {
   if (!AC || shoutLoading) return; shoutLoading = true;
   SHOUT_MP3.forEach((b64, i) => { const bin = atob(b64), u8 = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
-    const p = AC.decodeAudioData(u8.buffer, buf => { shoutBufs[i] = buf; }, () => {}); if (p && p.catch) p.catch(() => {}); });
+    const p = AC.decodeAudioData(u8.buffer, buf => { shoutBufs[i] = buf; if (shoutWant && performance.now() - shoutWant < 1500) { shoutWant = 0; playShout(); } }, () => {}); if (p && p.catch) p.catch(() => {}); });
 }
 function playShout() {
   if (!AC) return; loadShouts();
-  const pool = shoutBufs.map((b, i) => b ? i : -1).filter(i => i >= 0); if (!pool.length) return;
+  const pool = shoutBufs.map((b, i) => b ? i : -1).filter(i => i >= 0); if (!pool.length) { shoutWant = performance.now(); return; }   // still decoding: play as soon as one is ready
   let k = pool[(Math.random() * pool.length) | 0]; if (k === shoutLast && pool.length > 1) k = pool[(pool.indexOf(k) + 1) % pool.length]; shoutLast = k;
   const src = AC.createBufferSource(); src.buffer = shoutBufs[k]; const g = AC.createGain(); g.gain.value = 0.9;
   src.connect(g); g.connect(master); const r = AC.createGain(); r.gain.value = 0.25; g.connect(r); r.connect(revIn); src.start();
@@ -7868,6 +7868,7 @@ function shout() {
 function ctxAction() { if (ctxKind === "door") toggleDoor(); else if (ctxKind === "shout") shout(); }
 function missionTick(dt) {
   doorTick(dt); shoutCD = Math.max(0, shoutCD - dt);
+  if (MISSION && AC && !shoutLoading) loadShouts();   // decode the commands early so the first shout is heard
   let kind = null;
   if (state === "play") { if (MISSION && shoutTarget()) kind = "shout"; else if (nearDoor()) kind = "door"; }
   if (kind !== ctxKind || (kind === "door" && $("ctxBtn").dataset.o !== String(HDOOR.open))) {
@@ -7942,7 +7943,7 @@ requestAnimationFrame(loop);
 // while you're on the menu: build the loadout stage and compile its shaders in the background, so PLAY opens it at once
 setTimeout(() => { try { if (state === "menu") { loBuildPreview(); if (PAR_COMPILE) renderer.compileAsync(loScene, loCam).catch(() => {}); else renderer.compile(loScene, loCam); } } catch (e) { console.warn("loadout warm-up", e); } }, 600);
 
-window.__bc = { get HDOOR() { return HDOOR; }, get suspect() { return suspect; }, get ctxKind() { return ctxKind; }, shout, toggleDoor, THREE, G2, XD, DE, m4, m4c, vmS, flagTex, CAMO_FLAG, screamBufs, playScream, get AC() { return AC; }, m870, shellGeo, shellMat, GR, grArms, grHeld, GR_GRIP, GRP, GR_T, grenadeStart, grenadeRelease, grenadeCycle, get grLive() { return GR.live; }, CLOUD, smokeBlocks, HGRIP, get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, get loGun() { return loGun; }, get loPistol() { return loPistol; }, loSwapGun, LO, LO_ROWS, openLoadout, loChange, get loAnim() { return loAnim; }, loBuildPreview, get loScene() { return loScene; }, VM_FIT, VM_GEO, SOL_GEO, SOL_RIG, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, playerHit, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
+window.__bc = { get shoutReady() { return shoutBufs.filter(Boolean).length; }, get HDOOR() { return HDOOR; }, get suspect() { return suspect; }, get ctxKind() { return ctxKind; }, shout, toggleDoor, THREE, G2, XD, DE, m4, m4c, vmS, flagTex, CAMO_FLAG, screamBufs, playScream, get AC() { return AC; }, m870, shellGeo, shellMat, GR, grArms, grHeld, GR_GRIP, GRP, GR_T, grenadeStart, grenadeRelease, grenadeCycle, get grLive() { return GR.live; }, CLOUD, smokeBlocks, HGRIP, get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, get loGun() { return loGun; }, get loPistol() { return loPistol; }, loSwapGun, LO, LO_ROWS, openLoadout, loChange, get loAnim() { return loAnim; }, loBuildPreview, get loScene() { return loScene; }, VM_FIT, VM_GEO, SOL_GEO, SOL_RIG, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, playerHit, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
   wallHoles, audio: { get AC() { return AC; }, shotBuf, shotBufs, foleySet, foleyBufs, FOLEY }, setFx(v) { fx = v; } };
 </script>
 <script type="text/plain" id="cannon-lib">/* cannon-es 0.20.0 (MIT License, Copyright (c) 2015 cannon.js Authors, pmndrs) */
