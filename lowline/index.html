@@ -971,6 +971,7 @@ GUN_SND.g2c = { ...GUN_SND.g17, seed: 9753101, seedK: 4409 };
 // Desert Eagle .50 AE: a 6" barrel, a gas-operated rotating bolt and a huge case - a deep, heavy blast with a long roll
 GUN_SND.de = { ...GUN_SND.m9, dur: 1.9, seed: 5050505, seedK: 7333, tau: 0.0016, tauV: 0.0001, bn: [0.045, 0.0065, 760, 0.55, 2.6], punch: [0.34, 44, 72, 0.028, 0.08, 0.66],
   lb: [0.55, 0.08, 520, 1.5], tail: [1.8, 0.45, 0.04, 30, 520, 780, 0.46], echo: [[0.24, 0.012, 0.17], [0.56, 0, 0.09], [0.95, 0, 0.05]], echoLen: 0.3, drive: 3.6, vol: 1.35, rev: 0.24 };
+GUN_SND.g19 = { ...GUN_SND.g17, seed: 5521307, seedK: 3301 };   // compact 4" barrel: the G17's snap with its own grain
 GUN_SND.xd = { ...GUN_SND.g17, seed: 4471923, seedK: 6211 };   // 4" XD-9: full-size, the Glock's report with its own grain   // compact 3.2" barrel: the Glock's crack, a touch sharper
 const sndId = k => typeof k === "number" ? (k ? "ak" : "g17") : GUN_SND[k] ? k : "g17";   // NPCs pass 0 (pistol) / 1 (rifle)
 const shotBuf = k => { const id = sndId(k); return shotBufs[id] || (shotBufs[id] = [0, 1, 2, 3, 4, 5].map(v => makeGunBuffer(GUN_SND[id], v))); };
@@ -6146,6 +6147,39 @@ const DE = pistolSkin("DE", { s: 0.92 },
   side(1, eng("DESERT EAGLE PISTOL"), -0.15, -0.045); side(-1, eng(".50 ACTION EXPRESS"), -0.15, -0.045);
 }
 // Luger P08: its grip rakes back more than the Glock's, so it sits a little muzzle-up in the same hand
+// Glock 19 (compact): its own model on the kit's hands, laid on the G17's bore and trigger
+const G19K = (() => {
+  const K = g17, N = K.N, gf = K.gf;
+  const node = new THREE.Object3D(); node.rotation.y = Math.PI; node.scale.setScalar(100); N.Main_j.add(node);
+  K.gun.updateMatrixWorld(true);
+  const tm = N.Trigger.children.find(c => c.isMesh), inv = new THREE.Matrix4().copy(node.matrixWorld).invert(), tb = new THREE.Box3();
+  const tp = tm.geometry.attributes.position; for (let i = 0; i < tp.count; i++) tb.expandByPoint(new V3().fromBufferAttribute(tp, i).applyMatrix4(tm.matrixWorld).applyMatrix4(inv));
+  const gTrig = tb.getCenter(new V3()), tgeo = g19Geo("trig", 1); tgeo.computeBoundingBox();
+  const off = new V3(-gf.cx / 100, gf.boreY / 100 - 0.0049, gTrig.z - tgeo.boundingBox.getCenter(new V3()).z);
+  const grp = new THREE.Group(); grp.position.copy(off); node.add(grp);
+  const sl = new THREE.Group(); grp.add(sl);
+  const part = (name, mat, parent, uvs = 1) => { const m = new THREE.Mesh(g19Geo(name, uvs), mat); m.frustumCulled = false; parent.add(m); return m; };
+  part("slide", M.slide, sl); part("sights", M.poly, sl); part("barrel", M.barrel, sl);
+  part("frame", M.frame, grp, 30); part("fsmall", M.poly, grp); part("fsteel", M.slide, grp);
+  const dot = new THREE.Mesh(new THREE.CircleGeometry(0.00105, 14), M.white); dot.position.set(0, 0.0162, -0.1692 - 0.0001); dot.rotation.y = Math.PI; sl.add(dot);
+  for (const sd of [-1, 1]) box(0.0028, 0.0006, 0.0003, M.white, sd * 0.0031, 0.0165, -0.0101, sl);
+  const trg = part("trig", M.poly, grp);
+  const mag = new THREE.Mesh(magGeo, M.poly); mag.rotation.x = -GRIP_RAKE; mag.position.copy(MAG_TOP); grp.add(mag);
+  const pt = (x, y, z) => new V3(x, y, z).add(off);
+  const flashNode = new THREE.Object3D(); flashNode.position.copy(pt(0, 0.0049, -0.182)); node.add(flashNode);
+  const rearG = pt(0, 0.0165, -0.0101), epNode = new THREE.Object3D(); epNode.position.set(off.x + 0.012, off.y + 0.0049 + 0.012, rearG.z - 0.075); node.add(epNode);
+  const invGun = new THREE.Matrix4().copy(K.gun.matrixWorld).invert(), inGun = v => node.localToWorld(v.clone()).applyMatrix4(invGun);
+  const rs = inGun(rearG), fs = inGun(pt(0, 0.0162, -0.1692));
+  const qa = new THREE.Quaternion().setFromUnitVectors(fs.clone().sub(rs).normalize(), new V3(0, 0, -1));
+  const adsRot = new V3().setFromEuler(new THREE.Euler().setFromQuaternion(qa, "XYZ"));
+  const ads = new V3(0, -0.0012, -0.27).sub(rs.clone().applyQuaternion(qa));
+  // the slide rides the kit's slide joint, the trigger its trigger
+  node.updateMatrixWorld(true);
+  const sj = new THREE.Group(); N.Slide_j.add(sj); sj.attach(sl); const tj = new THREE.Group(); N.Trigger.add(tj); tj.attach(trg);
+  node.userData.more = [sj, tj]; sj.visible = tj.visible = false;
+  node.visible = false; PISTOL_SKINS.push(node);
+  return { node, flashNode, epNode, ads, adsRot };
+})();
 const P08 = pistolSkin("LUGER", { s: 0.2643, xs: 1.45, tilt: 0.0, piv: [0, 0.03, 0.06] },
   [[0.004, -0.38, 0.254], [0, 0.383, 0.253]],
   [0, 0.025, 0.06],
@@ -6483,6 +6517,7 @@ const WEAPONS = [
     { ...G, id: "m9", label: "M9 · 9×19mm", short: "M9", cap: 15, ammo: 15, skin: M9.node, flashNode: M9.flashNode, epNode: M9.epNode, ads: M9.ads, adsRot: M9.adsRot, gap: 0.09 },
     { ...G, id: "g2c", label: "Taurus G2c · 9×19mm", short: "G2C", cap: 12, ammo: 12, skin: G2.node, flashNode: G2.flashNode, epNode: G2.epNode, ads: G2.ads, adsRot: G2.adsRot, gap: 0.085 },
     { ...G, id: "xd", label: "Springfield XD-9 · 9×19mm", short: "XD", cap: 16, ammo: 16, skin: XD.node, flashNode: XD.flashNode, epNode: XD.epNode, ads: XD.ads, adsRot: XD.adsRot, gap: 0.085 },
+    { ...G, id: "g19", label: "G19 · 9×19mm", short: "G19", cap: 15, ammo: 15, skin: G19K.node, flashNode: G19K.flashNode, epNode: G19K.epNode, ads: G19K.ads, adsRot: G19K.adsRot, gap: 0.085 },
     { ...G, id: "p08", label: "P08 Luger · 9×19mm", short: "P08", cap: 8, ammo: 8, skin: P08.node, flashNode: P08.flashNode, epNode: P08.epNode, ads: P08.ads, adsRot: P08.adsRot, gap: 0.11, lock: true },
     { ...A, id: "mp5", label: "MP5 · 9×19mm", short: "MP5", cap: 30, ammo: 30, hip: new V3(0.05, -0.115, -0.29), ads: mp5.ads, adsRot: mp5.adsRot, flashPos: mp5.flashPos, flashK: 1.0, zoom: 0.84,
       gap: 0.075, spread: 0.009, bloomAdd: 0.001, bloomMax: 0.008, rack: false, rEnd: () => 2.3, snd: 0, caseGeo, caseR: 0.00495,
@@ -6910,7 +6945,7 @@ function gunSkinMat(base, id, size) {
 // the meshes of each gun that are the gun (never the hands or sleeves)
 function gunParts(id) {
   const out = [], add = o => o && o.traverse(x => { if (x.isMesh) out.push(x); });
-  if (id === "g17") KIT_GLOCK.forEach(add); else if (id === "m9") add(M9.node); else if (id === "p08") add(P08.node); else if (id === "g2c") { add(G2.node); G2.node.userData.more.forEach(add); } else if (id === "de") { add(DE.node); DE.node.userData.more.forEach(add); } else if (id === "xd") { add(XD.node); XD.node.userData.more.forEach(add); }
+  if (id === "g17") KIT_GLOCK.forEach(add); else if (id === "g19") { add(G19K.node); G19K.node.userData.more.forEach(add); } else if (id === "m9") add(M9.node); else if (id === "p08") add(P08.node); else if (id === "g2c") { add(G2.node); G2.node.userData.more.forEach(add); } else if (id === "de") { add(DE.node); DE.node.userData.more.forEach(add); } else if (id === "xd") { add(XD.node); XD.node.userData.more.forEach(add); }
   else if (id === "ak") AK_OWN.forEach(add); else if (id === "m4") { add(m4.body); add(m4.mag); } else if (id === "m4c") { add(m4c.body); add(m4c.mag); } else if (id === "mp5") { add(mp5.body); add(mp5.mag); } else if (id === "m870") { add(m870.body); add(m870.pump); add(m870.trig); }
   return out;
 }
@@ -6930,7 +6965,7 @@ function skinGun(list, id) {
   skinMeshes(list, id);
 }
 function applyGunSkins() {
-  for (const id of ["g17", "m9", "g2c", "xd", "de", "p08"]) skinGun(gunParts(id), id === LO.pistol ? LO.pskin : "orig");
+  for (const id of ["g17", "g19", "m9", "g2c", "xd", "de", "p08"]) skinGun(gunParts(id), id === LO.pistol ? LO.pskin : "orig");
   for (const id of ["ak", "m4", "m4c", "mp5", "m870"]) skinGun(gunParts(id), id === LO.rifle ? LO.rskin : "orig");
 }
 // ---- world armies: real camouflage patterns of ~60 countries' forces, drawn in code (tiling), plus faction presets.
@@ -7061,7 +7096,7 @@ const LO_ROWS = [
   { k: "face", label: "FACE", soldier: 1, opts: [["mask", "BALACLAVA"], ["bare", "NONE"]] },
   { k: "flag", label: "FLAG PATCH", soldier: 1, opts: [["auto", "COUNTRY FLAG"], ["none", "NONE"]] },
   { k: "skin", label: "SKIN TONE", soldier: 1, opts: SOL_SKINS.map((c, i) => [String(i), "TONE " + (i + 1)]) },
-  { k: "pistol", label: "PISTOL", opts: [["g17", "GLOCK 17"], ["m9", "M9"], ["g2c", "TAURUS G2C"], ["xd", "SPRINGFIELD XD"], ["de", "DESERT EAGLE"], ["p08", "P08 LUGER"]] },
+  { k: "pistol", label: "PISTOL", opts: [["g17", "GLOCK 17"], ["g19", "GLOCK 19"], ["m9", "M9"], ["g2c", "TAURUS G2C"], ["xd", "SPRINGFIELD XD"], ["de", "DESERT EAGLE"], ["p08", "P08 LUGER"]] },
   { k: "pskin", label: "PISTOL SKIN", opts: GUN_SKINS },
   { k: "rifle", label: "ASSAULT", opts: [["ak", "AK-47"], ["m4", "M4"], ["m4c", "M4A1 RED DOT"], ["mp5", "MP5"], ["m870", "870 SHOTGUN"]] },
   { k: "rskin", label: "RIFLE SKIN", opts: GUN_SKINS }
@@ -7438,7 +7473,7 @@ const LO_GUNS = {};
 function loGunModel(id) { return LO_GUNS[id] || (LO_GUNS[id] = loGunModel0(id)); }
 function loGunModel0(id) {
   // a fresh copy for the preview: the rifle without the first-person hands, the pistol as the NPCs carry it
-  if (id === "g17" || id === "m9" || id === "g2c" || id === "xd" || id === "de" || id === "p08") { const g = npcGunMesh("glock"); scene.remove(g); g.matrixAutoUpdate = true; g.matrix.identity(); return g; }
+  if (id === "g17" || id === "g19" || id === "m9" || id === "g2c" || id === "xd" || id === "de" || id === "p08") { const g = npcGunMesh("glock"); scene.remove(g); g.matrixAutoUpdate = true; g.matrix.identity(); return g; }
   const r = buildAK();
   if (id === "m4" || id === "m4c" || id === "mp5") {
     const sk = id === "m4" ? m4 : id === "m4c" ? m4c : mp5;
@@ -8455,7 +8490,7 @@ requestAnimationFrame(loop);
 // while you're on the menu: build the loadout stage and compile its shaders in the background, so PLAY opens it at once
 setTimeout(() => { try { if (state === "menu") { loBuildPreview(); if (PAR_COMPILE) renderer.compileAsync(loScene, loCam).catch(() => {}); else renderer.compile(loScene, loCam); } } catch (e) { console.warn("loadout warm-up", e); } }, 600);
 
-window.__bc = { get lastGround() { return groundImpact.last; }, groundImpact, dirtHoles, dirtPuffs, get shoutReady() { return shoutBufs.filter(Boolean).length; }, get HDOOR() { return HDOOR; }, get suspect() { return suspect; }, get ctxKind() { return ctxKind; }, shout, toggleDoor, THREE, G2, XD, DE, m4, m4c, vmS, flagTex, CAMO_FLAG, screamBufs, playScream, get AC() { return AC; }, m870, shellGeo, shellMat, GR, grArms, grHeld, GR_GRIP, GRP, GR_T, grenadeStart, grenadeRelease, grenadeCycle, get grLive() { return GR.live; }, CLOUD, smokeBlocks, HGRIP, get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, get loGun() { return loGun; }, get loPistol() { return loPistol; }, loSwapGun, LO, LO_ROWS, openLoadout, loChange, get loAnim() { return loAnim; }, loBuildPreview, get loScene() { return loScene; }, VM_FIT, VM_GEO, SOL_GEO, SOL_RIG, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, playerHit, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
+window.__bc = { G19K, g17K: g17, get cur() { return cur; }, get lastGround() { return groundImpact.last; }, groundImpact, dirtHoles, dirtPuffs, get shoutReady() { return shoutBufs.filter(Boolean).length; }, get HDOOR() { return HDOOR; }, get suspect() { return suspect; }, get ctxKind() { return ctxKind; }, shout, toggleDoor, THREE, G2, XD, DE, m4, m4c, vmS, flagTex, CAMO_FLAG, screamBufs, playScream, get AC() { return AC; }, m870, shellGeo, shellMat, GR, grArms, grHeld, GR_GRIP, GRP, GR_T, grenadeStart, grenadeRelease, grenadeCycle, get grLive() { return GR.live; }, CLOUD, smokeBlocks, HGRIP, get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, get loGun() { return loGun; }, get loPistol() { return loPistol; }, loSwapGun, LO, LO_ROWS, openLoadout, loChange, get loAnim() { return loAnim; }, loBuildPreview, get loScene() { return loScene; }, VM_FIT, VM_GEO, SOL_GEO, SOL_RIG, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, playerHit, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
   wallHoles, audio: { get AC() { return AC; }, shotBuf, shotBufs, foleySet, foleyBufs, FOLEY }, setFx(v) { fx = v; } };
 </script>
 <script type="text/plain" id="cannon-lib">/* cannon-es 0.20.0 (MIT License, Copyright (c) 2015 cannon.js Authors, pmndrs) */
