@@ -90,6 +90,8 @@
   #tGrenT { width: auto; height: 40px; padding: 0 10px; border-radius: 12px; font-size: 12px; right: calc(max(22px, env(safe-area-inset-right)) + 186px); bottom: calc(max(26px, env(safe-area-inset-bottom)) + 166px); }
   body.placing #tGren, body.placing #tGrenT { display: none; }
   #ammo .g { font-size: 11px; letter-spacing: .12em; opacity: .85; margin-top: 2px; color: #cfe3a8; }
+  #tTorch { width: 50px; height: 50px; border-radius: 14px; font-size: 20px; left: calc(max(16px, env(safe-area-inset-left)) + 12px); bottom: calc(max(26px, env(safe-area-inset-bottom)) + 212px); }
+  body.torchon #tTorch { background: rgba(255,240,200,.38); border-color: #fff2c8; }
   body.holstered #tHol { background: rgba(255,210,63,.42); border-color: #ffd23f; }
   #tCancel { width: 62px; height: 62px; right: calc(max(22px, env(safe-area-inset-right)) + 112px); bottom: calc(max(26px, env(safe-area-inset-bottom)) + 84px); display: none; background: rgba(60,60,60,.5); }
   body.placing #tCancel { display: flex; }
@@ -191,6 +193,7 @@
   <div class="tb" id="tReload">R</div>
   <div class="tb" id="tSwap">⇄ AK</div>
   <div class="tb" id="tHol">DRAW</div>
+  <div class="tb" id="tTorch">🔦</div>
   <div class="tb" id="tCancel">✕</div>
   <div class="tb" id="tType">SWAT</div>
   <div class="tb" id="tNpc">＋ NPC</div>
@@ -318,11 +321,11 @@ const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, sample
 rt.depthTexture = new THREE.DepthTexture(4, 4);
 const postMat = new THREE.ShaderMaterial({
   uniforms: { tLum: { value: null }, tBloom: { value: null }, uBloom: { value: 1 }, uDR: { value: new THREE.Matrix3() }, uTanH: { value: new THREE.Vector2(1, 1) }, uMB: { value: 0 }, uGain: { value: 1 }, uExpo: { value: 1 }, uEvMax: { value: 5.5 },
-    uBang: { value: 0 }, uGhost: { value: 0 }, tGhost: { value: null },
+    uBang: { value: 0 }, uGhost: { value: 0 }, tGhost: { value: null }, uAO: { value: 1 }, uCamW: { value: new THREE.Matrix4() }, uSunUV: { value: new THREE.Vector2() }, uSunK: { value: 0 }, uSunW: { value: new THREE.Vector3(0, 1, 0) }, uFogC: { value: new THREE.Color() }, uMist: { value: 0.02 }, uFL: { value: 0 }, uFLd: { value: new THREE.Vector3(0.01, -0.012, -1).normalize() },
     tDiffuse: { value: rt.texture }, uTime: { value: 0 }, uFx: { value: 1 }, uAspect: { value: 1 }, uK: { value: 0.2 }, uFaces: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uFaceN: { value: 0 }, uFaceD: { value: new Array(8).fill(0) }, uFaceW: { value: new Array(8).fill(0) }, tDepth: { value: rt.depthTexture }, uNear: { value: 0.02 }, uFar: { value: 1600 }, uFlash: { value: 0 }, uTexel: { value: new THREE.Vector2(1e-3, 1e-3) } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
   fragmentShader: `
-    uniform sampler2D tGhost; uniform float uBang, uGhost;
+    uniform sampler2D tGhost; uniform float uBang, uGhost, uAO, uSunK, uMist, uFL; uniform mat4 uCamW; uniform vec2 uSunUV; uniform vec3 uSunW, uFogC, uFLd;
     uniform sampler2D tLum, tBloom; uniform float uBloom, uMB, uGain, uExpo, uEvMax; uniform mat3 uDR; uniform vec2 uTanH;
     uniform sampler2D tDiffuse; uniform float uTime, uFx, uAspect, uK; uniform vec4 uFaces[8]; uniform int uFaceN; uniform float uFaceD[8]; uniform float uFaceW[8]; uniform sampler2D tDepth; uniform float uNear, uFar, uFlash; uniform vec2 uTexel; varying vec2 vUv;
     float rand(vec2 co){ return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -373,6 +376,40 @@ const postMat = new THREE.ShaderMaterial({
         }
       }
 
+      // ---- ambient occlusion (screen space, from depth): corners, wall feet, under things. Each sample is compared with
+      // where the local surface plane says it should be, so open floors and walls don't darken themselves.
+      if (zb < 0.99999 && lin > 0.75) {
+        if (uAO > 0.0 && lin < 60.0) {
+          float ddx = clamp(dFdx(lin), -0.05 * lin, 0.05 * lin), ddy = clamp(dFdy(lin), -0.05 * lin, 0.05 * lin);
+          float rad = clamp(0.3 / (lin * 2.0 * uTanH.y), 0.003, 0.09), occ = 0.0, jit = rand(sp * 913.0 + fract(uTime) * 3.0) * 6.2831;
+          for (int i = 0; i < 8; i++) {
+            float an = float(i) * 2.39996 + jit, rr = rad * sqrt((float(i) + 0.5) / 8.0);
+            vec2 o = vec2(cos(an) * rr / uAspect, sin(an) * rr);
+            float dq = texture2D(tDepth, sp + o).x, lq = uNear * uFar / (uFar - dq * (uFar - uNear));
+            float dif = lin + ddx * o.x / uTexel.x + ddy * o.y / uTexel.y - lq;
+            occ += smoothstep(0.025, 0.16, dif) * (1.0 - smoothstep(0.35, 0.95, dif));
+          }
+          col *= 1.0 - occ / 8.0 * 0.72 * uAO * (1.0 - smoothstep(30.0, 60.0, lin));
+        }
+      }
+      // ---- the air: low mist that hugs the ground (thicker the lower the ray runs), lit like the sky and brighter
+      // toward the sun; the weapon light's beam scattering in it; shafts of light where the sun breaks past things
+      {
+        float dist = zb < 0.99999 ? lin : 400.0;
+        vec3 vpos = vec3((sp.x * 2.0 - 1.0) * uTanH.x, (sp.y * 2.0 - 1.0) * uTanH.y, -1.0) * dist;
+        vec3 cp = uCamW[3].xyz, wp = (uCamW * vec4(vpos, 1.0)).xyz, rd = normalize(wp - cp);
+        float y0 = max(cp.y, 0.0), y1 = max(wp.y, 0.0), kh = 0.5, dyv = y1 - y0;
+        float fh = abs(dyv) > 0.01 ? (exp(-kh * y0) - exp(-kh * y1)) / (kh * dyv) : exp(-kh * y0);
+        float mist = (1.0 - exp(-uMist * min(dist, 250.0) * fh)) * 0.55;
+        vec3 mc = uFogC * exp2(texture2D(tLum, vec2(0.5)).r) * 2.0 * (1.0 + 0.8 * pow(max(dot(rd, uSunW), 0.0), 8.0));
+        col = mix(col, mc, mist);
+        if (uFL > 0.0) { float cb = dot(normalize(vpos), uFLd); col += uFL * smoothstep(0.9, 0.99, cb) * (1.0 - exp(-min(dist, 16.0) * 0.1)) * vec3(1.0, 0.95, 0.87) * 0.035; }
+        if (uSunK > 0.0) {
+          vec2 dl = (uSunUV - sp) / 12.0 * 0.92, q = sp; float acc = 0.0, wt = 1.0;
+          for (int i = 0; i < 12; i++) { q += dl; wt *= 0.93; if (texture2D(tDepth, q).x > 0.99999) acc += wt * min(dot(texture2D(tDiffuse, q).rgb, vec3(0.3333)), 4.0); }
+          col += acc / 12.0 * uSunK * 0.3 * vec3(1.0, 0.96, 0.9) * smoothstep(1.3, 0.0, length((sp - uSunUV) * vec2(uAspect, 1.0)));
+        }
+      }
       if (fm > 0.0) {
         // coarse soft blocks + wide blur: reads clearly as a censor, not as a smooth face
         vec2 qs = (suv - 0.5) * vec2(uAspect, 1.0), bs = vec2(fr * 0.6);
@@ -403,12 +440,79 @@ const postMat = new THREE.ShaderMaterial({
       // the cheap sensor's grade: a faint cold cast in the shadows, highlights a touch warm, a little less colour
       gl_FragColor.rgb *= mix(vec3(0.95, 1.0, 1.03), vec3(1.02, 1.0, 0.96), smoothstep(0.15, 0.8, lu)) * (uFx > 0.5 ? 1.0 : 1.0);
       gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114))), 0.14 * uFx);
+      { vec3 g3 = clamp(gl_FragColor.rgb, 0.0, 1.0); gl_FragColor.rgb = mix(gl_FragColor.rgb, g3 * g3 * (3.0 - 2.0 * g3), 0.2); }   // a little more contrast, blacks a touch deeper
       // flashbang: the sensor (and your eyes) white out, then the last thing you saw stays burnt in, fading
       if (uGhost > 0.0) { vec3 gh = texture2D(tGhost, vUv).rgb; gl_FragColor.rgb = mix(gl_FragColor.rgb, min(vec3(1.0), gh * 1.5 + 0.12), uGhost); }
       gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), uBang);
     }`,
   depthTest: false, depthWrite: false
 });
+// ---- wet world: it has been raining. Porous surfaces soak dark and pick up a sheen, standing water collects in the low,
+// flat spots (mirror-smooth, darker, reflecting the sky). Injected into each material that says how wet it gets:
+// userData.wet = [puddles 0..1, damp 0..1, wall 0/1]. One shared uniform scales the whole lot.
+const WET_U = { value: 1 };
+function wetify(m) {
+  const [P, D, WALL] = m.userData.wet; if (m.userData.wetDone) return; m.userData.wetDone = true;
+  const prev = m.onBeforeCompile, pk = m.customProgramCacheKey;
+  m.onBeforeCompile = (sh, r) => {
+    if (prev) prev.call(m, sh, r);
+    sh.uniforms.uWet = WET_U;
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWW; varying vec3 vWN;")
+      .replace("#include <fog_vertex>", `#include <fog_vertex>
+        #ifdef USE_INSTANCING
+          vWW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz; vWN = mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal;
+        #else
+          vWW = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = mat3(modelMatrix) * objectNormal;
+        #endif`);
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
+        varying vec3 vWW; varying vec3 vWN; uniform float uWet;
+        float wH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float wN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(wH(i), wH(i + vec2(1.0, 0.0)), f.x), mix(wH(i + vec2(0.0, 1.0)), wH(i + vec2(1.0, 1.0)), f.x), f.y); }`)
+      .replace("#include <color_fragment>", `#include <color_fragment>
+        float wUp = smoothstep(0.75, 0.97, normalize(vWN).y);
+        float wNo = wN(vWW.xz * 0.23) * 0.6 + wN(vWW.xz * 0.9 + 7.0) * 0.3 + wN(vWW.xz * 3.7) * 0.1;
+        float wThr = ${(0.74 - 0.18 * P).toFixed(3)};
+        float wPud = ${P > 0 ? "smoothstep(wThr, wThr + 0.05, wNo) * wUp * uWet" : "0.0"};
+        float wDamp = clamp(${D.toFixed(2)} * uWet * ${WALL ? "(0.4 + 0.6 * smoothstep(1.3, 0.0, vWW.y)) * (0.7 + 0.6 * wN(vec2(vWW.x + vWW.z, vWW.y * 0.25) * 3.0))" : "(0.7 + 0.6 * wNo)"}, 0.0, 1.0);
+        float wEdge = ${P > 0 ? "smoothstep(wThr - 0.06, wThr, wNo) * wUp * uWet" : "0.0"};   // the soaked ring round each puddle
+        wDamp = max(wDamp, wEdge);
+        diffuseColor.rgb *= mix(1.0, 0.6, wDamp);       // water soaks in: porous stuff goes darker and richer
+        diffuseColor.rgb *= mix(1.0, 0.5, wPud);`)
+      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.55 + 0.04, wDamp);
+        roughnessFactor = mix(roughnessFactor, 0.035, wPud);`)
+      .replace("#include <metalnessmap_fragment>", `#include <metalnessmap_fragment>
+        metalnessFactor *= 1.0 - wPud;`)
+      .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+        normal = normalize(mix(normal, nonPerturbedNormal, wPud * 0.95));`);
+  };
+  m.customProgramCacheKey = () => (pk ? pk.call(m) : "") + "|wet" + P + "," + D + "," + (WALL ? 1 : 0);
+  m.needsUpdate = true;
+}
+// ---- weapon light: a tight, slightly warm LED beam with a hotspot and a soft spill ring (a cookie), shadow-casting.
+// It comes on by itself when you're indoors (bodycam realism) - L / the 🔦 button turn it on or off by hand.
+const TORCH_COOKIE = (() => { const N = 256, c = document.createElement("canvas"); c.width = c.height = N; const g = c.getContext("2d");
+  const gr = g.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2);
+  gr.addColorStop(0, "#fff"); gr.addColorStop(0.18, "#fdfbf6"); gr.addColorStop(0.32, "#a8a59e"); gr.addColorStop(0.62, "#4a4845"); gr.addColorStop(0.74, "#5a5754"); gr.addColorStop(0.86, "#1c1b1a"); gr.addColorStop(1, "#000");
+  g.fillStyle = gr; g.fillRect(0, 0, N, N);
+  for (let i = 0; i < 1200; i++) { const a = Math.random() * TAU, r = Math.random() * N * 0.45; g.fillStyle = `rgba(0,0,0,${Math.random() * 0.06})`; g.fillRect(N / 2 + Math.cos(a) * r, N / 2 + Math.sin(a) * r, 3, 3); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+const torch = new THREE.SpotLight(0xfff2df, 0, 40, 0.46, 0.45, 2);
+torch.castShadow = true; torch.map = TORCH_COOKIE;
+torch.shadow.mapSize.set(isTouch ? 512 : 1024, isTouch ? 512 : 1024); torch.shadow.bias = -0.0005; torch.shadow.normalBias = 0.035; torch.shadow.camera.near = 0.2; torch.shadow.camera.far = 40;
+torch.shadow.autoUpdate = false; torch.shadow.needsUpdate = true;
+camera.add(torch); camera.add(torch.target); torch.position.set(0.14, -0.13, 0.02); torch.target.position.set(0.03, -0.12, -8);
+const TORCH = { mode: "auto", k: 0, inside: false };
+function torchWant() { if (TORCH.mode !== "auto") return TORCH.mode === "on";
+  return (MAP === "house" && player.pos.x > ROOF.x0 && player.pos.x < ROOF.x1 && player.pos.z > ROOF.z0 && player.pos.z < ROOF.z1 + 0.6) || WXP.night > 0.5; }
+function torchToggle() { TORCH.mode = torchWant() ? "off" : "on"; toast(TORCH.mode === "on" ? "Weapon light ON" : "Weapon light OFF"); }
+function torchTick(dt) {
+  const want = state !== "menu" && torchWant() ? 1 : 0;
+  TORCH.k = clamp(TORCH.k + (want ? dt / 0.08 : -dt / 0.06), 0, 1);
+  torch.intensity = TORCH.k * 70; torch.shadow.autoUpdate = TORCH.k > 0.01;
+  document.body.classList.toggle("torchon", TORCH.k > 0.5);
+}
 // ---- auto exposure: the scene's average (log) brightness, centre-weighted, adapted over time - all on the GPU (1x1 targets)
 const lumRT = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }));
 const lumMat = new THREE.ShaderMaterial({ uniforms: { tSrc: { value: rt.texture }, tPrev: { value: null }, uK: { value: 1 } },
@@ -693,6 +797,7 @@ const groundMat = new THREE.MeshStandardMaterial({
   metalness: 0.6, roughness: 1.0, normalScale: new THREE.Vector2(1, 1)
 });
 for (const t of [ground.map, ground.normalMap, ground.roughnessMap]) t.repeat.set(GROUND_SIZE / PANEL, GROUND_SIZE / PANEL);
+groundMat.userData.wet = MAP === "house" ? [0.1, 0.55, 0] : [0.45, 0.5, 0];
 groundMat.onBeforeCompile = sh => { // large-scale wear so the tiling never reads
   sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWP;")
     .replace("#include <fog_vertex>", "#include <fog_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;");
@@ -2363,7 +2468,7 @@ function makeCrateTex() {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 const concreteTex = makeConcreteTex();
-const concreteMat = new THREE.MeshStandardMaterial({ map: concreteTex, roughness: 0.95, metalness: 0.0 });
+const concreteMat = new THREE.MeshStandardMaterial({ map: concreteTex, roughness: 0.95, metalness: 0.0 }); concreteMat.userData.wet = [0.4, 0.6, 0];
 const crateMat = new THREE.MeshStandardMaterial({ map: makeCrateTex(), roughness: 0.85, metalness: 0.05 });
 const STATIC_PROPS = [], propMeshes = [], crates = [];
 function boxUV(geo, w, h, d) {   // world-scaled UVs so the concrete texture keeps its size on every box (1 tile = 2 m)
@@ -2453,6 +2558,7 @@ function houseMat(kind, color, rough, extra = {}) {
         #endif`);
   };
   m.customProgramCacheKey = () => "house-" + kind + (m.aoMap ? "-ao" : "");
+  if (kind !== "glass") m.userData.wet = kind === "walls" || kind === "trim" || kind === "door" ? [0, 0.5, 1] : kind === "roofFloor" ? [0, 0.7, 0] : [0.15, 0.6, 0];
   return m;
 }
 var HDOOR = null;
@@ -2604,7 +2710,7 @@ const BARK = (() => {
   }
   return { map: texFromCanvas(col, true, true), normalMap: (() => { const t = canvasNormal(hc, 6); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; })() };
 })();
-const barkMat = new THREE.MeshStandardMaterial({ map: BARK.map, normalMap: BARK.normalMap, normalScale: new THREE.Vector2(1.4, 1.4), roughness: 0.96, metalness: 0 });
+const barkMat = new THREE.MeshStandardMaterial({ map: BARK.map, normalMap: BARK.normalMap, normalScale: new THREE.Vector2(1.4, 1.4), roughness: 0.96, metalness: 0 }); barkMat.userData.wet = [0, 0.6, 1];
 
 // a dead tree: tapered, slightly crooked trunk with a snapped top and a few bare broken limbs. uv: u round, v up (1 tile ≈ 1.1 m)
 function snagGeo(R, H, r0) {
@@ -2651,7 +2757,7 @@ const FENCE_TEX = (() => {
   g.fillStyle = "rgba(0,0,0,.25)"; g.fillRect(0, 0, 3, H); g.fillRect(W - 3, 0, 3, H);
   const t = texFromCanvas(c, true); t.flipY = true; const n = canvasNormal(hc, 3); n.anisotropy = 8; return { map: t, normalMap: n };
 })();
-const fenceMat = new THREE.MeshStandardMaterial({ map: FENCE_TEX.map, normalMap: FENCE_TEX.normalMap, roughness: 0.93, metalness: 0 });
+const fenceMat = new THREE.MeshStandardMaterial({ map: FENCE_TEX.map, normalMap: FENCE_TEX.normalMap, roughness: 0.93, metalness: 0 }); fenceMat.userData.wet = [0, 0.55, 1];
 
 // ---- road: worn two-lane asphalt, faded double yellow, white edge lines, cracks and patches; one tile = 16 m x 7 m
 const ROAD = { z: 15, w: 7 };
@@ -2712,10 +2818,10 @@ function buildYard() {
   const R = yardRand(1234);
   const flat = (w, d, mat, x, y, z, ry = 0) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), mat); m.position.set(x, y, z); m.rotation.y = ry; m.receiveShadow = true; scene.add(m); return m; };
   // road, gravel shoulders, the gravel driveway up to the porch steps, a mailbox
-  const roadMat = new THREE.MeshStandardMaterial({ map: ROAD_TEX.map, normalMap: ROAD_TEX.normalMap, roughness: 0.92, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const roadMat = new THREE.MeshStandardMaterial({ map: ROAD_TEX.map, normalMap: ROAD_TEX.normalMap, roughness: 0.92, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); roadMat.userData.wet = [0.75, 0.9, 0];
   { const L = 1200, g = new THREE.PlaneGeometry(L, ROAD.w).rotateX(-Math.PI / 2), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * L / 16, uv.getY(i));
     const m = new THREE.Mesh(g, roadMat); m.position.set(0, 0.012, ROAD.z); m.receiveShadow = true; scene.add(m); }
-  const gravelMat = new THREE.MeshStandardMaterial({ map: GRAVEL_TEX, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const gravelMat = new THREE.MeshStandardMaterial({ map: GRAVEL_TEX, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }); gravelMat.userData.wet = [0.22, 0.8, 0];
   { const g = new THREE.PlaneGeometry(1200, ROAD.w + 2.4).rotateX(-Math.PI / 2), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 1200 / 3, uv.getY(i) * (ROAD.w + 2.4) / 3);
     const m = new THREE.Mesh(g, gravelMat); m.position.set(0, 0.006, ROAD.z); m.receiveShadow = true; scene.add(m); }
   { const len = ROAD.z - ROAD.w / 2 + 9.2, g = new THREE.PlaneGeometry(3.4, len).rotateX(-Math.PI / 2), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 3.4 / 3, uv.getY(i) * len / 3);
@@ -5326,6 +5432,7 @@ window.addEventListener("keydown", e => {
   if (e.code === "KeyC" && !MISSION) clearNPCs();
   if (e.code === "KeyG" && !e.repeat) grenadeStart();
   if (e.code === "KeyV") grenadeCycle();
+  if (e.code === "KeyL") torchToggle();
   if (e.code === "Digit3" || e.code === "Digit4" || e.code === "Digit5") { if (!GR.act) { GR.sel = GR_ORDER[+e.code.slice(5) - 3]; grHud(); toast(GR_T[GR.sel].label + " · " + GR.count[GR.sel] + " LEFT"); } }
   if (e.code === "KeyP") pauseGame();
   if (e.code === "Escape" && placing) setPlacing(false);
@@ -5384,6 +5491,7 @@ function tbtn(id, down, up) {
 tbtn("tFire", () => { W.trigHeld = true; fire(); }, () => { W.trigHeld = false; });
 tbtn("tSwap", () => switchWeapon());
 tbtn("tHol", () => toggleHolster());
+tbtn("tTorch", () => torchToggle());
 tbtn("tAim", () => { W.aimToggle = !W.aimToggle; $("tAim").classList.toggle("on", W.aimToggle); });
 tbtn("tReload", () => startReload());
 tbtn("tNpc", () => { if (placing) placeNPC(); else setPlacing(true); });
@@ -6630,11 +6738,22 @@ function updateFaceCensor() {
   postMat.uniforms.uFaceN.value = N;
 }
 
+const _sd = new V3(), _sp = new V3(), _cf = new V3();
+function gfxFrame() {
+  const U = postMat.uniforms; camera.updateMatrixWorld(); U.uCamW.value.copy(camera.matrixWorld);
+  _sd.copy(sun.position).sub(sun.target.position).normalize(); U.uSunW.value.copy(_sd); U.uFogC.value.copy(scene.fog.color);
+  U.uMist.value = MAP === "house" ? 0.022 : 0.012;
+  camera.getWorldDirection(_cf); _sp.copy(camera.position).setFromMatrixPosition(camera.matrixWorld).addScaledVector(_sd, 500).project(camera);
+  const face = _cf.dot(_sd), onS = face > 0.2 && Math.abs(_sp.x) < 1.6 && Math.abs(_sp.y) < 1.6;
+  U.uSunUV.value.set(_sp.x * 0.5 + 0.5, _sp.y * 0.5 + 0.5); U.uSunK.value = onS && GFX.post ? smooth((face - 0.2) / 0.4) * Math.min(1, sun.intensity / 2) : 0;
+  U.uFL.value = TORCH.k; U.uAO.value = GFX.post ? 1 : 0;
+}
 function render() {
   if (window.__bcRender) { window.__bcRender(renderer); return; }   // test hook: custom inspection renders
   if (state === "loadout" && loScene) { postMat.uniforms.uTime.value = timeNow; postMat.uniforms.uFx.value = fx ? 1 : 0; loRender(); return; }
   updateFaceCensor();
   postMat.uniforms.uTime.value = timeNow; postMat.uniforms.uFx.value = fx ? 1 : 0;
+  gfxFrame();
   renderer.setRenderTarget(rt); renderer.render(scene, camera);
   const now = performance.now(), dtR = render.last ? Math.min(0.1, (now - render.last) / 1000) : 0; render.last = now;
   postPasses(dtR); postMat.uniforms.uEvMax.value = 5.5;
@@ -6646,7 +6765,7 @@ function render() {
 // full refresh rate, and step back down the moment frames start dropping. A level that stuttered is not retried
 // for a while, so it settles at "max but smooth" instead of see-sawing.
 const GFX = { maxPR: Math.min(window.devicePixelRatio || 1, 3), minPR: Math.min(window.devicePixelRatio || 1, isTouch ? 1.25 : 1), bad: 0, base: 1 / 60, last: 0, n: 0, sum: 0, slow: 0, good: 0,
-  skip: 2, ceil: 9, ceilT: 0, fails: 0, hiShadow: false, canHiShadow: renderer.capabilities.maxTextureSize >= 4096 };
+  skip: 2, ceil: 9, ceilT: 0, fails: 0, hiShadow: false, post: 1, canHiShadow: renderer.capabilities.maxTextureSize >= 4096 };
 function setShadowRes(hi) {
   GFX.hiShadow = hi; const S = hi ? 4096 : 2048; sun.shadow.mapSize.set(S, S);
   if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
@@ -6663,6 +6782,7 @@ function gfxTick(now) {
   if (avg > GFX.base * 1.25 || slowF > 0.12) {            // dropping frames: back off (one hitchy window alone is ignored)
     GFX.good = 0; if (++GFX.bad < 2 && avg < GFX.base * 1.6) return; GFX.bad = 0; GFX.ceilT = now + 40000 * 2 ** Math.min(GFX.fails++, 4);
     if (GFX.hiShadow) { setShadowRes(false); GFX.ceil = pixelRatio; GFX.skip = 1; return; }
+    if (pixelRatio <= GFX.minPR + 0.01 && GFX.post) { GFX.post = 0; GFX.skip = 1; return; }   // last resort: AO and light shafts off
     GFX.ceil = pixelRatio - 0.05; if (pixelRatio > GFX.minPR) gfxApply(pixelRatio - (avg > GFX.base * 1.6 ? 0.25 : 0.1));
   } else if (avg < GFX.base * 1.06 && slowF < 0.025) { GFX.bad = 0;    // smooth: try a notch sharper after a smooth window
     if (++GFX.good < 1) return;
@@ -6675,7 +6795,7 @@ function loop(now) {
   let dt = window.__bcFreeze ? 0 : clamp((now - last) / 1000, 0, 0.05); last = now;   // a rAF stamp can be older than the last one
   if (window.__bcStep) { dt = window.__bcStep; window.__bcStep = 0; window.__bcFreeze = true; }
   // one bad frame must never stop the game loop (that would freeze the game)
-  try { if (state === "loadout") { pollPad(dt); loPose(dt); } else if (state !== "pause") { step(dt); missionTick(dt); } else pollPad(dt); render(); }
+  try { if (state === "loadout") { pollPad(dt); loPose(dt); } else if (state !== "pause") { step(dt); missionTick(dt); torchTick(dt); } else pollPad(dt); render(); }
   catch (e) { if (!loop.err) { loop.err = 1; console.warn("frame error", e); } }
   gfxTick(now);
   requestAnimationFrame(loop);
@@ -8236,6 +8356,10 @@ if (MISSION) {   // three robbers: one inside facing the front door, two out in 
   spawnNPC(-1.4, -3.5, 0.15, NPC_TYPES[0]);
   spawnNPC(1.8, -6.5, -0.3, NPC_TYPES[2]);
 }
+{ const AN = Math.min(ANISO, 8), seen = new Set();
+  scene.traverse(o => { if (!o.material) return; for (const m of Array.isArray(o.material) ? o.material : [o.material]) { if (seen.has(m)) continue; seen.add(m);
+    if (m.userData && m.userData.wet) wetify(m);
+    for (const k of ["map", "normalMap", "roughnessMap", "metalnessMap", "aoMap", "bumpMap"]) { const t = m[k]; if (t && t.isTexture && t.anisotropy < AN) { t.anisotropy = AN; if (t.version > 0 && t.image) t.needsUpdate = true; } } } }); }
 // warm every shader up front so the first shot never hitches
 {
   const shown = [];
