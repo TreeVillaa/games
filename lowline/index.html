@@ -427,7 +427,7 @@ i.ico { font-style: normal; }
     <div id="loInfo"></div>
     <div id="loRows"></div>
     <div id="loBtns"><button id="loBack" data-ico="back">BACK</button><button id="loGo" data-ico="play">DEPLOY</button></div>
-    <div id="loHint"><i class="ico" data-ico="touch"></i> tap a card · drag the soldier to turn him · <i class="ico" data-ico="pad"></i> <b>LB/RB</b> tabs, <b>LT/RT</b> section, <b>D-pad</b> choose, <b>A</b> deploy, <b>B</b> back</div>
+    <div id="loHint"><i class="ico" data-ico="touch"></i> tap a card · <span id="loDragTxt">drag the soldier to turn him</span> · <i class="ico" data-ico="pad"></i> <b>LB/RB</b> tabs, <b>LT/RT</b> section, <b>D-pad</b> choose, <b>A</b> deploy, <b>B</b> back</div>
   </div>
   <div id="loStrip"></div>
   <div id="loStamp">BODY CAM X-41<br>UNIT 4471 · STAGING</div>
@@ -4596,9 +4596,11 @@ class NPC {
       _m4.makeBasis(_x, _v, _z); pt[nm].quaternion.setFromRotationMatrix(_m4); pt[nm].position.copy(_a);
     }
     driveSoldier(this);
-    if (this.sol && this.alive && !this.ownHands && this.gunL && this.gunL.kind) this.gripHands();
-    if (this.sol && this.sol.rig.LQ) {   // fingers: wrapped round the gun they hold, half-closed otherwise
-      const live = this.alive || this.down, kR = live && (this.hasAK || this.gState === "hand" || (this.down && this.down.drawT > 0)) ? 1.05 : live ? 0.55 : 0.3, kL = live && this.hasAK ? 1.0 : live ? 0.55 : 0.3;
+    const open = this.alive && this.surr && !this.arrest ? smooth(this.surr.k) : 0;   // hands up: empty, open palms
+    if (this.sol && this.alive && !this.ownHands && this.gunL && this.gunL.kind && open < 0.05) this.gripHands();
+    if (this.sol && this.sol.rig.LQ) {   // fingers: wrapped round the gun they hold, half-closed otherwise, open with hands up
+      const live = this.alive || this.down; let kR = live && (this.hasAK || this.gState === "hand" || (this.down && this.down.drawT > 0)) ? 1.05 : live ? 0.55 : 0.3, kL = live && this.hasAK ? 1.0 : live ? 0.55 : 0.3;
+      if (open > 0) { kR += (0.08 - kR) * open; kL += (0.08 - kL) * open; }
       if (!this.ownHands) solCurl(this.sol, kL, kR, this.sol.rig.names[0] === "Hips" ? SWAT_CAX : SOL_CAX, 1);
     }
   }
@@ -4824,7 +4826,7 @@ class NPC {
     const dx = player.pos.x - this.pos.x, dz = player.pos.z - this.pos.z, dist = Math.hypot(dx, dz);
     let mx = 0, mz = 0, wantYaw = null, aimGoal = 0;
     const fight = ai.threat && armed;
-    if (fight && !this.hasAK && this.gState === "holster" && ai.drawT < 0) ai.drawT = 0;
+    if (fight && !this.surr && !this.hasAK && this.gState === "holster" && ai.drawT < 0) ai.drawT = 0;
     const ready = this.hasAK || (this.gState === "hand" && ai.drawT < 0);
     if (this.surr) {   // gave up: lower the gun, drop it, then hands up, facing you, not moving
       const su = this.surr; su.t += dt; ai.threat = false; ai.dest = null; ai.strafe = 0; ai.curious = null; aimGoal = 0;
@@ -4832,7 +4834,8 @@ class NPC {
       if (this.arrest) this.arrest.t += dt;
       if (!su.drop && su.t > 0.55) { su.drop = true; const dd = dist || 1, dv = new V3(dx / dd * 0.35, 0, dz / dd * 0.35);
         if (this.hasAK) this.dropGun("ak", dv); if (this.gState === "hand") this.dropGun("glock", dv); }
-      if (su.drop) su.k = Math.min(1, su.k + dt / 0.8);
+      if (su.drop) { su.k = Math.min(1, su.k + dt / 0.8); ai.drawT = -1; ai.aimK = 0;   // a man with his hands up never goes for his pistol
+        if (this.gState === "hand") this.dropGun("glock", new V3(dx / (dist || 1) * 0.35, 0, dz / (dist || 1) * 0.35)); }
     } else if (fight && ai.seeing) {   // contact: aim, fire, sidestep, and shout where you are to the others
       ai.alert += dt; ai.dest = null; ai.search = null; ai.curious = null; ai.holdT = rr(1.5, 3.2);
       ai.tgt.set(player.pos.x, player.pos.y + 1.35, player.pos.z);
@@ -7889,14 +7892,43 @@ function loPose(dt) {
   // the red laser dot on his chest
   const dot = loScene.userData.dot; B.get(P.N, _lw); dot.position.copy(_lw).addScaledVector(B.by, -0.2).addScaledVector(B.bz, 0.17).addScaledVector(B.bx, 0.08);
   const fl = 0.09 + Math.sin(t * 9) * 0.008 + Math.random() * 0.008; dot.scale.set(fl, fl, 1);
+  // FIREARMS > PRIMARY / SECONDARY: no soldier, just the gun on its own, up close, turning slowly (drag to turn it)
+  const gv = loGunView(); B.sol.group.visible = !gv; dot.visible = !gv;
+  const dt_ = $("loDragTxt"), dtx = gv ? "drag the gun to turn it" : "drag the soldier to turn him"; if (dt_ && dt_.textContent !== dtx) dt_.textContent = dtx;
+  if (gv) {
+    const g = gv === "rifle" ? loGun : loPistol, other = gv === "rifle" ? loPistol : loGun; other.visible = false;
+    const c = loGunBox(g), sw = loAnim && loAnim.kind === gv ? Math.sin(clamp(loAnim.t / loAnim.dur, 0, 1) * Math.PI) : 0;
+    const yaw = -Math.PI / 2 + loSpin + Math.sin(t * 0.4) * 0.35, tilt = 0.12 + Math.sin(t * 0.3) * 0.05;
+    _gvm.makeTranslation(LO_GV.x, LO_GV.y - sw * c.len * 0.7, LO_GV.z)
+      .multiply(_gvr.makeRotationX(tilt)).multiply(_gvr2.makeRotationY(yaw + sw * 1.2))
+      .multiply(_gvr.makeTranslation(-c.c.x, -c.c.y, -c.c.z));
+    g.matrix.copy(_gvm); g.matrixWorldNeedsUpdate = true; g.visible = true;
+  } else { loGun.visible = loPistol.visible = true; }
+}
+const LO_GV = new V3(0, 1.25, 0.4), _gvm = new THREE.Matrix4(), _gvr = new THREE.Matrix4(), _gvr2 = new THREE.Matrix4();
+const loGunView = () => loTab === "firearms" && (loSec.firearms === "primary" || loSec.firearms === "secondary") ? (loSec.firearms === "primary" ? "rifle" : "pistol") : null;
+function loGunBox(g) {   // the gun's own size and middle (cached on the group)
+  const m = g.children[0];
+  if (g.userData.gvFor !== m) {
+    const b = new THREE.Box3(), keep = g.matrix.clone(); g.matrix.identity(); g.updateMatrixWorld(true);
+    m.traverse(x => { if (x.isMesh && x.visible) { x.geometry.computeBoundingBox(); b.union(x.geometry.boundingBox.clone().applyMatrix4(x.matrixWorld)); } });
+    g.matrix.copy(keep); g.updateMatrixWorld(true);
+    const sz = b.getSize(new V3()); g.userData.gv = { c: b.getCenter(new V3()), len: Math.max(sz.length(), 0.12) }; g.userData.gvFor = m;
+  }
+  return g.userData.gv;
 }
 function loRender() {
   const w = renderer.domElement.clientWidth || innerWidth, h = renderer.domElement.clientHeight || innerHeight, asp = w / Math.max(1, h);
   const strip = $("loadout").classList.contains("strip");   // the card strip covers the bottom: a wider view, and he stands higher in the frame
   loCam.aspect = asp; loCam.fov = asp < 1 ? 40 : strip ? 34 : 26; loCam.updateProjectionMatrix();
   const D = (asp < 1 ? 6.9 : 5.4) * 1, hf = Math.atan(Math.tan(loCam.fov * Math.PI / 360) * asp), shift = asp < 1 ? 0 : D * Math.tan(hf) * 0.4;
-  const ty = asp < 1 ? -0.3 : 1.05;
-  loCam.position.set(-shift + 0.15, ty + 0.12, D); loCam.lookAt(-shift, ty, 0);
+  const ty = asp < 1 ? -0.3 : 1.05, gv = loGunView();
+  if (gv) {   // close on the gun: far enough back that its whole length fits with a little room
+    const len = loGunBox(gv === "rifle" ? loGun : loPistol).len, th = Math.tan(loCam.fov * Math.PI / 360), tw = th * asp;
+    const r = len * 0.5 * 0.98, d = Math.max(r / (asp < 1 ? tw * 0.92 : tw * 0.42), r / (asp < 1 ? th * 0.32 : th * 0.62));
+    const sx = asp < 1 ? 0 : d * tw * 0.47, sy = asp < 1 ? -d * th * 0.22 : 0;
+    loCam.position.set(LO_GV.x - sx, LO_GV.y + 0.15 * r - sy, LO_GV.z + d); loCam.lookAt(LO_GV.x - sx, LO_GV.y - sy, LO_GV.z);
+  } else { loCam.position.set(-shift + 0.15, ty + 0.12, D); loCam.lookAt(-shift, ty, 0); }
   const sh = strip ? ($("loStrip").offsetHeight || 118) * 0.5 : 0;   // slide the picture up so he stands above the strip
   if (sh) loCam.setViewOffset(w, h, 0, sh * 0.85, w, h); else loCam.clearViewOffset();
   renderer.setRenderTarget(rt); renderer.render(loScene, loCam);
