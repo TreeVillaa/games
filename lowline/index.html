@@ -1214,6 +1214,53 @@ function dustPuff(p, nrm, k = 1) {
   for (let i = 0; i < 7; i++) { q.copy(nrm).multiplyScalar(rr(0.6, 2.2)).add(side.set(rr(-0.8, 0.8), rr(0, 1.2), rr(-0.8, 0.8)));
     grit.spawn(_pv.copy(p).addScaledVector(nrm, 0.01), q, rr(0.008, 0.016), rr(0.006, 0.012), rr(0.5, 0.9), 0.95, 0, 0.4, 9.8); }
 }
+// ---- a round into soft ground: a small crater with the soil thrown out round it, a jet of dirt and a hanging brown cloud,
+// clods falling back. Into the road: a grey pock and powdered asphalt. No sparks off dirt.
+const dirtPuffs = new SpritePool(60, puffTex, THREE.NormalBlending, new THREE.Color().setRGB(0.12, 0.08, 0.045));
+const clods = new SpritePool(90, puffTex, THREE.NormalBlending, new THREE.Color().setRGB(0.1, 0.07, 0.045));
+const asphDust = new SpritePool(30, puffTex, THREE.NormalBlending, new THREE.Color().setRGB(0.5, 0.5, 0.49));
+const dirtHoleTex = canvasTex(128, (g, N) => {
+  const c = N / 2;
+  for (let i = 0; i < 34; i++) {   // thrown-out soil: clumps and short streaks radiating from the hole
+    const a = Math.random() * TAU, r0 = N * 0.08, r1 = N * (0.18 + Math.random() * 0.28), v = 30 + Math.random() * 30;
+    g.strokeStyle = `rgba(${v + 14},${v + 4},${v - 12},${0.7 + Math.random() * 0.3})`; g.lineWidth = 2 + Math.random() * 5; g.lineCap = "round";
+    g.beginPath(); g.moveTo(c + Math.cos(a) * r0, c + Math.sin(a) * r0); g.lineTo(c + Math.cos(a) * r1, c + Math.sin(a) * r1); g.stroke();
+  }
+  for (let i = 0; i < 60; i++) { const a = Math.random() * TAU, r = N * (0.08 + Math.random() * 0.34), v = 22 + Math.random() * 40;
+    g.fillStyle = `rgba(${v + 14},${v + 5},${v - 8},${0.75 + Math.random() * 0.25})`; g.beginPath(); g.arc(c + Math.cos(a) * r, c + Math.sin(a) * r, 1 + Math.random() * 3.5, 0, TAU); g.fill(); }
+  let gr = g.createRadialGradient(c, c, 0, c, c, N * 0.24);   // freshly turned, damp soil round the lip
+  gr.addColorStop(0, "rgba(30,22,15,1)"); gr.addColorStop(0.55, "rgba(48,36,25,.97)"); gr.addColorStop(1, "rgba(48,36,25,0)"); g.fillStyle = gr; g.fillRect(0, 0, N, N);
+  gr = g.createRadialGradient(c, c, 0, c, c, N * 0.09); gr.addColorStop(0, "rgba(6,4,3,1)"); gr.addColorStop(0.7, "rgba(18,13,9,1)"); gr.addColorStop(1, "rgba(18,13,9,0)");
+  g.fillStyle = gr; g.beginPath(); g.ellipse(c, c, N * 0.1, N * 0.085, Math.random(), 0, TAU); g.fill();   // the hole itself
+});
+const asphHoleTex = canvasTex(64, (g, N) => {
+  const c = N / 2; let gr = g.createRadialGradient(c, c, 0, c, c, c);
+  gr.addColorStop(0, "rgba(12,12,12,1)"); gr.addColorStop(0.22, "rgba(30,30,30,1)"); gr.addColorStop(0.32, "rgba(120,119,115,.9)"); gr.addColorStop(0.6, "rgba(105,104,100,.35)"); gr.addColorStop(1, "rgba(100,100,100,0)");
+  g.fillStyle = gr; g.fillRect(0, 0, N, N);
+  for (let i = 0; i < 18; i++) { const a = Math.random() * TAU, r = N * (0.15 + Math.random() * 0.3); g.fillStyle = "rgba(140,138,132,.6)"; g.fillRect(c + Math.cos(a) * r, c + Math.sin(a) * r, 1.5, 1.5); }
+});
+function groundImpact(p, d, dist) {   // p on the ground plane, d the round's direction
+  groundImpact.last = p.clone();
+  if (MAP !== "house") {   // the steel yard: as before
+    holes.spawn(p.x, p.z, rr(0.022, 0.034)); spawnSparks(p, 14, _w.set(d.x, -d.y, d.z).normalize(), 5);
+    for (let i = 0; i < 3; i++) dust.spawn(p, _w.set(rr(-0.4, 0.4), rr(0.4, 1.2), rr(-0.4, 0.4)), 0.03, rr(0.2, 0.4), rr(0.6, 1.2), 0.35, 0.1, 2);
+    SFX.ping(clamp(6 / (dist + 1), 0.15, 1)); return;
+  }
+  const onRoad = Math.abs(p.z - ROAD.z) < ROAD.w / 2, rx = d.x, rz = d.z, q = new V3();   // ricochet direction: on along the ground, kicked up
+  if (onRoad) {
+    const it = asphHoles.spawn(p.x, p.z, rr(0.09, 0.12)); it.d.position.y = 0.0135;
+    for (let i = 0; i < 4; i++) asphDust.spawn(_pv.set(p.x, 0.03, p.z), q.set(rx * 0.8 + rr(-0.5, 0.5), rr(0.6, 1.6), rz * 0.8 + rr(-0.5, 0.5)), 0.03, rr(0.22, 0.4), rr(0.6, 1.1), 0.6, 0.05, 3);
+    for (let i = 0; i < 6; i++) clods.spawn(_pv.set(p.x, 0.03, p.z), q.set(rx + rr(-1, 1), rr(1, 2.5), rz + rr(-1, 1)), rr(0.006, 0.012), rr(0.005, 0.01), rr(0.4, 0.7), 0.9, 0, 0.4, 9.8);
+    SFX.thud(clamp(3 / (dist + 2), 0.08, 0.4)); return;
+  }
+  const it = dirtHoles.spawn(p.x, p.z, rr(0.13, 0.19)); if (Math.abs(p.z - ROAD.z) < ROAD.w / 2 + 1.25) it.d.position.y = 0.0085;
+  // the jet: soil thrown up and on in the direction the round was going
+  for (let i = 0; i < 6; i++) dirtPuffs.spawn(_pv.set(p.x, 0.03, p.z), q.set(rx * rr(0.6, 1.4) + rr(-0.5, 0.5), rr(1.6, 3.6), rz * rr(0.6, 1.4) + rr(-0.5, 0.5)), 0.07, rr(0.35, 0.55), rr(0.7, 1.2), 0.95, 0.0, 4.5);
+  dirtPuffs.spawn(_pv.set(p.x, 0.04, p.z), q.set(0, 0.4, 0), 0.1, 0.3, 0.3, 0.75, 0, 3);    // the instant pop
+  for (let i = 0; i < 2; i++) dirtPuffs.spawn(_pv.set(p.x, 0.1, p.z), q.set(rx * 0.3 + rr(-0.2, 0.2), rr(0.2, 0.5), rz * 0.3 + rr(-0.2, 0.2)), 0.12, rr(0.55, 0.8), rr(2.0, 3.0), 0.3, -0.05, 1.5);   // hangs, drifts, settles
+  for (let i = 0; i < 12; i++) clods.spawn(_pv.set(p.x, 0.03, p.z), q.set(rx * rr(0.3, 1.2) + rr(-1.2, 1.2), rr(1.4, 3.8), rz * rr(0.3, 1.2) + rr(-1.2, 1.2)), rr(0.008, 0.02), rr(0.007, 0.016), rr(0.5, 0.9), 0.95, 0, 0.3, 9.8);
+  SFX.thud(clamp(3 / (dist + 2), 0.08, 0.4));
+}
 const fireballs = new SpritePool(12, starTex, THREE.AdditiveBlending, new THREE.Color().setRGB(3.0, 1.8, 0.8));
 const bloodMist = new SpritePool(50, puffTex, THREE.NormalBlending, new THREE.Color().setRGB(0.28, 0.01, 0.015));
 const bloodDrops = new SpritePool(80, puffTex, THREE.NormalBlending, new THREE.Color().setRGB(0.22, 0.0, 0.01));
@@ -1276,6 +1323,8 @@ class DecalPool {
   clear() { for (const it of this.items) it.d.visible = false; }
 }
 const holes = new DecalPool(120, holeTex, 0.03, { rough: 0.5, metal: 0.6 });
+const dirtHoles = new DecalPool(50, dirtHoleTex, 1, { rough: 0.95, metal: 0 });
+const asphHoles = new DecalPool(30, asphHoleTex, 1, { rough: 0.85, metal: 0 });
 const bloodPools = new DecalPool(30, bloodTex, 1.0, { rough: 0.1, metal: 0.0, alpha: bloodAlpha, nrm: bloodNrm });
 const bloodSplats = new DecalPool(90, bloodTex, 0.12, { rough: 0.14, metal: 0.0, alpha: bloodAlpha, nrm: bloodNrm });
 for (const it of bloodDrops.items) it.onGround = p => { if (Math.random() < 0.6) bloodSplats.spawn(p.x, p.z, rr(0.5, 1.05)); };   // drips a few cm across
@@ -3635,7 +3684,7 @@ function npcShot(o, d, kind) {
   const tc = Math.max(0, _nd.subVectors(_no, o).dot(d)), miss = _nn.copy(o).addScaledVector(d, tc).distanceTo(_no);
   if (miss < 2.5 && tc < Math.min(tWall, tGround)) SFX.crack(clamp(1.2 - miss / 2.5, 0.2, 1));
   if (tWall < tGround && ph) { const nrm = _nn.copy(ph.face.normal).transformDirection(ph.object.matrixWorld); propImpact(ph.point, nrm, ph.point.distanceTo(_no), !!(ph.object.userData.box || ph.object.userData.hole)); }
-  else if (tGround < 220) { const p = _v.copy(o).addScaledVector(d, tGround); holes.spawn(p.x, p.z, rr(0.022, 0.034)); spawnSparks(p, 10, _w.set(d.x, -d.y, d.z).normalize(), 4); dust.spawn(p, _w.set(0, 0.8, 0), 0.03, 0.3, 1, 0.3, 0.1, 2); }
+  else if (tGround < 220) { const p = _v.copy(o).addScaledVector(d, tGround); if (MAP === "house") groundImpact(p, d, p.distanceTo(_no)); else { holes.spawn(p.x, p.z, rr(0.022, 0.034)); spawnSparks(p, 10, _w.set(d.x, -d.y, d.z).normalize(), 4); dust.spawn(p, _w.set(0, 0.8, 0), 0.03, 0.3, 1, 0.3, 0.1, 2); } }
 }
 // dropped NPC guns are physics objects
 const looseGuns = [];
@@ -5229,10 +5278,7 @@ function fire(auto) {
     } else if (h) { shootNPC(h, o, _d, weak); break; }
     else if (tg < 300) {
       const p = _v.copy(o).addScaledVector(_d, tg);
-      holes.spawn(p.x, p.z, rr(0.022, 0.034));
-      spawnSparks(p, 14, _w.set(_d.x, -_d.y, _d.z).normalize(), 5);
-      for (let i = 0; i < 3; i++) dust.spawn(p, _w.set(rr(-0.4, 0.4), rr(0.4, 1.2), rr(-0.4, 0.4)), 0.03, rr(0.2, 0.4), rr(0.6, 1.2), 0.35, 0.1, 2);
-      if (pel === 0) SFX.ping(clamp(6 / (tg + 1), 0.15, 1));
+      if (pel === 0 || MAP === "house") groundImpact(p, _d, tg); else { holes.spawn(p.x, p.z, rr(0.022, 0.034)); spawnSparks(p, 14, _w.set(_d.x, -_d.y, _d.z).normalize(), 5); }
       break;
     } else break;
   }
@@ -5247,7 +5293,6 @@ function shootNPC(h, o, d, weak) {
   npc.hit(h.point, d, part, weak, !!(sh && sh.armor));
   if (sh && sh.armor) {                                    // stopped by the vest / helmet: no wound, no blood - a puff of fibre and a smack
     if (!fd) npc.fountainDue = false;
-    spawnSparks(sh.point, 4, _w.copy(d).negate(), 3);
     for (let i = 0; i < 4; i++) dust.spawn(sh.point, _w.set(rr(-0.5, 0.5), rr(0.2, 0.9), rr(-0.5, 0.5)).addScaledVector(d, -0.8), 0.02, rr(0.15, 0.3), rr(0.4, 0.8), 0.3, 0.1, 2);
     SFX.thud(clamp(5 / (h.distance + 2), 0.2, 0.8)); updateNpcCount(); return;
   }
@@ -8389,7 +8434,7 @@ requestAnimationFrame(loop);
 // while you're on the menu: build the loadout stage and compile its shaders in the background, so PLAY opens it at once
 setTimeout(() => { try { if (state === "menu") { loBuildPreview(); if (PAR_COMPILE) renderer.compileAsync(loScene, loCam).catch(() => {}); else renderer.compile(loScene, loCam); } } catch (e) { console.warn("loadout warm-up", e); } }, 600);
 
-window.__bc = { get shoutReady() { return shoutBufs.filter(Boolean).length; }, get HDOOR() { return HDOOR; }, get suspect() { return suspect; }, get ctxKind() { return ctxKind; }, shout, toggleDoor, THREE, G2, XD, DE, m4, m4c, vmS, flagTex, CAMO_FLAG, screamBufs, playScream, get AC() { return AC; }, m870, shellGeo, shellMat, GR, grArms, grHeld, GR_GRIP, GRP, GR_T, grenadeStart, grenadeRelease, grenadeCycle, get grLive() { return GR.live; }, CLOUD, smokeBlocks, HGRIP, get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, get loGun() { return loGun; }, get loPistol() { return loPistol; }, loSwapGun, LO, LO_ROWS, openLoadout, loChange, get loAnim() { return loAnim; }, loBuildPreview, get loScene() { return loScene; }, VM_FIT, VM_GEO, SOL_GEO, SOL_RIG, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, playerHit, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
+window.__bc = { get lastGround() { return groundImpact.last; }, groundImpact, dirtHoles, dirtPuffs, get shoutReady() { return shoutBufs.filter(Boolean).length; }, get HDOOR() { return HDOOR; }, get suspect() { return suspect; }, get ctxKind() { return ctxKind; }, shout, toggleDoor, THREE, G2, XD, DE, m4, m4c, vmS, flagTex, CAMO_FLAG, screamBufs, playScream, get AC() { return AC; }, m870, shellGeo, shellMat, GR, grArms, grHeld, GR_GRIP, GRP, GR_T, grenadeStart, grenadeRelease, grenadeCycle, get grLive() { return GR.live; }, CLOUD, smokeBlocks, HGRIP, get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, get loGun() { return loGun; }, get loPistol() { return loPistol; }, loSwapGun, LO, LO_ROWS, openLoadout, loChange, get loAnim() { return loAnim; }, loBuildPreview, get loScene() { return loScene; }, VM_FIT, VM_GEO, SOL_GEO, SOL_RIG, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, playerHit, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
   wallHoles, audio: { get AC() { return AC; }, shotBuf, shotBufs, foleySet, foleyBufs, FOLEY }, setFx(v) { fx = v; } };
 </script>
 <script type="text/plain" id="cannon-lib">/* cannon-es 0.20.0 (MIT License, Copyright (c) 2015 cannon.js Authors, pmndrs) */
