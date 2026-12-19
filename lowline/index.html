@@ -3342,6 +3342,7 @@ const _pc = new CANNON.Vec3();
 function syncCrates() { for (const c of crates) if (c.b.sleepState !== CANNON.Body.SLEEPING) { c.m.position.copy(c.b.position); c.m.quaternion.copy(c.b.quaternion); } }
 function cratesAwake() { for (const c of crates) if (c.b.sleepState !== CANNON.Body.SLEEPING) return true; return false; }
 // the player against the static boxes: blocked by walls, steps up stairs (up to 0.45 m), falls off edges
+function wallAt(x, z, r, fy) { for (const p of STATIC_PROPS) if (p.top > fy + 0.4 && p.bot < fy + 1.7 && x > p.x0 - r && x < p.x1 + r && z > p.z0 - r && z < p.z1 + r) return true; return false; }
 function insideProp(x, z, r) { for (const p of STATIC_PROPS) if (x > p.x0 - r && x < p.x1 + r && z > p.z0 - r && z < p.z1 + r) return true; return false; }
 function supportAt(x, z, r, maxY) { let y = 0; for (const p of STATIC_PROPS) if (p.top <= maxY && x > p.x0 - r && x < p.x1 + r && z > p.z0 - r && z < p.z1 + r) y = Math.max(y, p.top); return y; }
 function collidePlayer(pos, r, dt) {
@@ -3731,6 +3732,28 @@ function npcGunMesh(kind) {
   o.traverse(m => { if (m.isMesh) { m.castShadow = kind === "ak"; m.receiveShadow = true; } });
   const g = new THREE.Group(); g.add(o); g.matrixAutoUpdate = false; scene.add(g); return g;
 }
+// a duty holster for the pistol: moulded polymer shell over the slide and trigger guard (the grip stays out for the hand),
+// a paddle and belt loop on the body side, a thumb-break strap over the back of the slide. Built in the pistol's own space
+// (muzzle -z, top +y, +x away from the body when it hangs on the right hip), so placeGun puts it exactly where the gun sits.
+const HOL_MATS = { shell: new THREE.MeshStandardMaterial({ color: 0x121315, roughness: 0.5, metalness: 0.08 }),
+  web: new THREE.MeshStandardMaterial({ color: 0x18191b, roughness: 0.95, metalness: 0 }), snap: new THREE.MeshStandardMaterial({ color: 0x3a3b3e, roughness: 0.35, metalness: 0.8 }) };
+const HOL_GEO = (() => {
+  const sh = new THREE.Shape(), pts = [[-0.192, 0.021], [-0.03, 0.021], [-0.026, -0.006], [-0.02, -0.022], [-0.03, -0.05], [-0.07, -0.053], [-0.092, -0.034], [-0.192, -0.031]];
+  sh.moveTo(-pts[0][0], pts[0][1]); for (const [z, y] of pts.slice(1)) sh.lineTo(-z, y); sh.closePath();
+  const W = 0.03, shell = new THREE.ExtrudeGeometry(sh, { depth: W, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.004, bevelSegments: 3, curveSegments: 4 });
+  shell.translate(0, 0, -W / 2); shell.rotateY(Math.PI / 2); shell.computeVertexNormals();
+  const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+  return { shell, paddle: box(0.005, 0.07, 0.15, -0.027, -0.012, -0.03), loop: box(0.012, 0.075, 0.045, -0.033, -0.012, 0.05),
+    strap: box(0.05, 0.006, 0.02, 0, 0.026, -0.012), strapS: box(0.006, 0.03, 0.02, 0.024, 0.012, -0.012), snap: new THREE.CylinderGeometry(0.0055, 0.0055, 0.004, 12).rotateZ(Math.PI / 2).translate(0.028, 0.006, -0.012) };
+})();
+function makeHolster() {
+  const g = new THREE.Group(); g.matrixAutoUpdate = false;
+  for (const [k, m] of [["shell", "shell"], ["paddle", "shell"], ["loop", "web"], ["strap", "web"], ["strapS", "web"], ["snap", "snap"]]) {
+    const o = new THREE.Mesh(HOL_GEO[k], HOL_MATS[m]); o.castShadow = k === "shell"; o.receiveShadow = true; g.add(o); }
+  scene.add(g); return g;
+}
+// where the holstered pistol hangs on a body (the frame's bx/by/bz must be current): right hip, muzzle down, grip to the rear
+function hipHolsterAt(B, s, out) { return B.get(P.RP, out).addScaledVector(B.bx, -0.115 * s).addScaledVector(B.by, -0.03 * s).addScaledVector(B.bz, -0.03 * s); }
 { const a = npcGunMesh("ak"), b = npcGunMesh("glock"); a.updateMatrixWorld(true); b.updateMatrixWorld(true);
   NPC_AK_BOX.setFromObject(a); NPC_G_BOX.setFromObject(b); scene.remove(a); scene.remove(b); }
 const _gx = new V3(), _gy = new V3(), _gz = new V3(), _gm = new THREE.Matrix4(), _gp = new V3(), _gs = new V3();
@@ -4665,7 +4688,7 @@ class NPC {
   }
   // ======== weapons, brain and the downed fight-back ========
   initArms() {
-    this.akM = npcGunMesh("ak"); this.gM = npcGunMesh("glock");
+    this.akM = npcGunMesh("ak"); this.gM = npcGunMesh("glock"); this.hM = makeHolster();
     this.hasAK = true; this.gState = "holster";   // pistol: holster | hand | dropped
     this.gunL = { G: new V3(), F: new V3(0, 0, 1), U: new V3(0, 1, 0), off: new V3(), kind: null };   // the gun in hand this frame (body frame)
     this.ai = { t: rr(0.5, 3), dest: null, home: this.pos.clone(), delay: rr(0.35, 0.9), alert: 0, aimK: 0, hostT: 0, fireT: rr(0.2, 0.6), burst: 0, burstN: 3, strafe: 0, strafeT: rr(1.5, 3.5), drawT: -1, kick: 0,
@@ -4729,11 +4752,11 @@ class NPC {
       if (gl.kind === "ak") { this.get(P.RH, _ga).add(D(gl.off, _gb).multiplyScalar(s)); placeGun(this.akM, _ga, D(gl.F, _gc), D(gl.U, _gd), AK_GRIP, s); }
       else this.akM.visible = false;
     }
+    if (this.hM) { hipHolsterAt(this, s, _ga); _gc.copy(this.by).negate(); placeGun(this.hM, _ga, _gc, this.bz, G_GRIP, s); }   // the holster stays on his hip
     if (this.gM && this.gState !== "dropped") {
       if (this.gState === "hand" && gl.kind === "glock") { this.get(P.RH, _ga).add(D(gl.off, _gb).multiplyScalar(s)); placeGun(this.gM, _ga, D(gl.F, _gc), D(gl.U, _gd), G_GRIP, s); }
       else {   // on the right hip: muzzle down, grip to the rear
-        this.get(P.RP, _ga).addScaledVector(this.bx, -0.115 * s).addScaledVector(this.by, -0.03 * s).addScaledVector(this.bz, -0.03 * s);
-        _gc.copy(this.by).negate(); placeGun(this.gM, _ga, _gc, this.bz, G_GRIP, s);
+        hipHolsterAt(this, s, _ga); _gc.copy(this.by).negate(); placeGun(this.gM, _ga, _gc, this.bz, G_GRIP, s);
       }
     }
   }
@@ -4867,11 +4890,31 @@ class NPC {
       if (ai.curious) { ai.curious.t -= dt; if (ai.curious.t <= 0) ai.curious = null; }
       if (ai.curious || ai.aw > 0.3) {
         const fx = ai.curious ? ai.curious.x : player.pos.x, fz = ai.curious ? ai.curious.z : player.pos.z;
-        ai.tgt.set(fx, 1.4, fz); ai.dest = null; ai.t = Math.max(ai.t, 1);
+        ai.tgt.set(fx, 1.4, fz); ai.dest = null; ai.rpath = null; ai.t = Math.max(ai.t, 1);
         if (Math.abs(wrapA(Math.atan2(fx - this.pos.x, fz - this.pos.z) - this.yaw)) > 0.9) wantYaw = Math.atan2(fx - this.pos.x, fz - this.pos.z);
       } else {
         ai.tgt.set(this.pos.x + Math.sin(this.yaw + Math.sin(this.t * 0.37) * 0.6) * 6, 1.45, this.pos.z + Math.cos(this.yaw + Math.sin(this.t * 0.37) * 0.6) * 6);
-        if (!ai.dest) {
+        if (ai.zone) {   // kept to an area (the house): walks real paths from room to room, stops, looks about, moves on
+          const Z = ai.zone;   // { rooms: [[x0, x1, z0, z1], ...], door: [[x, z] on room 0's side, [x, z] on room 1's side] }
+          if (!ai.rpath) {
+            ai.t -= dt;
+            if (ai.t <= 0) {
+              ai.t = rr(0.3, 0.8);
+              const inR = (x, z) => Z.rooms.findIndex(r => x > r[0] - 0.4 && x < r[1] + 0.4 && z > r[2] - 0.4 && z < r[3] + 0.4);
+              const ri = Math.random() < 0.65 ? Math.max(0, inR(this.pos.x, this.pos.z)) : (Math.random() * Z.rooms.length) | 0, R = Z.rooms[ri];
+              const tx = rr(R[0], R[1]), tz = rr(R[2], R[3]), from = inR(this.pos.x, this.pos.z);
+              if (Math.hypot(tx - this.pos.x, tz - this.pos.z) > 1.5 && Math.hypot(tx - player.pos.x, tz - player.pos.z) > 2.5) {
+                ai.rpath = from === ri || from < 0 ? [[tx, tz]] : [Z.door[from], Z.door[ri], [tx, tz]]; ai.rStuck = 0; ai.rlx = this.pos.x; ai.rlz = this.pos.z; }
+            }
+          }
+          if (ai.rpath) {
+            const wp = ai.rpath[0], ex = wp[0] - this.pos.x, ez = wp[1] - this.pos.z, d = Math.hypot(ex, ez);
+            ai.rStuck += dt; if (ai.rStuck > 2) { if (Math.hypot(this.pos.x - ai.rlx, this.pos.z - ai.rlz) < 0.3) ai.rpath = null; ai.rStuck = 0; ai.rlx = this.pos.x; ai.rlz = this.pos.z; }
+            if (!ai.rpath) ai.t = rr(1, 2);
+            else if (d < 0.4) { ai.rpath.shift(); if (!ai.rpath.length) { ai.rpath = null; ai.t = rr(2.5, 6); } }
+            else { wantYaw = Math.atan2(ex, ez); const err = Math.abs(wrapA(wantYaw - this.yaw)), v = 0.95 * smooth(1 - err / 1.1) * smooth(d / 0.5 + 0.4); mx = ex / d * v; mz = ez / d * v; }
+          }
+        } else if (!ai.dest) {
           ai.t -= dt;
           if (ai.t <= 0) {
             ai.t = rr(0.6, 1.5);
@@ -4904,8 +4947,9 @@ class NPC {
     let wx = Math.abs(mv.x) + Math.abs(mv.z) > 0.02 ? mv.x : 0, wz = wx ? mv.z : 0;
     if (wx || wz) {
       let nx = this.pos.x + wx * dt, nz = this.pos.z + wz * dt;
-      const pr = insideProp(this.pos.x, this.pos.z, 0.35) ? 0.2 : 0.35;   // brushing a wall edge: let him slide off it
-      const bad = (x, z) => insideProp(x, z, pr) || crates.some(c => Math.hypot(c.b.position.x - x, c.b.position.z - z) < 0.6) || Math.hypot(player.pos.x - x, player.pos.z - z) < 0.9;
+      const fy = this.y0 || 0, inP = (x, z, r) => fy ? wallAt(x, z, r, fy) : insideProp(x, z, r);   // upstairs: the floor he stands on isn't a wall
+      const pr = inP(this.pos.x, this.pos.z, 0.35) ? 0.2 : 0.35;   // brushing a wall edge: let him slide off it
+      const bad = (x, z) => inP(x, z, pr) || crates.some(c => Math.hypot(c.b.position.x - x, c.b.position.z - z) < 0.6) || Math.hypot(player.pos.x - x, player.pos.z - z) < 0.9;
       if (bad(nx, nz)) {   // sidestep round a crate / a mate rather than give up
         let ok = false;
         if (ai.search) for (const da of [0.7, -0.7, 1.4, -1.4]) { const c = Math.cos(da), s = Math.sin(da), tx = wx * c + wz * s, tz = -wx * s + wz * c; nx = this.pos.x + tx * dt; nz = this.pos.z + tz * dt; if (!bad(nx, nz)) { wx = tx; wz = tz; ok = true; break; } }
@@ -5164,7 +5208,7 @@ class NPC {
   }
   dispose() {
     disposeWounds(this); scene.remove(this.root); scene.remove(this.sol.group); this.rag.dispose();
-    if (this.akM) scene.remove(this.akM); if (this.gM) scene.remove(this.gM);
+    if (this.akM) scene.remove(this.akM); if (this.gM) scene.remove(this.gM); if (this.hM) scene.remove(this.hM);
     for (const l of this.loose) { world.removeBody(l.b); scene.remove(l.m); const i = looseGuns.indexOf(l); if (i >= 0) looseGuns.splice(i, 1); }
   }
 }
@@ -5221,7 +5265,7 @@ const PL_LEGS = 0.4, PL_BACK = 0.06, PL_BACK_DOWN = 0.32;   // the body sits thi
 let plStanceDrop = 0;
 function updatePlayerBody(dt, lth) {
   const B = plBody, show = state !== "dead" && state !== "menu" && state !== "loadout";
-  plSol.group.visible = plShadow.group.visible = show; if (!show) return;
+  plSol.group.visible = plShadow.group.visible = show; if (!show) { if (plHol) plHol.visible = plPis.visible = false; return; }
   // the body turns with the view, the hips lag a little behind fast turns
   let dy = player.yaw + Math.PI - B.byaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
   B.byaw += Math.abs(dy) > 0.6 ? dy - Math.sign(dy) * 0.6 : dy * Math.min(1, dt * 10);
@@ -5257,7 +5301,13 @@ function updatePlayerBody(dt, lth) {
   const ld = clamp(-player.pitch - 0.25, 0, 1) * PL_LEGS;
   if (ld > 0) for (const [i, k] of [[P.LP, 0.3], [P.RP, 0.3], [P.LK, 0.75], [P.RK, 0.75], [P.LF, 1], [P.RF, 1]]) { B.p[i * 3] += sn * ld * k; B.p[i * 3 + 2] += c * ld * k; }
   B.sol = plSol; driveSoldier(B);
+  // your own holster on the right hip (seen when you look down): the pistol sits in it unless it's in your hands
+  if (!plHol) { plHol = makeHolster(); plPis = npcGunMesh("glock"); }
+  B.frame(); hipHolsterAt(B, 1, _pw); _pv.copy(B.by).negate();
+  placeGun(plHol, _pw, _pv, B.bz, G_GRIP); placeGun(plPis, _pw, _pv, B.bz, G_GRIP);
+  plPis.visible = !(cur.kit && W.holK < 0.5);
 }
+let plHol = null, plPis = null;
 function poseGhost(x, z, yaw) {
   const c = Math.cos(yaw), s = Math.sin(yaw);
   for (let i = 0; i < NP; i++) { const [px, py, pz] = REST[i]; ghostNPC.p[i * 3] = x + px * c + pz * s; ghostNPC.p[i * 3 + 1] = py; ghostNPC.p[i * 3 + 2] = z - px * s + pz * c; }
@@ -6737,7 +6787,7 @@ const WEAPONS = [
   { id: "ak", rifle: true, rhOff: new V3(), guardOff: new V3(), guardHp: 0.033, label: "AK-47 · 7.62×39mm", short: "AK", cap: 30, ammo: 30, gun: ak.gun, kickPivot: AK_KICK, hip: HIP_AK, ads: ADS_AK, hipRot: new V3(0.03, -0.03, 1.1), adsRot: new V3(0.0162, 0, 0), zoom: 0.84,
     gap: 0.1, auto: true, lock: false, snd: 1, flashPos: new V3(0, 0.0023, -0.535), flashK: 1.55, adsRec: 0.6, spread: 0.01, bloomAdd: 0.0016, bloomMax: 0.011,
     ep: new V3(0.026, 0.02, -0.04), caseGeo: caseGeoAK, caseR: 0.006, eject: v => v.set(rr(2.6, 3.6), rr(1.0, 1.9), rr(-1.4, -0.5)),
-    slide: ak.bolt, travel: 0.09, trig: ak.trig, trigRot: 0.22, rIndex: RH_AK.rIndex, sprint: [-0.03, 0.05, 0.5, 0.35], sway: 1.15,
+    slide: ak.bolt, travel: 0.09, trig: ak.trig, trigRot: 0.22, rIndex: RH_AK.rIndex, sprint: [0, 0.02, 0.06, 0.05], sway: 1.15,
     rEnd: e => e ? 2.85 : 2.3,
     recoil(adsK) {   // shouldered: pushes straight back into the shoulder, less flip, but it keeps climbing on full auto
       const n = W.burst;
@@ -6938,9 +6988,9 @@ function step(dt) {
   _hp.x += (Math.sin(timeNow * 0.53) + Math.sin(timeNow * 1.17 + 2) * 0.5 + Math.sin(timeNow * 7.3) * 0.08) * 0.0032 * drift;
   _hp.y += (Math.sin(timeNow * 0.61 + 1) + Math.sin(timeNow * 1.43) * 0.5 + Math.sin(timeNow * 8.1 + 3) * 0.08) * 0.0028 * drift + vmS.stepY * 0.35;
   _hp.x += Math.sin(player.bob) * 0.026 * bw * sw + clamp(vmS.ly * 0.011, -0.05, 0.05) * inert - vRight * 0.008 * inert - lean.v * 0.006;
-  _hp.y += -Math.abs(Math.cos(player.bob)) * 0.024 * bw * sw + breath * 0.0018 * (1 - a * 0.15) - clamp(vmS.lp * 0.011, -0.045, 0.045) * inert - 0.05 * sp_;
-  _hp.z += vFwd * 0.008 * inert + 0.02 * sp_;
-  _hp.y -= 0.06 * sp_; _hp.z += 0.11 * sp_;   // low ready: pulled in to the chest
+  _hp.y += -Math.abs(Math.cos(player.bob)) * 0.024 * bw * sw + breath * 0.0018 * (1 - a * 0.15) - clamp(vmS.lp * 0.011, -0.045, 0.045) * inert - 0.02 * sp_;
+  _hp.z += vFwd * 0.008 * inert * (1 - 0.85 * sp_);
+  _hp.y += 0.01 * sp_; _hp.z -= 0.01 * sp_; _hp.x -= 0.025 * sp_;   // low ready: in close to the chest, still in view (the arms never get left behind)
   // running: arms pump and the hands never settle
   const rk = vmS.run || 0, rt = timeNow;
   const shkX = (Math.sin(rt * 13.1) + Math.sin(rt * 21.7 + 1) * 0.6 + Math.sin(rt * 31.3 + 2) * 0.3) * 0.0035 * rk;
@@ -6955,10 +7005,10 @@ function step(dt) {
     vmS.mvx += (k * (tx - vmS.mx) - c * vmS.mvx) * dt; vmS.mvz += (k * (tz - vmS.mz) - c * vmS.mvz) * dt;
     vmS.mx += vmS.mvx * dt; vmS.mz += vmS.mvz * dt; }
   const mk = 1 - a * 0.6;
-  _hp.x += vmS.mx * mk; _hp.z += vmS.mz * mk; _hp.y -= Math.abs(vmS.mz) * 0.35 * mk;
-  _w.set(rl.r.x + shkY * 6 - 0.3 * sp_ + breath2 * 0.006 * (1 - a * 0.1) + Math.sin(timeNow * 0.83 + 0.4) * 0.004 * a - clamp(vmS.lp * 0.06, -0.2, 0.2) * inert + Math.cos(player.bob * 2) * 0.02 * bw - 0.42 * sp_,
-    rl.r.y + shkX * 5 - clamp(vmS.ly * 0.06, -0.24, 0.24) * inert + Math.sin(player.bob) * 0.03 * bw + 0.08 * sp_ + sbw * 0.045 * bs - vmS.mx * 1.6 * mk,
-    rl.r.z + sbw * 0.075 * bs + vmS.mx * 3.2 * mk + Math.sin(player.bob) * 0.04 * bw * sw - vRight * 0.045 * inert + clamp(vmS.ly * 0.035, -0.14, 0.14) * inert + 0.1 * sp_ + Math.sin(player.bob) * 0.05 * rk + lth * 0.12);
+  _hp.x += vmS.mx * mk; _hp.z += vmS.mz * mk * (1 - 0.7 * sp_); _hp.y -= Math.abs(vmS.mz) * 0.35 * mk;
+  _w.set(rl.r.x + shkY * 6 - 0.04 * sp_ + breath2 * 0.006 * (1 - a * 0.1) + Math.sin(timeNow * 0.83 + 0.4) * 0.004 * a - clamp(vmS.lp * 0.06, -0.2, 0.2) * inert + Math.cos(player.bob * 2) * 0.02 * bw - 0.05 * sp_,
+    rl.r.y + shkX * 5 - clamp(vmS.ly * 0.06, -0.24, 0.24) * inert + Math.sin(player.bob) * 0.03 * bw + 0.03 * sp_ + sbw * 0.045 * bs - vmS.mx * 1.6 * mk,
+    rl.r.z + sbw * 0.075 * bs + vmS.mx * 3.2 * mk + Math.sin(player.bob) * 0.04 * bw * sw - vRight * 0.045 * inert + clamp(vmS.ly * 0.035, -0.14, 0.14) * inert + 0.04 * sp_ + Math.sin(player.bob) * 0.05 * rk + lth * 0.12);
   // the rifles' cant comes off for a reload (the hands need the gun upright) and goes back on after
   const rCant = cur.rifle && W.reloading ? smooth(W.rT / 0.3) * smooth((cur.rEnd(W.rEmpty) - W.rT) / 0.35) : 0, cantK = 1 - 0.9 * rCant;
   _w.x += cur.hipRot.x * (1 - a) + cur.adsRot.x * a; _w.y += cur.hipRot.y * (1 - a) + cur.adsRot.y * a; _w.z += cur.hipRot.z * (1 - a) * cantK + cur.adsRot.z * a;
@@ -7777,7 +7827,7 @@ function loSwapGun(kind) {
   if (rifle) loGun = g; else loPistol = g;
 }
 // preview moves: "rifle" / "pistol" = puts the old one away and takes up the new one; "inspect" = turns the gun to look at it
-let loAnim = null;
+let loAnim = null, loHol = null;
 function loStartAnim(kind) { loAnim = { kind, t: 0, dur: kind === "inspect" ? 1.5 : 1.1, swapped: false }; }
 const _lw = new V3(), _lf = new V3(), _lu = new V3();
 // close the hands round the rifle: fold each finger joint about its own bend axis (bones are posed flat in world space)
@@ -7886,14 +7936,16 @@ function loPose(dt) {
   B.get(P.RH, _lw).addScaledVector(B.hdir[1], Q.palm); const F = W2(Fl, new V3()), U = W2(Ul, new V3());
   placeGun(loGun, _lw, F, U, AK_GRIP);
   // pistol on the right thigh, muzzle down; while swapping it comes out in the left hand and goes back
-  B.frame(); B.get(P.RP, _lw).addScaledVector(B.bx, -0.115).addScaledVector(B.by, -0.03).addScaledVector(B.bz, -0.03);
+  B.frame(); hipHolsterAt(B, 1, _lw);
+  if (!loHol) { loHol = makeHolster(); scene.remove(loHol); loScene.add(loHol); }
+  _lf.copy(B.by).negate(); placeGun(loHol, _lw, _lf, B.bz, G_GRIP);
   if (kP > 0.35) { const h = B.get(P.LH, new V3()).addScaledVector(B.hdir[0], 0.05); _lw.lerp(h, smooth((kP - 0.35) / 0.65)); }
   _lf.copy(B.by).negate(); placeGun(loPistol, _lw, _lf, B.bz, G_GRIP);
   // the red laser dot on his chest
   const dot = loScene.userData.dot; B.get(P.N, _lw); dot.position.copy(_lw).addScaledVector(B.by, -0.2).addScaledVector(B.bz, 0.17).addScaledVector(B.bx, 0.08);
   const fl = 0.09 + Math.sin(t * 9) * 0.008 + Math.random() * 0.008; dot.scale.set(fl, fl, 1);
   // FIREARMS > PRIMARY / SECONDARY: no soldier, just the gun on its own, up close, turning slowly (drag to turn it)
-  const gv = loGunView(); B.sol.group.visible = !gv; dot.visible = !gv;
+  const gv = loGunView(); B.sol.group.visible = !gv; dot.visible = !gv; loHol.visible = !gv;
   const dt_ = $("loDragTxt"), dtx = gv ? "drag the gun to turn it" : "drag the soldier to turn him"; if (dt_ && dt_.textContent !== dtx) dt_.textContent = dtx;
   if (gv) {
     const g = gv === "rifle" ? loGun : loPistol, other = gv === "rifle" ? loPistol : loGun; other.visible = false;
@@ -8855,7 +8907,7 @@ updateAmmo();
 if (MISSION) {   // three robbers: one inside facing the front door, two out in the backyard
   const ROB = NPC_TYPES.find(t => t.id === "robber");
   suspect = spawnNPC(2.6, -15.4, -0.75, ROB); suspect.y0 = 1.675; suspect.writeTP && suspect.writeTP(); suspect.mis = "house";
-  Object.assign(suspect.ai, { t: 1e9, delay: 4.5, calmAt: 1e9 }); suspect.ai.home.copy(suspect.pos);
+  Object.assign(suspect.ai, { t: 2, delay: 4.5, calmAt: 1e9, zone: { rooms: [[-0.9, 5.7, -16.8, -13.75], [-0.9, 1.5, -12.6, -9.75]], door: [[0.58, -13.6], [0.58, -12.55]] } }); suspect.ai.home.copy(suspect.pos);   // paces about inside the house
   for (const [x, z, yaw] of [[-4.5, -27.5, 0.9], [5.5, -33, -0.6]]) { const n = spawnNPC(x, z, yaw, ROB); n.mis = "yard"; Object.assign(n.ai, { t: 1e9, delay: 2.2, calmAt: 1e9 }); n.ai.home.copy(n.pos); suspects.push(n); }
   suspects.unshift(suspect);
 } else {
@@ -8895,7 +8947,7 @@ requestAnimationFrame(loop);
 // while you're on the menu: build the loadout stage and compile its shaders in the background, so PLAY opens it at once
 setTimeout(() => { try { if (state === "menu") { loBuildPreview(); if (PAR_COMPILE) renderer.compileAsync(loScene, loCam).catch(() => {}); else renderer.compile(loScene, loCam); } } catch (e) { console.warn("loadout warm-up", e); } }, 600);
 
-window.__bc = { get LO() { return LO; }, loThumbs, renderer, scene, hk416, m4K: m4, G19K, g17K: g17, get cur() { return cur; }, get lastGround() { return groundImpact.last; }, groundImpact, dirtHoles, dirtPuffs, get shoutReady() { return shoutBufs.filter(Boolean).length; }, get HDOOR() { return HDOOR; }, get suspect() { return suspect; }, get ctxKind() { return ctxKind; }, shout, toggleDoor, THREE, G2, XD, DE, m4, m4c, vmS, flagTex, CAMO_FLAG, screamBufs, playScream, get AC() { return AC; }, m870, shellGeo, shellMat, GR, grArms, grHeld, GR_GRIP, GRP, GR_T, grenadeStart, grenadeRelease, grenadeCycle, get grLive() { return GR.live; }, CLOUD, smokeBlocks, HGRIP, get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, get loGun() { return loGun; }, get loPistol() { return loPistol; }, loSwapGun, LO, LO_ROWS, openLoadout, loChange, get loAnim() { return loAnim; }, loBuildPreview, get loScene() { return loScene; }, VM_FIT, VM_GEO, SOL_GEO, SOL_RIG, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, playerHit, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
+window.__bc = { get SP() { return STATIC_PROPS; }, get LO() { return LO; }, loThumbs, renderer, scene, hk416, m4K: m4, G19K, g17K: g17, get cur() { return cur; }, get lastGround() { return groundImpact.last; }, groundImpact, dirtHoles, dirtPuffs, get shoutReady() { return shoutBufs.filter(Boolean).length; }, get HDOOR() { return HDOOR; }, get suspect() { return suspect; }, get ctxKind() { return ctxKind; }, shout, toggleDoor, THREE, G2, XD, DE, m4, m4c, vmS, flagTex, CAMO_FLAG, screamBufs, playScream, get AC() { return AC; }, m870, shellGeo, shellMat, GR, grArms, grHeld, GR_GRIP, GRP, GR_T, grenadeStart, grenadeRelease, grenadeCycle, get grLive() { return GR.live; }, CLOUD, smokeBlocks, HGRIP, get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, get loGun() { return loGun; }, get loPistol() { return loPistol; }, loSwapGun, LO, LO_ROWS, openLoadout, loChange, get loAnim() { return loAnim; }, loBuildPreview, get loScene() { return loScene; }, VM_FIT, VM_GEO, SOL_GEO, SOL_RIG, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, playerHit, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
   wallHoles, audio: { get AC() { return AC; }, shotBuf, shotBufs, foleySet, foleyBufs, FOLEY }, setFx(v) { fx = v; } };
 </script>
 <script type="text/plain" id="cannon-lib">/* cannon-es 0.20.0 (MIT License, Copyright (c) 2015 cannon.js Authors, pmndrs) */
