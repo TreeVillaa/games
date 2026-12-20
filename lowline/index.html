@@ -489,7 +489,7 @@ i.ico { font-style: normal; }
   <button class="btn alt" id="mainMenuBtn" data-ico="menu">MAIN MENU</button>
     <button class="btn alt" id="dieBtn" data-ico="skull">DIE TO NPCs: OFF</button>
   <button class="btn alt" id="fxBtn" data-ico="lens">BODYCAM LENS: ON</button>
-  <button class="btn alt" id="fovBtn" data-ico="eye">FIELD OF VIEW: WIDE</button>
+  <button class="btn alt" id="fovBtn" data-ico="eye">FIELD OF VIEW: EXTRA WIDE</button>
   <button class="btn alt" id="blurBtn" data-ico="eye">FACE BLUR: ON</button>
   <button class="btn alt" id="clearBtn" data-ico="clear">CLEAR ALL NPCs</button></div>
   <div class="hint"><i class="ico" data-ico="pad"></i> D-pad to choose, <b>A</b> to select, <b>B</b>/<b>Start</b> to resume</div>
@@ -6529,10 +6529,10 @@ function resumeGame() {
 }
 $("playBtn").addEventListener("click", () => openLoadout());
 $("resumeBtn").addEventListener("click", resumeGame);
-const FOV_OPTS = [["NORMAL", 0], ["WIDE", 8], ["EXTRA WIDE", 16]];
-let fovSel = (() => { const v = +localStorage.getItem("llFov"); return v >= 0 && v < FOV_OPTS.length && localStorage.getItem("llFov") !== null ? v : 1; })();
+const FOV_OPTS = [["NORMAL", 0], ["WIDE", 8], ["EXTRA WIDE", 16], ["MAX", 24]];
+let fovSel = (() => { const r = localStorage.getItem("llFov2"), v = +r; return r !== null && v >= 0 && v < FOV_OPTS.length ? v : 2; })();
 const fovTxt = () => { $("fovBtn").textContent = "FIELD OF VIEW: " + FOV_OPTS[fovSel][0]; }; fovTxt();
-$("fovBtn").addEventListener("click", () => { fovSel = (fovSel + 1) % FOV_OPTS.length; try { localStorage.setItem("llFov", fovSel); } catch (e) {} fovTxt(); });
+$("fovBtn").addEventListener("click", () => { fovSel = (fovSel + 1) % FOV_OPTS.length; try { localStorage.setItem("llFov2", fovSel); } catch (e) {} fovTxt(); });
 $("fxBtn").addEventListener("click", () => { fx = !fx; $("fxBtn").textContent = "BODYCAM LENS: " + (fx ? "ON" : "OFF"); });
 $("clearBtn").addEventListener("click", () => { clearNPCs(); resumeGame(); });
 for (const id of ["dieBtn", "dieBtn2"]) $(id).addEventListener("click", () => setCanDie(!canDie));
@@ -7768,7 +7768,13 @@ function step(dt) {
   life.flash = Math.max(0, life.flash - dt * 1.6);
   { const hurt = canDie ? clamp(1 - life.hp / 100, 0, 1) : 0, v = state === "dead" ? 0.75 : Math.min(0.85, hurt * 0.55 + life.flash * 0.45);
     if (Math.abs(v - (life.vig || 0)) > 0.005) { life.vig = v; $("hurtVig").style.opacity = v.toFixed(3); } }
-  const fovAdd = FOV_OPTS[fovSel][1], fov = window.__bcFov || lerp((fx ? 104 : 88) + fovAdd, ((fx ? 70 : 60) + fovAdd * 0.75) * cur.zoom, smooth(W.aim));
+  // field of view: wide by default, and aiming only narrows it a little (the sniper scope still zooms right in).
+  // A tall phone screen gets the same width of view as a wide one (the vertical angle opens up to keep it).
+  const fovAdd = FOV_OPTS[fovSel][1], fk = smooth(W.aim), asp = camera.aspect || 1;
+  const vHip = (fx ? 104 : 88) + fovAdd, vAds = ((fx ? 84 : 74) + fovAdd * 0.85) * cur.zoom;
+  const hHip = (fx ? 118 : 104) + fovAdd * 1.2, hAds = ((fx ? 96 : 86) + fovAdd) * cur.zoom;
+  const hToV = h => 2 * Math.atan(Math.tan(Math.min(h, 170) * Math.PI / 360) / asp) * 180 / Math.PI;
+  const fov = window.__bcFov || Math.min(150, Math.max(lerp(vHip, vAds, fk), hToV(lerp(hHip, hAds, fk))));
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
 
   // viewmodel
