@@ -489,6 +489,7 @@ i.ico { font-style: normal; }
   <button class="btn alt" id="mainMenuBtn" data-ico="menu">MAIN MENU</button>
     <button class="btn alt" id="dieBtn" data-ico="skull">DIE TO NPCs: OFF</button>
   <button class="btn alt" id="fxBtn" data-ico="lens">BODYCAM LENS: ON</button>
+  <button class="btn alt" id="fovBtn" data-ico="eye">FIELD OF VIEW: WIDE</button>
   <button class="btn alt" id="blurBtn" data-ico="eye">FACE BLUR: ON</button>
   <button class="btn alt" id="clearBtn" data-ico="clear">CLEAR ALL NPCs</button></div>
   <div class="hint"><i class="ico" data-ico="pad"></i> D-pad to choose, <b>A</b> to select, <b>B</b>/<b>Start</b> to resume</div>
@@ -6179,7 +6180,7 @@ function shootNPC(h, o, d, weak) {
 }
 
 function startReload() {
-  if (W.reloading || W.sw || state !== "play" || placing || W.holstered || GR.act || KN.act) return;
+  if (W.reloading || W.sw || state !== "play" || placing || W.holstered || GR.act || KN.act || (vmS.wall || 0) > 0.6) return;
   if (W.mag === W.cap) { toast(cur.pump ? "Tube full" : "Magazine full"); return; }
   if (cur.pump && W.pump) return;
   W.reloading = true; W.rT = 0; W.rEmpty = W.mag === 0; W.magDropped = false; W.magShown = false; W.inserted = false; W.released = false; W.ev = {};
@@ -6528,6 +6529,10 @@ function resumeGame() {
 }
 $("playBtn").addEventListener("click", () => openLoadout());
 $("resumeBtn").addEventListener("click", resumeGame);
+const FOV_OPTS = [["NORMAL", 0], ["WIDE", 8], ["EXTRA WIDE", 16]];
+let fovSel = (() => { const v = +localStorage.getItem("llFov"); return v >= 0 && v < FOV_OPTS.length && localStorage.getItem("llFov") !== null ? v : 1; })();
+const fovTxt = () => { $("fovBtn").textContent = "FIELD OF VIEW: " + FOV_OPTS[fovSel][0]; }; fovTxt();
+$("fovBtn").addEventListener("click", () => { fovSel = (fovSel + 1) % FOV_OPTS.length; try { localStorage.setItem("llFov", fovSel); } catch (e) {} fovTxt(); });
 $("fxBtn").addEventListener("click", () => { fx = !fx; $("fxBtn").textContent = "BODYCAM LENS: " + (fx ? "ON" : "OFF"); });
 $("clearBtn").addEventListener("click", () => { clearNPCs(); resumeGame(); });
 for (const id of ["dieBtn", "dieBtn2"]) $(id).addEventListener("click", () => setCanDie(!canDie));
@@ -7638,6 +7643,23 @@ function switchWeapon(i) {
   if (!LW[i] || LW[i] === cur) return;
   W.sw = { t: 0, to: LW[i], swapped: false }; SFX.holster();
 }
+// how far the gun sticks out in front of you (from the eye), and whether something is closer than that
+const _wbR = new THREE.Raycaster(), _wbQ = new THREE.Quaternion(), _wbO = new V3(), _wbD = new V3(), _wbN = new V3();
+let _wbT = 0, _wbV = 0;
+function wallBlock() {
+  if (state !== "play" || W.holstered || !holder.visible || W.scoped) return 0;
+  if ((_wbT ^= 1) === 1) return _wbV;   // every other frame is plenty
+  const reach = cur.rifle ? (cur.id === "msr" ? 1.1 : cur.id === "mp5" ? 0.75 : 0.9) : 0.68;
+  camera.getWorldPosition(_wbO); camera.getWorldDirection(_wbD);
+  let d = Infinity;
+  for (const [dx, dy] of [[0, 0], [0.12, -0.14], [0.05, -0.07]]) {   // the sight line and the line the gun actually sits on
+    const dir = _wbN.set(dx, dy, -1).normalize().applyQuaternion(camera.getWorldQuaternion(_wbQ));
+    _wbR.set(_wbO, dir); _wbR.far = reach;
+    const h = _wbR.intersectObjects(propMeshes, false)[0];
+    if (h && h.face && Math.abs(h.face.normal.clone().transformDirection(h.object.matrixWorld).y) < 0.75) d = Math.min(d, h.distance);   // walls, trunks, crate sides - not the floor or a step you look down at
+  }
+  return _wbV = d === Infinity ? 0 : clamp((reach - d) / (reach * 0.6), 0, 1);
+}
 const vmS = { p: HIP.clone(), pv: new V3(), r: new V3(), rv: new V3(), lastYaw: 0, lastPitch: 0, ly: 0, lp: 0, sprint: 0, lastStep: 0, stepY: 0, vStepY: 0, stepPitch: 0, vStepP: 0 };
 const _hp = new V3();
 let last = performance.now(), fpsAcc = 0, fpsN = 0;
@@ -7688,7 +7710,7 @@ function step(dt) {
     // aim
     W.holK = clamp(W.holK + (W.holstered ? dt / (cur.holT || 0.38) : -dt / (cur.drawT || 0.38)), 0, 1);
     GR.aimIn = !!(W.aimHeld || W.aimToggle || gp.aim);
-    const wantAim = (W.aimHeld || W.aimToggle || gp.aim) && !W.reloading && !placing && !W.sprinting && !W.holstered && !GR.act && !KN.act;   // can't aim on the run
+    const wantAim = (W.aimHeld || W.aimToggle || gp.aim) && !W.reloading && !placing && !W.sprinting && !W.holstered && !GR.act && !KN.act && (vmS.wall || 0) < 0.5;   // can't aim on the run
     W.aim = clamp(W.aim + (wantAim && !W.sw ? 1 : -1) * dt * 4.8, 0, 1);
     if (cur.auto && (W.trigHeld || W.padTrig)) fire(true);
     if (W.boltT >= 0) { const t0 = W.boltT; W.boltT += dt;   // work the bolt: lift and pull, then push and lock
@@ -7746,7 +7768,7 @@ function step(dt) {
   life.flash = Math.max(0, life.flash - dt * 1.6);
   { const hurt = canDie ? clamp(1 - life.hp / 100, 0, 1) : 0, v = state === "dead" ? 0.75 : Math.min(0.85, hurt * 0.55 + life.flash * 0.45);
     if (Math.abs(v - (life.vig || 0)) > 0.005) { life.vig = v; $("hurtVig").style.opacity = v.toFixed(3); } }
-  const fov = window.__bcFov || lerp(fx ? 104 : 88, (fx ? 70 : 60) * cur.zoom, smooth(W.aim));
+  const fovAdd = FOV_OPTS[fovSel][1], fov = window.__bcFov || lerp((fx ? 104 : 88) + fovAdd, ((fx ? 70 : 60) + fovAdd * 0.75) * cur.zoom, smooth(W.aim));
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
 
   // viewmodel
@@ -7806,6 +7828,10 @@ function step(dt) {
     swd = st < 0.3 ? smooth(st / 0.3) : 1 - smooth((st - 0.3) / 0.42);
     if (st >= 0.72) W.sw = null;
   }
+  // up against a wall / tree / crate: the muzzle comes up and back to the chest instead of going through it
+  { const wk = smooth(vmS.wall = lerp(vmS.wall || 0, wallBlock(), 1 - Math.exp(-dt * 9)));
+    const rf = cur.rifle ? 1 : 0;   // a pistol just tips up and comes in to the chest; a rifle goes up to high ready
+    _hp.y += (rf ? 0.035 : -0.03) * wk; _hp.z += (rf ? 0.09 : 0.05) * wk; _hp.x -= 0.035 * wk; _w.x += (rf ? 1.05 : 0.5) * wk * (1 - a * 0.3); _w.y += 0.12 * wk; _w.z += 0.18 * wk; }
   swd = Math.max(swd, grDip() * 1.3, knDip() * 1.3);   // a grenade in the hand: the gun drops right out of view
   _hp.y -= 0.22 * swd; _hp.x += 0.03 * swd; _hp.z += 0.05 * swd; _w.x -= 0.85 * swd; _w.y += 0.2 * swd; _w.z += 0.4 * swd;
   const hk = smooth(W.holK); if (!cur.kit) { _hp.y -= 0.42 * hk; _hp.x += 0.05 * hk; _w.x -= 0.9 * hk; } holder.visible = hk < 0.97;   // holstered: out of view
