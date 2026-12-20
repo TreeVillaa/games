@@ -391,7 +391,6 @@ i.ico { font-style: normal; }
   <div class="tb" id="tReload" data-ico="reload"></div>
   <div class="tb" id="tSwap" data-ico="swap">AK</div>
   <div class="tb" id="tHol" data-ico="holster">DRAW</div>
-  <div class="tb" id="tTorch" data-ico="torch"></div>
   <div class="tb" id="tCancel" data-ico="close"></div>
   <div class="tb" id="tType">SWAT</div>
   <div class="tb" id="tNpc" data-ico="npc">NPC</div>
@@ -728,9 +727,10 @@ const torch = new THREE.SpotLight(0xfff2df, 0, 40, 0.46, 0.45, 2);
 torch.castShadow = true; torch.map = TORCH_COOKIE;
 torch.shadow.mapSize.set(isTouch ? 512 : 1024, isTouch ? 512 : 1024); torch.shadow.bias = -0.0005; torch.shadow.normalBias = 0.035; torch.shadow.camera.near = 0.2; torch.shadow.camera.far = 40;
 torch.shadow.autoUpdate = false; torch.shadow.needsUpdate = true;
-camera.add(torch); camera.add(torch.target); torch.position.set(0.14, -0.13, 0.02); torch.target.position.set(0.03, -0.12, -8);
+torch.castShadow = false;   // the weapon light was removed at the owner's request (never added to the scene)
+torch.position.set(0.14, -0.13, 0.02); torch.target.position.set(0.03, -0.12, -8);
 const TORCH = { mode: "auto", k: 0, inside: false };
-function torchWant() { if (TORCH.mode !== "auto") return TORCH.mode === "on"; if (MAP === "apartment") return false;
+function torchWant() { return false; if (MAP === "apartment") return false;
   return (MAP === "house" && player.pos.x > ROOF.x0 && player.pos.x < ROOF.x1 && player.pos.z > ROOF.z0 && player.pos.z < ROOF.z1 + 0.6) || WXP.night > 0.5; }
 function torchToggle() { TORCH.mode = torchWant() ? "off" : "on"; toast(TORCH.mode === "on" ? "Weapon light ON" : "Weapon light OFF"); }
 function torchTick(dt) {
@@ -6326,7 +6326,6 @@ window.addEventListener("keydown", e => {
   if (e.code === "KeyC" && !MISSION) clearNPCs();
   if (e.code === "KeyG" && !e.repeat) grenadeStart();
   if (e.code === "KeyV") grenadeCycle();
-  if (e.code === "KeyL") torchToggle();
   if (e.code === "Digit3" || e.code === "Digit4" || e.code === "Digit5") { if (!GR.act) { GR.sel = GR_ORDER[+e.code.slice(5) - 3]; grHud(); toast(GR_T[GR.sel].label + " · " + GR.count[GR.sel] + " LEFT"); } }
   if (e.code === "KeyP") pauseGame();
   if (e.code === "Escape" && placing) setPlacing(false);
@@ -6385,7 +6384,7 @@ function tbtn(id, down, up) {
 tbtn("tFire", () => { W.trigHeld = true; fire(); }, () => { W.trigHeld = false; });
 tbtn("tSwap", () => switchWeapon());
 tbtn("tHol", () => toggleHolster());
-tbtn("tTorch", () => torchToggle());
+
 tbtn("tAim", () => { W.aimToggle = !W.aimToggle; $("tAim").classList.toggle("on", W.aimToggle); });
 tbtn("tReload", () => startReload());
 tbtn("tNpc", () => { if (placing) placeNPC(); else setPlacing(true); });
