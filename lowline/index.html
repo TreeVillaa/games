@@ -5939,7 +5939,7 @@ function updatePlayerBody(dt, lth) {
   if (out) {
     const gx = -0.04, gy = lerp(1.2, 1.45, a) - B.bobY, gz = lerp(0.34, 0.48, a);
     ik2(L[P.RS], _pw.set(gx - 0.02, gy, gz), BLEN.ua, BLEN.fa, _pole.set(-0.6, -0.8, -0.2), L[P.RE], L[P.RH]);
-    ik2(L[P.LS], _pw.set(gx + (cur.rifle ? 0.02 : 0.04), gy + (cur.rifle ? 0.02 : -0.02), gz + (cur.rifle ? 0.22 : 0.0)), BLEN.ua, BLEN.fa, _pole.set(0.6, -0.8, -0.2), L[P.LE], L[P.LH]);
+    ik2(L[P.LS], SHD.k > 0.5 ? _pw.set(gx + 0.24, gy - 0.12, gz - 0.02) : _pw.set(gx + (cur.rifle ? 0.02 : 0.04), gy + (cur.rifle ? 0.02 : -0.02), gz + (cur.rifle ? 0.22 : 0.0)), BLEN.ua, BLEN.fa, _pole.set(0.6, -0.8, -0.2), L[P.LE], L[P.LH]);
   }
   // lean: the upper body tips over at the waist with the camera
   if (Math.abs(lth) > 1e-3) {
@@ -7697,6 +7697,7 @@ function equip(wp) {
   updateAmmo(); $("tSwap").textContent = (typeof LW !== "undefined" && LW.includes(cur) ? LW[(LW.indexOf(cur) + 1) % LW.length] : WEAPONS[1]).short;
 }
 function switchWeapon(i) {
+  if (SHD.up && state === "play") { const t = LW[i === undefined ? (LW.indexOf(cur) + 1) % LW.length : i]; if (t && t.rifle) { toast("SHIELD UP · SECONDARY ONLY · HOLD MELEE TO SLING IT"); return; } }
   if (state !== "play" || placing || W.reloading || W.sw || GR.act || KN.act) return;
   if (i === undefined) i = (LW.indexOf(cur) + 1) % LW.length;
   if (!LW[i] || LW[i] === cur) return;
@@ -7838,7 +7839,7 @@ function step(dt) {
 
   // viewmodel
   const rl = updateReload(dt);
-  if (cur.kit) { cur.kit.update(dt, W.slideLocked); if (SHD.k > 0.15 && !cur.rifle && cur.kit.N && cur.kit.N.LeftArm) cur.kit.N.LeftArm.scale.setScalar(1e-3); }
+  if (cur.kit) { cur.kit.update(dt, W.slideLocked); if ((SHD.up || SHD.want || SHD.k > 0.15) && !cur.rifle && cur.kit.N && cur.kit.N.LeftArm) cur.kit.N.LeftArm.scale.setScalar(1e-3); }
 
   const a = smooth(W.aim);
   const bw = bobA * (1 - a * 0.45);
@@ -9691,7 +9692,9 @@ function shEnsure() {   // (re)build the models when the loadout changes
 }
 // the pistol's own left arm folds away while the shield is up (one hand on the gun, the other on the shield)
 function shKitArm(off) {
-  for (const w of WEAPONS) if (w.kit && w.kit.N && w.kit.N.LeftArm) w.kit.N.LeftArm.scale.setScalar(off && w === cur ? 1e-3 : 1);
+  const kits = new Set(); for (const w of WEAPONS) if (w.kit && w.kit.N && w.kit.N.LeftArm) kits.add(w.kit);   // (pistols share a rig: reset all, then fold the one in your hand)
+  for (const k of kits) k.N.LeftArm.scale.setScalar(1);
+  if (off && cur.kit && cur.kit.N && cur.kit.N.LeftArm && !cur.rifle) cur.kit.N.LeftArm.scale.setScalar(1e-3);
 }
 function shLabel() {
   const el = $("tKnife"); if (!el) return;
@@ -9702,7 +9705,7 @@ function shLabel() {
 // melee button: shield slung -> bring it round; shield up -> bash
 function shMelee() {
   if (state !== "play" || placing || GR.act || KN.act) return;
-  if (!SHD.up) { if (!SHD.want) { SHD.want = true; if (cur.rifle && !W.sw) switchWeapon(LW.findIndex(w => !w.rifle)); } return; }
+  if (!SHD.up) { if (!SHD.want) { SHD.want = true; SHD.autoDraw = W.holstered || cur.rifle; if (cur.rifle && !W.sw) switchWeapon(LW.findIndex(w => !w.rifle)); } return; }
   if (SHD.k > 0.9 && SHD.bash < 0) { SHD.bash = 0; SHD.bashHit = false; SFX.cloth(0.7); }
 }
 function shStow() {
@@ -9724,7 +9727,9 @@ function shUpdate(dt) {
   SHD.k = clamp(SHD.k + (SHD.up ? dt / 0.5 : -dt / 0.4), 0, 1);
   SHD.cd = Math.max(0, SHD.cd - dt); SHD.kick = Math.max(0, SHD.kick - dt * 5);
   const k = smooth(SHD.k), vis = SHD.k > 0.001;
-  shVM.visible = shArmVM.visible = vis; shKitArm(SHD.k > 0.15);
+  shVM.visible = shArmVM.visible = vis; shKitArm(SHD.up || SHD.want || SHD.k > 0.15);
+  // the shield's round in front: now the right hand draws the pistol (one hand - the other is on the shield)
+  if (SHD.up && SHD.autoDraw && SHD.k > 0.8) { SHD.autoDraw = false; if (W.holstered) toggleHolster(); else if (cur.kit) cur.kit.play("Draw"); }
   if (!vis) { shStrobeSet(0); return; }
   // pose: back -> carry -> aim, plus the bash shove and the knock of a round hitting it
   const aim = smooth(W.aim), A = SHD.kind ? SH_POSE.aimV : SH_POSE.aimS;
