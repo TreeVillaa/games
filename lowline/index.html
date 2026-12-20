@@ -8039,6 +8039,7 @@ const LO_ROWS = [
   { k: "vest", label: "VEST", soldier: 1, opts: [["v6", "ASSAULT RIG"], ["v5", "PLATE CARRIER"], ["v3", "HEAVY REINFORCED"], ["vrf", "BREACHER CARRIER"], ["v7", "RECON CARRIER"], ["vls", "SCOUT CARRIER"], ["op", "OPERATOR CARRIER"], ["swat", "SWAT VEST"], ["none", "NONE"]] },
   { k: "vcol", label: "VEST COLOR", soldier: 1, opts: [["orig", "ORIGINAL"], ["black", "BLACK"], ["coyote", "COYOTE"], ["ranger", "RANGER GREEN"], ["tan", "TAN"], ["wolf", "WOLF GREY"], ["multicam", "MULTICAM"], ["woodland", "WOODLAND"], ["urban", "URBAN"]] },
   { k: "helmet", label: "HELMET", soldier: 1, opts: [["helm", "SWAT HELMET + NVG"], ["cap", "PATROL CAP"], ["none", "NONE"]] },
+  { k: "hcol", label: "HELMET COLOR", soldier: 1, opts: [["auto", "MATCH GEAR"], ["cover", "CAMO COVER"], ["black", "BLACK"], ["tan", "TAN"], ["coyote", "COYOTE"], ["ranger", "RANGER GREEN"], ["od", "OD GREEN"], ["wolf", "WOLF GREY"], ["navy", "NAVY"]] },
   { k: "gear", label: "GEAR COLOR", opts: [["black", "BLACK"], ["tan", "TAN"], ["coyote", "COYOTE"], ["ranger", "RANGER GREEN"], ["od", "OD GREEN"], ["wolf", "WOLF GREY"], ["navy", "NAVY"]] },
   { k: "face", label: "FACE", soldier: 1, opts: [["mask", "BALACLAVA"], ["bare", "NONE"]] },
   { k: "flag", label: "FLAG PATCH", soldier: 1, opts: [["auto", "COUNTRY FLAG"], ["none", "NONE"]] },
@@ -8052,7 +8053,7 @@ const LO_ROWS = [
   { k: "gSmoke", label: "AN-M8 SMOKE", opts: [0, 1, 2, 3, 4].map(n => [String(n), "×" + n]) },
   { k: "gSel", label: "READY FIRST", opts: [["frag", "FRAG"], ["flash", "FLASHBANG"], ["smoke", "SMOKE"]] }
 ];
-const LO_DEF = { char: "soldier", army: "custom", flag: "auto", uniform: "black", swUni: "black", vest: "v6", vcol: "black", helmet: "helm", gear: "black", face: "mask", skin: "0", pistol: "g17", pskin: "orig", rifle: "ak", rskin: "orig", gFrag: "3", gFlash: "3", gSmoke: "3", gSel: "frag" };
+const LO_DEF = { char: "soldier", army: "custom", flag: "auto", uniform: "black", swUni: "black", vest: "v6", vcol: "black", helmet: "helm", hcol: "auto", gear: "black", face: "mask", skin: "0", pistol: "g17", pskin: "orig", rifle: "ak", rskin: "orig", gFrag: "3", gFlash: "3", gSmoke: "3", gSel: "frag" };
 let LO = (() => { let v = {}; try { v = JSON.parse(localStorage.getItem("llLoadout") || "{}") || {}; } catch (e) {}
   if (v.char === "swatc") { v.char = "swat"; v.swUni = "camo"; v.gear = "tan"; }       // older saves
   if (v.helmet === "helmt") { v.helmet = "helm"; v.gear = v.gear || "tan"; }
@@ -8061,7 +8062,10 @@ function saveLO() { try { localStorage.setItem("llLoadout", JSON.stringify(LO));
 // which rows apply to the current pick (the others are hidden)
 const loRowOn = r => !(r.soldier && LO.char !== "soldier") && !(r.swat && LO.char !== "swat")
   && !(r.k === "vcol" && (LO.vest === "none" || LO.vest === "op" || LO.vest === "swat"))
-  && !(r.k === "gear" && LO.char === "soldier" && LO.vest !== "swat" && LO.helmet !== "helm");
+  && !(r.k === "gear" && LO.char === "soldier" && LO.vest !== "swat" && LO.helmet !== "helm") && !(r.k === "hcol" && LO.helmet !== "helm");
+// what each army really wears on its helmet: a cover in the uniform's camo, or the shell's own paint
+const HELM_ARMY = { usmc: "cover", usmcd: "cover", usarmy: "cover", ranger: "ranger", seal: "tan", delta: "coyote", sas: "tan", russia: "cover", spetsnaz: "od", ukraine: "cover", canada: "cover" };
+function armyHelm(k) { if (HELM_ARMY[k]) return HELM_ARMY[k]; const A = ARMY_CAMO[k]; return A && A[1] !== "solid" ? "cover" : "auto"; }
 
 // ---- tactical helmet: the SWAT model's own helmet + NVG, lifted off its head and fitted onto the soldier's
 const HELM_FIT = { s: 1.0, dy: 0.4, dz: 0.6 };
@@ -8221,6 +8225,26 @@ function swatMats(uni, gear) {
     return [body, gearM, SWAT_MATS.black[2]];
   });
 }
+// the helmet: painted in its own colour, or wearing a cover cut from the uniform's camo (the soldiers of most armies do)
+function helmMat(L) {
+  let k = L.hcol || "auto"; if (k === "auto") k = L.gear || "black";
+  const uni = L.uniform, A = ARMY_CAMO[uni]; if (k === "cover" && !(A && A[1] !== "solid")) k = A ? "c#" + A[2][0] : L.gear || "black";
+  if (k === "black") return SWAT_MATS.black[1];
+  const g0 = SWAT_MATS.black[1], key = k === "cover" ? "cov" + uni : k;
+  return solMat("helm" + key, () => new THREE.MeshStandardMaterial({ name: "helm", map: swatTex("h" + key, cv => swatPaintHelm(cv, k === "cover" ? uni : null, k.startsWith("c#") ? k.slice(2) : GEAR_COL[k] || "#7a6649")),
+    normalMap: g0.normalMap, roughnessMap: g0.roughnessMap, roughness: 1, metalness: 0.02 }));
+}
+function swatPaintHelm(cv, cam, col) {
+  const B = SWAT_PX.hg_black.data, M = SWAT_PX.gearM.data, x = cv.getContext("2d"), img = x.createImageData(1024, 1024), o = img.data;
+  const mG = SWAT_PX.mG || (SWAT_PX.mG = meanLum(B, M)), P = cam ? armyCamoPx(cam, 256) : null;
+  _sRGB.set(col).convertLinearToSRGB(); const gc = [_sRGB.r * 255, _sRGB.g * 255, _sRGB.b * 255];
+  for (let y = 0, i = 0; y < 1024; y++) for (let xx = 0; xx < 1024; xx++, i += 4) {
+    const m = M[i] / 255, sh = clamp((B[i] * 0.3 + B[i + 1] * 0.59 + B[i + 2] * 0.11) / 255 / mG, 0.55, 1.5) * 1.08;
+    const c = P ? P.subarray(((y & 255) * 256 + (xx & 255)) * 4) : gc;
+    o[i] = B[i] + (c[0] * sh - B[i]) * m; o[i + 1] = B[i + 1] + (c[1] * sh - B[i + 1]) * m; o[i + 2] = B[i + 2] + (c[2] * sh - B[i + 2]) * m; o[i + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+}
 function swatVestMat(gear) { return solMat("swVest" + gear, () => { const m = swatMats("black", gear)[0].clone(); m.side = THREE.DoubleSide; return m; }); }
 function addRigid(sol, geo, mat, bone, armor) {
   const bi = SBN[bone], m = new THREE.Mesh(geo, mat); m.matrixAutoUpdate = false; m.matrix.copy(SOL_INV[bi]); m.castShadow = m.receiveShadow = true; m.frustumCulled = false;
@@ -8371,7 +8395,7 @@ function loKit(L, fp) {
     else if (L.vest === "swat") { const g0 = swatVestGeo(); vg = g0; if (g0) wearSkinned(sol, fp ? plCutGeo(skinLikeTorso(g0)) : g0, swatVestMat(L.gear)); }
     else if (L.vest !== "none") { vg = baGeo(L.vest); const g = fp ? plCutGeo(skinLikeTorso(vg)) : vg; wearSkinned(sol, g, baMat(L.vest, L.vcol === "orig" ? null : L.vcol)); }
     if (fp) return;
-    if (L.helmet === "helm") addRigid(sol, helmGeo(), swatMats("black", L.gear)[1], "head", true);
+    if (L.helmet === "helm") addRigid(sol, helmGeo(), helmMat(L), "head", true);
     if (mask) addRigid(sol, vmGeo("mask"), VM_MAT.mask, VM_FIT.mask.bone, false);
     const fc = L.flag !== "none" && flagCode(L); if (fc) { addFlagPatch(sol, fc); addChestFlag(sol, fc, vg); }
   };
@@ -8667,7 +8691,7 @@ const LO_TABS = { firearms: [["primary", "PRIMARY"], ["secondary", "SECONDARY"],
 const LO_TAB_ORDER = ["firearms", "gear", "attach"];
 let loTab = "firearms";
 const loSec = { firearms: "primary", gear: "armies", attach: "" };
-const LO_VIEW = { primary: ["rskin"], secondary: ["pskin"], melee: [], grenades: ["gSel", "gFrag", "gFlash", "gSmoke"], armies: [], custom: ["char", "uniform", "swUni", "vest", "vcol", "helmet", "gear", "face", "flag", "skin"], "": [] };
+const LO_VIEW = { primary: ["rskin"], secondary: ["pskin"], melee: [], grenades: ["gSel", "gFrag", "gFlash", "gSmoke"], armies: [], custom: ["char", "uniform", "swUni", "vest", "vcol", "helmet", "hcol", "gear", "face", "flag", "skin"], "": [] };
 const loVis = r => loRowOn(r) && (LO_VIEW[loSec[loTab]] || []).includes(r.k);
 const loWpn = id => WEAPONS.find(w => w.id === id);
 const loWpnSub = id => { const w = loWpn(id); return w ? (w.label.split(" · ")[1] || "") + " · " + w.cap + " RDS · " + (w.pump ? "PUMP" : w.auto ? "FULL AUTO" : "SEMI") : ""; };
@@ -8726,7 +8750,7 @@ function loPickCard(c) {
 // the LO settings a card would give (for its picture)
 function loPresetLO(id) {
   const L = Object.assign({}, LO), [k, v] = id.split(":");
-  if (k === "army") { const p = ARMY_PRESETS.find(q => q[0] === v); L.char = "soldier"; L.army = v; L.uniform = p[2]; L.vcol = p[3]; L.gear = p[4]; L.helmet = p[5]; L.face = p[6]; if (L.vest === "none") L.vest = "v5"; }
+  if (k === "army") { const p = ARMY_PRESETS.find(q => q[0] === v); L.char = "soldier"; L.army = v; L.uniform = p[2]; L.vcol = p[3]; L.gear = p[4]; L.helmet = p[5]; L.hcol = armyHelm(v); L.face = p[6]; if (L.vest === "none") L.vest = "v5"; }
   else { L.char = "swat"; L.swUni = v; L.gear = v === "camo" ? "tan" : "black"; }
   return L;
 }
@@ -8795,8 +8819,8 @@ function loPick(i) {
 }
 function loSet(k, v) {
   LO[k] = v;
-  if (k === "army" && v !== "custom") { const p = ARMY_PRESETS.find(q => q[0] === v); if (p) { LO.uniform = p[2]; LO.swUni = ARMY_CAMO[p[2]] || SW_UNI[p[2]] ? p[2] : LO.swUni; LO.vcol = p[3]; LO.gear = p[4]; LO.helmet = p[5]; LO.face = p[6]; if (LO.vest === "none") LO.vest = "v5"; } }
-  else if (["uniform", "swUni", "vest", "vcol", "helmet", "gear", "face"].includes(k)) LO.army = "custom";   // changed by hand
+  if (k === "army" && v !== "custom") { const p = ARMY_PRESETS.find(q => q[0] === v); if (p) { LO.uniform = p[2]; LO.swUni = ARMY_CAMO[p[2]] || SW_UNI[p[2]] ? p[2] : LO.swUni; LO.vcol = p[3]; LO.gear = p[4]; LO.helmet = p[5]; LO.hcol = armyHelm(v); LO.face = p[6]; if (LO.vest === "none") LO.vest = "v5"; } }
+  else if (["uniform", "swUni", "vest", "vcol", "helmet", "hcol", "gear", "face"].includes(k)) LO.army = "custom";   // changed by hand
   saveLO(); SFX.cloth && SFX.cloth(0.35);
   if (k === "rifle" || k === "pistol") loStartAnim(k);
   else if (k === "rskin" || k === "pskin") { const gg = k === "rskin" ? loGun : loPistol, list = []; gg.traverse(x => { if (x.isMesh && x.visible) list.push(x); }); skinGun(list, LO[k]); if (k === "rskin") loStartAnim("inspect"); }
