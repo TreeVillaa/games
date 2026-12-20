@@ -5918,7 +5918,7 @@ const PL_LEGS = 0.4, PL_BACK = 0.06, PL_BACK_DOWN = 0.32;   // the body sits thi
 let plStanceDrop = 0;
 function updatePlayerBody(dt, lth) {
   const B = plBody, show = state !== "dead" && state !== "menu" && state !== "loadout";
-  plSol.group.visible = plShadow.group.visible = show; if (!show) { if (plHol) plHol.visible = plPis.visible = false; if (shBack) shBack.visible = false; return; }
+  plSol.group.visible = plShadow.group.visible = show; if (!show) { if (plHol) plHol.visible = plPis.visible = false; if (shBack) shBack.visible = false; if (shHeld) shHeld.visible = shHeldPis.visible = false; return; }
   // the body turns with the view, the hips lag a little behind fast turns
   let dy = player.yaw + Math.PI - B.byaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
   B.byaw += Math.abs(dy) > 0.6 ? dy - Math.sign(dy) * 0.6 : dy * Math.min(1, dt * 10);
@@ -5938,8 +5938,8 @@ function updatePlayerBody(dt, lth) {
   const out = !W.holstered, a = smooth(W.aim);
   if (out) {
     const gx = -0.04, gy = lerp(1.2, 1.45, a) - B.bobY, gz = lerp(0.34, 0.48, a);
-    ik2(L[P.RS], _pw.set(gx - 0.02, gy, gz), BLEN.ua, BLEN.fa, _pole.set(-0.6, -0.8, -0.2), L[P.RE], L[P.RH]);
-    ik2(L[P.LS], SHD.k > 0.5 ? _pw.set(gx + 0.24, gy - 0.12, gz - 0.02) : _pw.set(gx + (cur.rifle ? 0.02 : 0.04), gy + (cur.rifle ? 0.02 : -0.02), gz + (cur.rifle ? 0.22 : 0.0)), BLEN.ua, BLEN.fa, _pole.set(0.6, -0.8, -0.2), L[P.LE], L[P.LH]);
+    ik2(L[P.RS], SHD.k > 0.5 ? _pw.set(-0.21, gy + 0.03, gz + 0.12) : _pw.set(gx - 0.02, gy, gz), BLEN.ua, BLEN.fa, _pole.set(-0.6, -0.8, -0.2), L[P.RE], L[P.RH]);
+    ik2(L[P.LS], SHD.k > 0.5 ? _pw.set(0.15, lerp(1.12, 1.43, a) - B.bobY, 0.27) : _pw.set(gx + (cur.rifle ? 0.02 : 0.04), gy + (cur.rifle ? 0.02 : -0.02), gz + (cur.rifle ? 0.22 : 0.0)), BLEN.ua, BLEN.fa, _pole.set(0.6, -0.8, -0.2), L[P.LE], L[P.LH]);
   }
   // lean: the upper body tips over at the waist with the camera
   if (Math.abs(lth) > 1e-3) {
@@ -5950,7 +5950,7 @@ function updatePlayerBody(dt, lth) {
 
   for (let i = 0; i < NP; i++) { const x = L[i].x, y = L[i].y, z = L[i].z; B.p[i * 3] = B.pos.x + x * c + z * sn; B.p[i * 3 + 1] = B.pos.y + y; B.p[i * 3 + 2] = B.pos.z - x * sn + z * c; }
   B.sol = plShadow; B.place();
-  shBackPlace(shBack, B, SHD.k < 0.05);
+  shBackPlace(shBack, B, SHD.k < 0.05); shHeldPlace(B, SHD.k >= 0.05);
   // what you see yourself: looking down, the legs reach a little forward so they show past the chest (the shadow keeps the true stance)
   const ld = clamp(-player.pitch - 0.25, 0, 1) * PL_LEGS;
   if (ld > 0) for (const [i, k] of [[P.LP, 0.3], [P.RP, 0.3], [P.LK, 0.75], [P.RK, 0.75], [P.LF, 1], [P.RF, 1]]) { B.p[i * 3] += sn * ld * k; B.p[i * 3 + 2] += c * ld * k; }
@@ -8664,7 +8664,7 @@ function applyLoadout(boot) {
     plShadow = buildSoldier({ rig: SWAT_RIG, parts: { swat: [plBodyShadowMat, plBodyShadowMat, plBodyShadowMat] } }, false);
   }
   plSol.group.traverse(m => { if (m.isMesh) { m.castShadow = false; m.receiveShadow = true; if (m.material === VM_MAT.vest || m.material && m.material.side !== THREE.DoubleSide) {} } });
-  plShadow.group.traverse(m => { if (m.isMesh) { m.material = Array.isArray(m.material) ? m.material.map(() => plBodyShadowMat) : plBodyShadowMat; m.castShadow = true; m.receiveShadow = false; } });
+  plShadow.group.traverse(m => { if (m.isMesh) { m.userData.vis = m.material; m.material = Array.isArray(m.material) ? m.material.map(() => plBodyShadowMat) : plBodyShadowMat; m.castShadow = true; m.receiveShadow = false; } });
   scene.add(plSol.group, plShadow.group); plBody.sol = plSol;
   // first-person sleeves match the uniform (SWAT: black)
   const su = LO.swUni, sl = LO.char === "soldier" ? loUniform(LO.uniform)[2] : su === "black" ? { color: "#2c2d31" } : su === "camo" ? { camo: CAMO.multicam }
@@ -9803,6 +9803,41 @@ function shBackPlace(obj, B, show) {
   _sbM.makeBasis(_sbX, B.by, _sbZ); _sbM.setPosition(_sbN.addScaledVector(B.by, 0.1 - SHH).addScaledVector(B.bz, -0.27));
   obj.matrix.copy(_sbM); obj.matrixWorldNeedsUpdate = true;
 }
+// in your hands, on your body: the shield on the left forearm, the pistol in the right hand. In first person only their shadow
+// shows (you see the close-up ones); the real materials are kept for third-person views
+let shHeld = null, shHeldPis = null;
+const _shH = new V3(), _shF = new V3(), _shX = new V3(), _shY = new V3(0, 1, 0), _shHM = new THREE.Matrix4();
+const shShadowOnly = g => g.traverse(m => { if (m.isMesh) { m.userData.vis = m.material; m.material = Array.isArray(m.material) ? m.material.map(() => plBodyShadowMat) : plBodyShadowMat; m.castShadow = true; m.receiveShadow = false; } });
+function shHeldPlace(B, show) {
+  const key = SHD.kind + SHD.liv;
+  if (SHD.kind < 0) { if (shHeld) shHeld.visible = false; if (shHeldPis) shHeldPis.visible = false; return; }
+  if (!shHeld || shHeld.userData.key !== key) {
+    if (shHeld) scene.remove(shHeld); shHeld = shieldModel(SHD.kind, SHD.liv); shHeld.userData.key = key; shHeld.matrixAutoUpdate = false;
+    const rm = []; shHeld.traverse(o => { if (o.isLight || o.isSprite) rm.push(o); }); for (const o of rm) o.parent.remove(o);
+    shShadowOnly(shHeld); scene.add(shHeld);
+  }
+  if (!shHeldPis) { shHeldPis = new THREE.Group(); shHeldPis.matrixAutoUpdate = false; shHeldPis.add(npcGunMesh("glock")); shShadowOnly(shHeldPis); scene.add(shHeldPis); }
+  shHeld.visible = show; shHeldPis.visible = show && !W.holstered; if (!show) return;
+  B.frame(); _shF.set(B.bz.x, 0, B.bz.z).normalize(); _shX.crossVectors(_shY, _shF).normalize();   // _shX: your left
+  const S = B.sol, R = S.rig, cal = R._hcal === undefined ? (R._hcal = handCal(R)) : R._hcal; if (!cal) return;
+  // the hands, the way the NPCs hold theirs: right round the pistol grip (aimed where you look), left round the shield's handle bar
+  const PF = _sbZ.set(-Math.sin(player.yaw) * Math.cos(player.pitch), Math.sin(player.pitch), -Math.cos(player.yaw) * Math.cos(player.pitch));
+  const PU = _shP1.set(0, 1, 0).addScaledVector(PF, -PF.y).normalize(), PX = _shP2.crossVectors(PU, _shP3.copy(PF).negate()).normalize();
+  const dirP = (a, o) => o.set(0, 0, 0).addScaledVector(PF, a[0]).addScaledVector(PU, a[1]).addScaledVector(PX, a[2]);
+  setHand(S, cal[1], dirP(HGRIP.gR.fd, _shP4), dirP(HGRIP.gR.pn, _shP5), 1);
+  const RX = _shP6.copy(_shX).negate();   // your right: across the bar, toward the middle of you
+  setHand(S, cal[0], _shP4.copy(RX).addScaledVector(_shF, 0.25).normalize(), _shP5.copy(_shF), 1);
+  solCurl(S, 1.05, 1.35, R.names[0] === "Hips" ? SWAT_CAX : SOL_CAX, 1);
+  // pistol: its grip where the right hand's wrist says it is
+  const w = HGRIP.gR.w; _shH.copy(S.Pw[cal[1].h]).addScaledVector(PF, -w[0]).addScaledVector(PU, -w[1]).addScaledVector(PX, -w[2]);
+  placeGun(shHeldPis, _shH, PF, PU, G_GRIP);
+  // shield: its handle bar across the left palm
+  const gz = -SHT / 2 - 0.07, a = SH_GRIP_X / SHR, glx = (SHR + gz) * Math.sin(a), glz = (SHR + gz) * Math.cos(a) - SHR;
+  _shH.copy(S.Pw[cal[0].h]).addScaledVector(_shF, 0.035).addScaledVector(RX, 0.07);
+  _shH.addScaledVector(_shX, -glx).addScaledVector(_shY, -SH_GRIP_Y).addScaledVector(_shF, -glz);
+  _shHM.makeBasis(_shX, _shY, _shF).setPosition(_shH); shHeld.matrix.copy(_shHM); shHeld.matrixWorldNeedsUpdate = true;
+}
+const _shP1 = new V3(), _shP2 = new V3(), _shP3 = new V3(), _shP4 = new V3(), _shP5 = new V3(), _shP6 = new V3();
 
 function grArmsUpdate(a) {
   grArms.pose("Idle", 0); grArms.update(0, false);
