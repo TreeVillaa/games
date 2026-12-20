@@ -4464,6 +4464,9 @@ const AREG = [["C", -12, 12, -0.85, 1.2], ["B1", -4, 0, -11, -6.05], ["B2", 0, 4
 const ADOOR = { C: [[2.0, -0.3], [2.0, -1.65]], B1: [[-1.05, -6.8], [-1.05, -5.3]], B2: [[2.95, -6.8], [2.95, -5.3]], B3: [[5.05, -6.8], [5.05, -5.3]] };   // [its own side, the main room's side]
 function aReg(x, z) { for (const r of AREG) if (x > r[1] && x < r[2] && z > r[3] && z < r[4]) return r[0]; return "M"; }
 function aRoute(ax, az, bx, bz) {
+  // standing in a doorway (the wall's thick): finish walking straight through it first, never cut the corner into the jamb
+  for (const k in ADOOR) { const [o, i] = ADOOR[k], x0 = Math.min(o[0], i[0]) - 0.45, x1 = Math.max(o[0], i[0]) + 0.45, z0 = Math.min(o[1], i[1]), z1 = Math.max(o[1], i[1]);
+    if (ax > x0 && ax < x1 && az > z0 && az < z1) { const out = aReg(bx, bz) === k ? o : i, rest = aRoute(out[0] + (out[0] - (o[0] + i[0]) / 2) * 0.01, out[1] + (out[1] - (o[1] + i[1]) / 2) * 0.01, bx, bz); return [out, ...rest]; } }
   const ra = aReg(ax, az), rb = aReg(bx, bz), p = []; if (ra === rb) return [[bx, bz]];
   if (ra !== "M") p.push(ADOOR[ra][0], ADOOR[ra][1]); if (rb !== "M") p.push(ADOOR[rb][1], ADOOR[rb][0]); p.push([bx, bz]); return p;
 }
@@ -4496,27 +4499,48 @@ function allyBrain(n, dt) {
         if (Math.hypot(px - n.pos.x, pz - n.pos.z) < 1.9) goal = null; }
     }
   } else if (A.mode === "search") {
-    if (!A.hooked && aReg(px, pz) === "M" && me !== "C") { A.hooked = true; A.hookT = 3.2; playShout(); allySay("POLICE! SEARCH WARRANT! SHOW ME YOUR HANDS!"); }
-    // a suspect who gave up and is just standing there while you're somewhere else: he restrains him
-    if (!foe && !A.arr) { for (const r of suspects) if (r.alive && r.surr && r.surr.drop && r.surr.k >= 1 && !r.arrest && Math.hypot(r.pos.x - px, r.pos.z - pz) > 2.4 && Math.hypot(r.pos.x - n.pos.x, r.pos.z - n.pos.z) < 9) { A.arr = r; break; } }
+    // the door's open: he goes straight in (to the kitchen side, off your line), calling it out as he crosses the threshold,
+    // then works the flat himself - challenges every armed suspect he can see and cuffs the ones who give up
+    A.inT = (A.inT || 0) + dt; A.shT = (A.shT ?? 1.2) - dt;
+    if (!A.hooked && me !== "C") { A.hooked = true; A.entered = A.inT; playShout(); allySay("POLICE! SEARCH WARRANT! SHOW ME YOUR HANDS!"); }
+    const live = suspects.filter(r => r.alive && !r.arrest);
+    if (!foe && !A.arr) { let bd = 12; for (const r of live) if (r.surr && r.surr.drop && r.surr.k >= 1) { const d = Math.hypot(r.pos.x - n.pos.x, r.pos.z - n.pos.z), you = Math.hypot(r.pos.x - px, r.pos.z - pz);
+      if (d < bd && !(you < 1.3 && you < d)) { bd = d; A.arr = r; } } }   // the nearest one who's given up (unless you're already on him)
     if (A.arr && (!A.arr.alive || foe || (A.arr.arrest && A.arr.arrest.t > 2.6) || (A.arr.arrest && A.arr.arrest.by !== n))) A.arr = null;
+    // challenge: an armed suspect in sight who hasn't given up yet
+    if (A.hooked && !foe && A.shT <= 0) for (const r of live) if (!r.surr && !r.down && armedNpc(r) && Math.hypot(r.pos.x - n.pos.x, r.pos.z - n.pos.z) < 11 && sees(r)) {
+      A.shT = 2.6; playShout(); allySay(r.refused ? "DROP IT! DROP THE GUN NOW!" : "POLICE! DROP THE WEAPON! GET ON YOUR KNEES!");
+      if (Math.random() < (r.refused ? 0.35 : 0.7)) setTimeout(() => { if (r.alive && !r.down && !r.surr) r.surr = { t: 0, k: 0, drop: false }; }, rr(400, 900));
+      else if (!r.refused) { r.refused = true; setTimeout(() => { if (!r.alive || r.surr) return; const q = r.ai; q.threat = true; q.threatT = 0; q.seeing = true; q.lkp.set(n.pos.x, 0, n.pos.z); q.lkpT = 0; q.delay = rr(0.9, 1.5); q.fireT = rr(0.4, 0.8); }, rr(500, 1000)); }
+      break; }
     if (A.arr) {
       const r = A.arr, d = Math.hypot(r.pos.x - n.pos.x, r.pos.z - n.pos.z);
-      if (d > 0.95) goal = [r.pos.x + (n.pos.x - r.pos.x) / d * 0.8, r.pos.z + (n.pos.z - r.pos.z) / d * 0.8];
+      if (d > 1.25) { goal = [r.pos.x + (n.pos.x - r.pos.x) / d * 0.8, r.pos.z + (n.pos.z - r.pos.z) / d * 0.8]; run = d > 3; }
       else { o.yaw = Math.atan2(r.pos.x - n.pos.x, r.pos.z - n.pos.z); if (!r.arrest) { arrest(r); r.arrest.by = n; allySay("I've got this one. Hands behind your back!"); } }
-    } else if (A.hookT > 0) { A.hookT -= dt; goal = [5.0, -2.2]; run = true; }   // through the door he takes the far (kitchen) side while you take the near one
+    } else if (me === "C" || A.inT - (A.entered ?? A.inT) < 1.6) { goal = [5.0, -2.2]; run = true; }   // through the door and clear of it
     else {
-      const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw); let gx = px - fx * 1.5, gz = pz - fz * 1.5;
-      if (aReg(gx, gz) !== aReg(px, pz)) { gx = px; gz = pz; }
-      goal = [gx, gz]; if (aReg(px, pz) === me && Math.hypot(px - n.pos.x, pz - n.pos.z) < 2.0) goal = null;
+      // the next suspect still on his feet and not cuffed: close to a few metres where he can cover him; none left: stay near you
+      let tg = null, td = 1e9; for (const r of live) { const d = Math.hypot(r.pos.x - n.pos.x, r.pos.z - n.pos.z) + (aReg(r.pos.x, r.pos.z) === me ? 0 : 3); if (d < td) { td = d; tg = r; } }
+      if (tg) { const d = Math.hypot(tg.pos.x - n.pos.x, tg.pos.z - n.pos.z), stand = tg.surr ? 1.8 : 3.2;
+        if (d > stand || !sees(tg)) goal = [tg.pos.x + (n.pos.x - tg.pos.x) / Math.max(d, 1e-3) * Math.min(stand, d), tg.pos.z + (n.pos.z - tg.pos.z) / Math.max(d, 1e-3) * Math.min(stand, d)]; }
+      else if (Math.hypot(px - n.pos.x, pz - n.pos.z) > 3 || aReg(px, pz) !== me) { const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw); let gx = px - fx * 1.6, gz = pz - fz * 1.6;
+        if (aReg(gx, gz) !== aReg(px, pz) || wallAt(gx, gz, 0.3, 0)) { gx = px + fz * 1.2; gz = pz - fx * 1.2; } goal = [gx, gz]; }
     }
+    // never parked on top of you: if you walk up to him while he's standing still, he steps aside
+    if (!goal && Math.hypot(px - n.pos.x, pz - n.pos.z) < 0.75) { const d = Math.hypot(px - n.pos.x, pz - n.pos.z) || 1; o.mx = (n.pos.x - px) / d * 0.9; o.mz = (n.pos.z - pz) / d * 0.9; }
   }
   // walk the route (re-planned twice a second), slow to a careful pace when there's a suspect to cover
   if (goal) {
     A.rp = (A.rp || 0) - dt; if (!A.path || A.rp <= 0 || A.goal0 !== goal[0] + goal[1]) { A.path = aRoute(n.pos.x, n.pos.z, goal[0], goal[1]); A.rp = 0.5; A.goal0 = goal[0] + goal[1]; }
     let wp = A.path[0], ex = wp[0] - n.pos.x, ez = wp[1] - n.pos.z, d = Math.hypot(ex, ez);
     while (d < 0.3 && A.path.length > 1) { A.path.shift(); wp = A.path[0]; ex = wp[0] - n.pos.x; ez = wp[1] - n.pos.z; d = Math.hypot(ex, ez); }
-    if (d > 0.25 && !(foe && fd < 12)) { const head = Math.atan2(ex, ez), v = (run || d > 4 ? 1.55 : 1.15) * (watch ? 0.7 : 1) * smooth(Math.min(1, d / 0.4)); o.mx = ex / d * v; o.mz = ez / d * v; if (o.yaw === null) o.yaw = head; }
+    if (d > 0.25 && !(foe && fd < 12)) {
+      // furniture in the way (a sofa, a table): steer round it - the first heading either side that's clear for a stride, kept for a moment so he doesn't dither
+      let ux = ex / d, uz = ez / d; const fy = n.y0 || 0, clear = (x, z) => !wallAt(n.pos.x + x * 0.35, n.pos.z + z * 0.35, 0.3, fy) && !wallAt(n.pos.x + x * 0.75, n.pos.z + z * 0.75, 0.3, fy);
+      A.stT = (A.stT || 0) - dt;
+      if (A.stT > 0 && A.st) { const c = Math.cos(A.st), s2 = Math.sin(A.st), tx = ux * c + uz * s2, tz = -ux * s2 + uz * c; if (clear(tx, tz)) { ux = tx; uz = tz; } else A.stT = 0; }
+      else if (d > 0.8 && A.path.length === 1 && !clear(ux, uz)) { A.st = 0; for (const da of [0.5, -0.5, 1.0, -1.0, 1.5, -1.5, 2.1, -2.1]) { const c = Math.cos(da), s2 = Math.sin(da), tx = ux * c + uz * s2, tz = -ux * s2 + uz * c; if (clear(tx, tz)) { A.st = da; A.stT = 0.7; ux = tx; uz = tz; break; } } }
+      const head = Math.atan2(ux, uz), v = (run || d > 4 ? 1.55 : 1.15) * (watch ? 0.7 : 1) * smooth(Math.min(1, d / 0.4)); o.mx = ux * v; o.mz = uz * v; if (o.yaw === null) o.yaw = head; }
   } else A.path = null;
   // the rifle: on a threat (fire), on any suspect in view (cover), else low ready
   const aimAt = foe || watch;
@@ -5573,7 +5597,7 @@ class NPC {
       let nx = this.pos.x + wx * dt, nz = this.pos.z + wz * dt;
       const fy = this.y0 || 0, inP = (x, z, r) => fy || MAP === "apartment" ? wallAt(x, z, r, fy) : insideProp(x, z, r);   // (the wall over a doorway is no wall to walk into)   // upstairs: the floor he stands on isn't a wall
       const pr = inP(this.pos.x, this.pos.z, 0.35) ? 0.2 : 0.35;   // brushing a wall edge: let him slide off it
-      const bad = (x, z) => inP(x, z, pr) || crates.some(c => Math.hypot(c.b.position.x - x, c.b.position.z - z) < 0.6) || Math.hypot(player.pos.x - x, player.pos.z - z) < (this.ally ? 0.55 : 0.9);
+      const bad = (x, z) => inP(x, z, pr) || crates.some(c => Math.hypot(c.b.position.x - x, c.b.position.z - z) < 0.6) || (!this.ally && Math.hypot(player.pos.x - x, player.pos.z - z) < 0.9);
       if (bad(nx, nz)) {   // sidestep round a crate / a mate rather than give up
         let ok = false;
         if (ai.search || this.ally) for (const da of [0.7, -0.7, 1.4, -1.4]) { const c = Math.cos(da), s = Math.sin(da), tx = wx * c + wz * s, tz = -wx * s + wz * c; nx = this.pos.x + tx * dt; nz = this.pos.z + tz * dt; if (!bad(nx, nz)) { wx = tx; wz = tz; ok = true; break; } }
@@ -7721,7 +7745,7 @@ function step(dt) {
     const acc = 1 - Math.exp(-dt * 10);
     player.vel.x += (tvx - player.vel.x) * acc; player.vel.z += (tvz - player.vel.z) * acc;
     player.pos.addScaledVector(player.vel, dt);
-    for (const n of npcs) if (n.alive && n.mode !== "blend") {
+    for (const n of npcs) if (n.alive && n.mode !== "blend" && !n.ally) {   // (your partner never blocks you: you brush past each other)
       const dx = player.pos.x - n.pos.x, dz2 = player.pos.z - n.pos.z, d = Math.hypot(dx, dz2);
       if (d < 0.5 && d > 1e-4) {
         const sp = Math.hypot(player.vel.x, player.vel.z), into = -(player.vel.x * dx + player.vel.z * dz2) / d;
