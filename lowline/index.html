@@ -8474,8 +8474,7 @@ function loPose(dt) {
   const B = loPV, L = B.L, t = (loT += dt), Q = LO_POSE;
   if (!loDrag) { loSpin += loSpinV * dt; loSpinV *= Math.exp(-dt * 3.5); }   // a flick keeps him turning a moment
   B.yaw = Q.yaw + loSpin; const c = Math.cos(B.yaw), s = Math.sin(B.yaw);
-  for (let i = 0; i < NP; i++) L[i].set(REST[i][0], REST[i][1], REST[i][2]);
-  B.stancePose(dt);
+  for (let i = 0; i < NP; i++) L[i].set(REST[i][0], REST[i][1], REST[i][2]);   // standing at ease (he's only shown on GEAR)
   const br = Math.sin(t * 1.6) * 0.006; for (const i of UPPER) L[i].y += br * (L[i].y - 0.9) * 1.5;
   // the move in progress (k: 0 -> 1 -> 0 over its length; the gun is swapped at the bottom of it)
   let kR = 0, kP = 0, kI = 0;
@@ -8499,8 +8498,10 @@ function loPose(dt) {
   // the left hand reaches: back behind the hip for a rifle, down to the holster for a pistol
   const reachR = _lu.set(0.12, 0.95, -0.22), reachP = new V3(-0.17, 0.92, 0.02);
   lh.lerp(reachR, smooth(clamp(kR * 1.4 - 0.2, 0, 1))); lh.lerp(reachP, smooth(clamp(kP * 1.3, 0, 1)));
-  ik2(L[P.RS], rh, BLEN.ua, BLEN.fa, _pole.fromArray(Q.re), L[P.RE], L[P.RH]);
-  ik2(L[P.LS], lh, BLEN.ua, BLEN.fa, _pole.set(Q.le[0] - kP * 0.4, Q.le[1], Q.le[2] - kP * 0.5), L[P.LE], L[P.LH]);
+  // no rifle in his hands: arms hang loose at his sides, swinging a touch with his breathing
+  for (const [S, E, Hh, ph] of [[P.RS, P.RE, P.RH, 0], [P.LS, P.LE, P.LH, 1.3]]) { const sg = Math.sign(L[S].x) || 1;
+    const hand = _pw.copy(L[S]).add(_lf.set(sg * 0.07, -0.555, 0.035 + Math.sin(t * 0.8 + ph) * 0.008));
+    ik2(L[S], hand, BLEN.ua, BLEN.fa, _pole.set(sg * 0.35, 0, -1), L[E], L[Hh]); }
   B.headYaw = Q.head + Math.sin(t * 0.35) * 0.05 + kI * 0.25 - kP * 0.15;
   L[P.H].y -= 0.03 * (kP + kI); L[P.H].z += 0.03 * (kP + kI);   // glances down at the gun
   const W2 = (v, o) => o.set(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);
@@ -8509,7 +8510,7 @@ function loPose(dt) {
   // fingers: both closed on the rifle, the left one opens while it lets go / reaches, and they shift a little all the time
   const open = Math.max(regrip, smooth(clamp(kR * 1.6, 0, 1)), smooth(clamp(kP * 1.6, 0, 1)));
   const fid = Math.sin(t * 2.3) * 0.05 + Math.sin(t * 3.7 + 1) * 0.03;
-  solCurl(B.sol, Q.curl * (1 - 0.75 * open) + fid, Q.curl + fid * 0.6, LO.char === "soldier" ? Q.cax : Q.caxS, Q.cflip);
+  solCurl(B.sol, 0.32 + fid, 0.32 + fid * 0.6, LO.char === "soldier" ? Q.cax : Q.caxS, Q.cflip);   // fingers loosely curled
   // the rifle: grip in the right hand
   B.get(P.RH, _lw).addScaledVector(B.hdir[1], Q.palm); const F = W2(Fl, new V3()), U = W2(Ul, new V3());
   placeGun(loGun, _lw, F, U, AK_GRIP);
@@ -8523,20 +8524,33 @@ function loPose(dt) {
   const dot = loScene.userData.dot; B.get(P.N, _lw); dot.position.copy(_lw).addScaledVector(B.by, -0.2).addScaledVector(B.bz, 0.17).addScaledVector(B.bx, 0.08);
   const fl = 0.09 + Math.sin(t * 9) * 0.008 + Math.random() * 0.008; dot.scale.set(fl, fl, 1);
   // FIREARMS > PRIMARY / SECONDARY: no soldier, just the gun on its own, up close, turning slowly (drag to turn it)
-  const gv = loGunView(); B.sol.group.visible = !gv; dot.visible = !gv; loHol.visible = !gv;
-  const dt_ = $("loDragTxt"), dtx = gv ? "drag the gun to turn it" : "drag the soldier to turn him"; if (dt_ && dt_.textContent !== dtx) dt_.textContent = dtx;
+  const gv = loGunView(); B.sol.group.visible = !gv; dot.visible = false; loHol.visible = !gv;
+  const dt_ = $("loDragTxt"), dtx = !gv ? "drag the soldier to turn him" : gv === "gren" ? "drag the grenade to turn it" : gv === "none" ? "" : "drag the gun to turn it"; if (dt_ && dt_.textContent !== dtx) dt_.textContent = dtx;
   if (gv) {
-    const g = gv === "rifle" ? loGun : loPistol, other = gv === "rifle" ? loPistol : loGun; other.visible = false;
+    const g = loGVObj(gv); for (const o of [loGun, loPistol, loGren]) if (o && o !== g) o.visible = false;
+  }
+  if (gv && gv !== "none") {
+    const g = loGVObj(gv);
     const c = loGunBox(g), sw = loAnim && loAnim.kind === gv ? Math.sin(clamp(loAnim.t / loAnim.dur, 0, 1) * Math.PI) : 0;
     const yaw = -Math.PI / 2 + loSpin + Math.sin(t * 0.4) * 0.35, tilt = 0.12 + Math.sin(t * 0.3) * 0.05;
     _gvm.makeTranslation(LO_GV.x, LO_GV.y - sw * c.len * 0.7, LO_GV.z)
       .multiply(_gvr.makeRotationX(tilt)).multiply(_gvr2.makeRotationY(yaw + sw * 1.2))
       .multiply(_gvr.makeTranslation(-c.c.x, -c.c.y, -c.c.z));
     g.matrix.copy(_gvm); g.matrixWorldNeedsUpdate = true; g.visible = true;
-  } else { loGun.visible = loPistol.visible = true; }
+  } else if (!gv) { loGun.visible = false; loPistol.visible = true; if (loGren) loGren.visible = false; }   // GEAR: pistol in its holster, rifle put away
 }
 const LO_GV = new V3(0, 1.25, 0.4), _gvm = new THREE.Matrix4(), _gvr = new THREE.Matrix4(), _gvr2 = new THREE.Matrix4();
-const loGunView = () => loTab === "firearms" && (loSec.firearms === "primary" || loSec.firearms === "secondary") ? (loSec.firearms === "primary" ? "rifle" : "pistol") : null;
+// what the stage shows: the soldier only on GEAR; otherwise the item itself up close (the rifle for ATTACHMENTS)
+const loGunView = () => loTab === "gear" ? null : loTab === "attach" ? "rifle" : ({ primary: "rifle", secondary: "pistol", grenades: "gren" })[loSec.firearms] || "none";
+let loGren = null;
+function loGVObj(gv) {
+  if (gv === "rifle") return loGun; if (gv === "pistol") return loPistol; if (gv !== "gren") return null;
+  if (!loGren || loGren.userData.type !== LO.gSel) {   // the selected grenade type, rebuilt when it changes
+    if (loGren) loScene.remove(loGren);
+    loGren = new THREE.Group(); loGren.matrixAutoUpdate = false; loGren.add(grModel(LO.gSel).g); loGren.userData.type = LO.gSel; loScene.add(loGren);
+  }
+  return loGren;
+}
 function loGunBox(g) {   // the gun's own size and middle (cached on the group)
   const m = g.children[0];
   if (g.userData.gvFor !== m) {
@@ -8554,7 +8568,7 @@ function loRender() {
   const D = (asp < 1 ? 6.9 : 5.4) * 1, hf = Math.atan(Math.tan(loCam.fov * Math.PI / 360) * asp), shift = asp < 1 ? 0 : D * Math.tan(hf) * 0.4;
   const ty = asp < 1 ? -0.3 : 1.05, gv = loGunView();
   if (gv) {   // close on the gun: far enough back that its whole length fits with a little room
-    const len = loGunBox(gv === "rifle" ? loGun : loPistol).len, th = Math.tan(loCam.fov * Math.PI / 360), tw = th * asp;
+    const go = loGVObj(gv), len = go ? loGunBox(go).len * (gv === "gren" ? 1.9 : 1) : 0.5, th = Math.tan(loCam.fov * Math.PI / 360), tw = th * asp;
     const r = len * 0.5 * 0.98, d = Math.max(r / (asp < 1 ? tw * 0.92 : tw * 0.42), r / (asp < 1 ? th * 0.32 : th * 0.62));
     const sx = asp < 1 ? 0 : d * tw * 0.47, sy = asp < 1 ? -d * th * 0.22 : 0;
     loCam.position.set(LO_GV.x - sx, LO_GV.y + 0.15 * r - sy, LO_GV.z + d); loCam.lookAt(LO_GV.x - sx, LO_GV.y - sy, LO_GV.z);
