@@ -6769,6 +6769,13 @@ function gun3Geo(name, T, keep) {
       U.push(D.uv[v * 2], D.uv[v * 2 + 1]);
     }
   }
+  // some source models have triangles wound the wrong way round (seen inside-out): turn each one to face along its own normals
+  for (let t = 0; t < P.length; t += 9) {
+    const ax = P[t + 3] - P[t], ay = P[t + 4] - P[t + 1], az = P[t + 5] - P[t + 2], bx = P[t + 6] - P[t], by = P[t + 7] - P[t + 1], bz = P[t + 8] - P[t + 2];
+    const gx = ay * bz - az * by, gy = az * bx - ax * bz, gz = ax * by - ay * bx;
+    if (gx * (Nn[t] + Nn[t + 3] + Nn[t + 6]) + gy * (Nn[t + 1] + Nn[t + 4] + Nn[t + 7]) + gz * (Nn[t + 2] + Nn[t + 5] + Nn[t + 8]) < 0)
+      for (const [A, w, o] of [[P, 3, t], [Nn, 3, t], [U, 2, t / 3 * 2]]) for (let k = 0; k < w; k++) { const i1 = o + w + k, i2 = o + 2 * w + k, q = A[i1]; A[i1] = A[i2]; A[i2] = q; }
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(Nn, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(U, 2));
   return g;
@@ -6857,7 +6864,7 @@ function pistolSkin(name, T, sights, trigF, matFor, muzzleF) {
   const t0 = { ...T, off: null }, myTrig = gun3Map(t0, trigF[0], trigF[1], trigF[2], new V3()), myBore = gun3Map(t0, muzzleF[0], muzzleF[1], muzzleF[2], new V3());
   T.off = new V3(cx - myBore.x, boreY - myBore.y, gTrig.z - myTrig.z);
   const grp = new THREE.Group(); node.add(grp);
-  for (const [mat, keep] of matFor) { const m = new THREE.Mesh(gun3Geo(name, T, keep), bakeMat(name, mat)); m.frustumCulled = false; grp.add(m); }
+  for (const [mat, keep] of matFor) { const m = new THREE.Mesh(gun3Geo(name, T, keep), bakeMat(name, mat)); m.frustumCulled = false; m.userData.mi = grp.children.length; grp.add(m); }
   const pt = f => gun3Map(T, f[0], f[1], f[2], new V3());
   const flashNode = new THREE.Object3D(); flashNode.position.copy(pt(muzzleF)).add(new V3(0, 0, -0.004)); node.add(flashNode);
   const rearG = pt(sights[1]), epNode = new THREE.Object3D(); epNode.position.set(cx + 0.012, boreY + 0.012, rearG.z - 0.075); node.add(epNode);
@@ -6880,6 +6887,43 @@ const M9 = pistolSkin("9mm", { s: 0.2833, xs: 1.75, yaw: Math.atan2(0.05, 0.74) 
     const part = (x, y, z) => { const [x1, y1] = R(x, y); if (z > 0.108) return "slide"; if (y1 > 0.05 && z < 0.07 && Math.abs(x1 + 0.008) > 0.019) return "grip"; return "frame"; };
     return [[GM.brun, (x, y, z) => part(x, y, z) === "slide"], [GM.alloy, (x, y, z) => part(x, y, z) === "frame"], [GM.grip, (x, y, z) => part(x, y, z) === "grip"]]; })(),
   [-0.0366, -0.4629, 0.193]);
+// M9 surface detail, made in the gun's own space (metres): rear slide serrations, fine machining on the slide flats,
+// crisp diamond checkering with a steel medallion on the grip panels, grooves on the front strap, and roll marks
+{ const grp = M9.node.children.find(c => c.isGroup), kinds = ["slide", "frame", "grip"];
+  for (const m of grp.children.filter(c => c.isMesh)) {
+    const k = kinds[m.userData.mi], mt = m.material; m.geometry.computeBoundingBox(); const bb = m.geometry.boundingBox.clone();
+    if (k === "grip") mt.normalMap = null;
+    mt.onBeforeCompile = sh => {
+      sh.uniforms.uBmin = { value: bb.min }; sh.uniforms.uBmax = { value: bb.max };
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vOP; varying vec3 vON;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvOP = position; vON = normal;");
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
+        varying vec3 vOP; varying vec3 vON; uniform vec3 uBmin, uBmax;
+        vec3 m9Bump(vec3 sp, vec3 sn, float h) { vec3 sx = dFdx(sp), sy = dFdy(sp), r1 = cross(sy, sn), r2 = cross(sn, sx); float det = dot(sx, r1);
+          vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2); return normalize(abs(det) * sn - g); }`)
+      .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+        { vec3 u = (vOP - uBmin) / max(uBmax - uBmin, vec3(1e-5)), an = abs(normalize(vON)); float h = 0.0, dk = 1.0;
+          ${k === "slide" ? `if (an.x > 0.55 && u.z > 0.8 && u.y > 0.25) { float f = abs(fract(vOP.z / 0.0021) - 0.5) * 2.0; h = smoothstep(0.25, 0.6, f) * 0.0004; dk = mix(0.5, 1.0, smoothstep(0.2, 0.6, f)); }
+            else if (an.x > 0.55) { h = (sin(vOP.y * 9000.0) * 0.5 + 0.5) * 0.000006; roughnessFactor *= 0.85; }` : ""}
+          ${k === "grip" ? `if (an.x > 0.4) { vec2 q = vOP.yz / 0.0017; float a = abs(fract(q.x + q.y) - 0.5) * 2.0, b = abs(fract(q.x - q.y) - 0.5) * 2.0, py = min(a, b);
+              float md = length(vOP.yz - (uBmin.yz + uBmax.yz) * 0.5), edge = smoothstep(0.0, 0.1, min(min(u.y, 1.0 - u.y), min(u.z, 1.0 - u.z)));
+              h = py * 0.00035 * edge * smoothstep(0.0048, 0.0056, md); dk = mix(0.6, 1.08, py) * mix(1.0, 0.85, 1.0 - edge);
+              if (md < 0.0052) { diffuseColor.rgb = vec3(md > 0.0045 ? 0.32 : 0.22); metalnessFactor = 0.9; roughnessFactor = 0.32; dk = 1.0; } }` : ""}
+          ${k === "frame" ? `if (vON.z < -0.5 && u.y < 0.55) { float f = abs(fract(vOP.y / 0.0018) - 0.5) * 2.0; h = smoothstep(0.3, 0.7, f) * 0.0003; dk = mix(0.62, 1.0, f); }` : ""}
+          normal = m9Bump(-vViewPosition, normal, h); diffuseColor.rgb *= dk; }`);
+    };
+    mt.customProgramCacheKey = () => "m9" + k; mt.needsUpdate = true;
+    if (k === "slide") {   // roll marks on both flats of the slide
+      const eng = txt => { const c = document.createElement("canvas"); c.width = 512; c.height = 64; const x = c.getContext("2d");
+        x.fillStyle = "rgba(150,152,156,0.75)"; x.font = "bold 34px Arial, Helvetica, sans-serif"; x.textBaseline = "middle"; x.fillText(txt, 8, 32);
+        const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+      const ys = bb.max.y - bb.min.y, zs = bb.max.z - bb.min.z, y0 = bb.min.y + ys * 0.38, y1 = y0 + ys * 0.16, z0 = bb.min.z + zs * 0.3, z1 = bb.min.z + zs * 0.72;
+      for (const [sx, txt] of [[1, "U.S. 9mm M9"], [-1, "9mm PARABELLUM"]]) {
+        const xx = sx > 0 ? bb.max.x + 0.00015 : bb.min.x - 0.00015, gm = new THREE.PlaneGeometry(z1 - z0, y1 - y0).rotateY(sx * Math.PI / 2).translate(xx, (y0 + y1) / 2, (z0 + z1) / 2);
+        const d = new THREE.Mesh(gm, new THREE.MeshStandardMaterial({ map: eng(txt), transparent: true, roughness: 0.5, metalness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false }));
+        d.frustumCulled = false; d.userData.mi = 9; grp.add(d); }
+    }
+  }
+}
 // Taurus G2c (owner's model): compact striker-fired 9mm. Black nitride steel slide over a polymer frame with textured grip
 // panels, a grey steel barrel showing in the port, a blued steel mag with a round on top. The slide (with its striker
 // cap) rides the Glock kit's slide joint, so it cycles on every shot and locks back empty; the trigger moves with the kit's.
@@ -7019,10 +7063,35 @@ const G19K = (() => {
 const P08 = pistolSkin("LUGER", { s: 0.2643, xs: 1.45, tilt: 0.0, piv: [0, 0.03, 0.06] },
   [[0.004, -0.38, 0.254], [0, 0.383, 0.253]],
   [0, 0.025, 0.06],
-  (() => { const wood = (x, y, z, i) => i === 0 && z < 0.1 && y > 0.12 && Math.abs(x) > 0.018, straw = (x, y, z, i) => i === 2 || i === 4 || i === 7;
+  (() => { const wood = () => false, straw = (x, y, z, i) => i === 2 || i === 4 || i === 7;
     return [[GM.blued, (x, y, z, i) => !wood(x, y, z, i) && !straw(x, y, z, i)], [GM.walnut, wood], [GM.straw, straw]]; })(),
   [0, -0.406, 0.212]);
 
+// P08 frame: its sides are one fan of long triangles, so the walnut can't be picked per triangle (it came out as a wedge
+// across the frame). The whole frame is one mesh now and the grip panels are drawn per pixel: a raked panel shape inset
+// from the grip's edges, walnut with fine checkering; the blued sides are shaded flat (the fan's smoothed normals smear).
+{ const grp = P08.node.children.find(c => c.isGroup), fr = grp.children.find(c => c.isMesh && c.userData.mi === 0), mt = fr.material = fr.material.clone(); mt.side = THREE.DoubleSide; mt.color.set(0x2a2e36); mt.metalness = 0.8; mt.roughness = 0.34;
+  const Q = [[0.026, -0.042], [0.07, -0.042], [0.09, -0.082], [0.08, -0.105], [0.058, -0.104]];   // panel corners (z, y), metres, inset from the grip's edges
+  mt.onBeforeCompile = sh => {
+    sh.uniforms.uWal = { value: WALNUT }; sh.uniforms.uQ = { value: Q.map(([z, y]) => new THREE.Vector2(z, y)) };
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vOP; varying vec3 vON;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvOP = position; vON = normal;");
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
+      varying vec3 vOP; varying vec3 vON; uniform sampler2D uWal; uniform vec2 uQ[5];
+      float edgeD(vec2 p, vec2 a, vec2 b) { vec2 e = normalize(b - a); return (p.x - a.x) * e.y - (p.y - a.y) * e.x; }`)
+    .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+      if (abs(vON.x) > 0.6) {
+        vec3 fn = normalize(cross(dFdx(-vViewPosition), dFdy(-vViewPosition))); normal = dot(fn, normal) < 0.0 ? -fn : fn;   // flat sides
+        vec2 p = vOP.zy; float d = min(min(min(edgeD(p, uQ[0], uQ[1]), edgeD(p, uQ[1], uQ[2])), min(edgeD(p, uQ[2], uQ[3]), edgeD(p, uQ[3], uQ[4]))), edgeD(p, uQ[4], uQ[0]));
+        float k = smoothstep(-0.0004, 0.0004, d);
+        if (k > 0.0) {
+          vec3 wd = texture2D(uWal, p * vec2(9.0, 5.0)).rgb; vec2 q = p / 0.0016; float ch = min(abs(fract(q.x + q.y) - 0.5), abs(fract(q.x - q.y) - 0.5)) * 2.0;
+          float rim = smoothstep(0.0, 0.0025, d);
+          diffuseColor.rgb = mix(diffuseColor.rgb, wd * mix(0.55, 1.05, mix(1.0, ch, rim)), k);
+          metalnessFactor = mix(metalnessFactor, 0.0, k); roughnessFactor = mix(roughnessFactor, 0.55, k);
+        }
+      }`);
+  };
+  mt.customProgramCacheKey = () => "p08frame"; mt.needsUpdate = true; }
 // ---- M4: on the AK's arm rig and reload choreography (same gun space, magwell on the AK's mag lug)
 const M4T = { s: 0.3017, xs: 1, off: new V3(0, -0.0792, 0.0447) };
 const isM4Mag = (x, y, z, i) => i === 3 && y < -0.19 && z < 0.06;
@@ -8361,7 +8430,9 @@ function loGunModel0(id) {
     let root = G19K.node; while (root.parent) root = root.parent; root.updateMatrixWorld(true);
     const off = G19K.node.children[0].position, rel = new THREE.Matrix4().makeTranslation(-off.x, -off.y, -off.z).multiply(new THREE.Matrix4().copy(G19K.node.matrixWorld).invert());
     const g = new THREE.Group();
-    for (const x of gunParts(id)) { const m = new THREE.Mesh(x.geometry, x.material); m.matrixAutoUpdate = false; m.matrix.copy(rel).multiply(x.matrixWorld); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; g.add(m); }
+    const notGun = x => { if (x.visible === false) return true; for (let p = x.parent; p; p = p.parent) if (p === flash) return true; return false; };   // the muzzle flash rides the equipped gun
+    for (const x of gunParts(id)) { if ((id === "de" && x.userData.mi === 6) || notGun(x)) continue;   // (and the DE's loose brass case)
+      const m = new THREE.Mesh(x.geometry, x.material); m.matrixAutoUpdate = false; m.matrix.copy(rel).multiply(x.matrixWorld); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; g.add(m); }
     return g;
   }
   const r = buildAK();
@@ -8385,7 +8456,7 @@ function loBuildPreview(keepGuns) {
     loScene.add(new THREE.HemisphereLight(0x8890a0, 0x050505, 0.6));
     const key = new THREE.SpotLight(0xdfe6ff, 55, 12, 0.5, 0.6, 1.2); key.position.set(-1.6, 3.2, 2.6); key.target.position.set(0, 1.1, 0); loScene.add(key, key.target);
     const rim = new THREE.PointLight(0xff2a14, 14, 6, 1.5); rim.position.set(1.1, 1.7, -0.9); loScene.add(rim);
-    const rim2 = new THREE.PointLight(0xff3a20, 4, 4, 1.5); rim2.position.set(-0.7, 2.2, -0.8); loScene.add(rim2);
+    const rim2 = new THREE.PointLight(0xff3a20, 4, 4, 1.5); rim2.position.set(-0.7, 2.2, -0.8); loScene.add(rim2); loScene.userData.rims = [rim, rim2];
     const fill = new THREE.PointLight(0x6070a0, 3, 6, 1.5); fill.position.set(1.8, 1.0, 2.2); loScene.add(fill);
     const fl = new THREE.Mesh(new THREE.CircleGeometry(3, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.55, metalness: 0.2 })); loScene.add(fl);
     // haze behind him and the red laser dot on the chest
@@ -8532,6 +8603,7 @@ function loPose(dt) {
   const fl = 0.09 + Math.sin(t * 9) * 0.008 + Math.random() * 0.008; dot.scale.set(fl, fl, 1);
   // FIREARMS > PRIMARY / SECONDARY: no soldier, just the gun on its own, up close, turning slowly (drag to turn it)
   const gv = loGunView(); B.sol.group.visible = !gv; dot.visible = false; loHol.visible = !gv;
+  { const [r1, r2] = loScene.userData.rims; r1.intensity = gv ? 5 : 14; r2.intensity = gv ? 0.6 : 4; }   // up close, the red back-light would flare on polished steel like a shot
   const dt_ = $("loDragTxt"), dtx = !gv ? "drag the soldier to turn him" : gv === "gren" ? "drag the grenade to turn it" : gv === "none" ? "" : "drag the gun to turn it"; if (dt_ && dt_.textContent !== dtx) dt_.textContent = dtx;
   if (gv) {
     const g = loGVObj(gv); for (const o of [loGun, loPistol, loGren]) if (o && o !== g) o.visible = false;
