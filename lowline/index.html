@@ -5232,7 +5232,7 @@ function pvSpawnBot(E, sp) {
   E.n = n; E.alive = true;
   n.pv = { E, hp: 100, tgt: null, vis: false, seenT: -99, lkp: new V3(), perT: rr(0, 0.2), reactT: 0, fireT: 0, burst: 0, mag: 30, reloadT: 0, strafe: 0, strafeT: 0,
     path: null, pi: 0, goal: null, goalT: 0, repath: 0, stuckT: 0, sx: n.pos.x, sz: n.pos.z, nudge: 0, nudgeA: 0, hurtT: -99, lastBy: null, alertE: null, alertT: -99, heardT: -99, pullT: 0, look: 0, zone: null, skill: rr(0.85, 1.15) };
-  n.brain = pvBrain; n.acc = 2.6; n.turnR = 6.5; n.y0 = 0;
+  n.brain = pvBrain; n.acc = 2.6; n.turnR = 6.5; n.y0 = sp[3] || 0; if (n.writeTP) n.writeTP();
   n._pvM = []; n.root.traverse(x => { if (x.isMesh && x.userData.npc && !x.userData.decal) n._pvM.push(x); });
   if (PVP.M.teams && E.team === PVP.me.team) n.pvTag = pvTag(E);
   return n;
@@ -5451,7 +5451,7 @@ function pvpBoot() {
 }
 function pvPlacePlayer(sp) {
   if (state === "dead") { PVP.rev = true; respawn(); PVP.rev = false; }
-  player.pos.set(sp[0], 0, sp[1]); player.yaw = sp[2] + Math.PI; player.pitch = 0; if (player.vel) player.vel.set(0, 0, 0); player.vy = 0;
+  player.pos.set(sp[0], sp[3] || 0, sp[1]); player.yaw = sp[2] + Math.PI; player.pitch = 0; if (player.vel) player.vel.set(0, 0, 0); player.vy = 0;
   life.hp = 100; life.down = 0; life.safeUntil = 0; updateHP(); W.mag = W.cap; updateAmmo();
   if (W.holstered && state === "play") toggleHolster();
   vm.visible = true; PVP.spec = null; PVP.specOn = false; PVP.specCam = null; PVP.me.alive = true; PVP.me.sp = sp;
@@ -5461,13 +5461,27 @@ function pvRoundSetup() {
   PVP.round++; PVP.phase = "pre"; PVP.t = 5; PVP.roundT = PVP.M.time;
   for (const E of PVP.ents) pvDespawn(E);
   bloodPools.clear(); bloodSplats.clear(); wallBlood.clear();
-  const A = pvShuffle(PVPMAP.spawnA.slice()), B = pvShuffle(PVPMAP.spawnB.slice()), F = pvShuffle(PVPMAP.spawnF.slice());
+  const A = pvShuffle(PVPMAP.spawnA.slice()), B = pvShuffle(PVPMAP.spawnB.slice()), F = PVP.M.teams ? [] : pvFarSpawns(PVP.ents.length);
   for (const E of PVP.ents) { E.rk = 0; E.alive = true; E.respT = 0;
     const sp = E.team === "blue" ? A.pop() : E.team === "red" ? B.pop() : F.pop();
     if (E.me) pvPlacePlayer(sp); else pvSpawnBot(E, sp); }
   for (const Z of PVP.zones) { Z.owner = null; Z.prog = 0; Z.rc = { blue: 0, red: 0 }; }
   PVP.rcaps = { blue: 0, red: 0 };
   pvBanner(`ROUND ${PVP.round}`, PVP.M.rounds ? `of ${PVP.M.rounds}` : "", 5);
+}
+// free for all: spread everyone out as far apart as the map allows (farthest-point picks over walkable ground and floors)
+function pvFarSpawns(n) {
+  const L = NVM.reachList, pool = [];
+  if (L && L.length) for (let i = 0; i < 700; i++) { const k = L[(Math.random() * L.length) | 0], x = nvX(k), z = nvZ(k);
+    if (nvLayer(nvCell(x + 1, z), NVM.H[k], 0.3) < 0 || nvLayer(nvCell(x - 1, z), NVM.H[k], 0.3) < 0 || nvLayer(nvCell(x, z + 1), NVM.H[k], 0.3) < 0 || nvLayer(nvCell(x, z - 1), NVM.H[k], 0.3) < 0) continue;   // not hard against a wall or an edge
+    pool.push([x, z, NVM.H[k]]); }
+  if (pool.length < n) return pvShuffle(PVPMAP.spawnF.slice());
+  const out = [pool[(Math.random() * pool.length) | 0]], md = pool.map(() => Infinity);
+  while (out.length < n) { const l = out[out.length - 1]; let bi = 0, bd = -1;
+    pool.forEach((p, i) => { md[i] = Math.min(md[i], Math.hypot(p[0] - l[0], p[1] - l[1], (p[2] - l[2]) * 3)); if (md[i] > bd) { bd = md[i]; bi = i; } });
+    out.push(pool[bi]); }
+  const [bx0, bx1, bz0, bz1] = PVPMAP.bounds, cx = (bx0 + bx1) / 2, cz = (bz0 + bz1) / 2;
+  return pvShuffle(out.map(([x, z, h]) => [x, z, Math.atan2(cx - x, cz - z), h]));
 }
 function pvRespawnOne(E) {   // capture: back in at your base
   const L = E.team === "blue" ? PVPMAP.spawnA : PVPMAP.spawnB, sp = L[(Math.random() * L.length) | 0];
