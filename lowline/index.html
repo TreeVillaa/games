@@ -8455,12 +8455,14 @@ function updatePlayerBody(dt, lth) {
   B.walkV.set(vx * c - vz * sn, 0, vx * sn + vz * c);
   B.walkK = lerp(B.walkK, spd > 0.25 ? 1 : 0, Math.min(1, dt * 8));
   B.walkPose(dt);
+  if (plCrouch > 0.01) { const d = plCrouch * 0.5; for (const i of UPPER) L[i].y -= d; L[P.LP].y -= d; L[P.RP].y -= d;
+    for (const [h, k, f, sx] of [[P.LP, P.LK, P.LF, 1], [P.RP, P.RK, P.RF, -1]]) { _pw.copy(L[f]); L[f].z += 0.12 * plCrouch; _pw.z += 0.12 * plCrouch; ik2(L[h], _pw, BLEN.th, BLEN.sh, _pole.set(sx * 0.15, 0.2, 1), L[k], L[f]); } }
   // arms (seen only in the shadow): gun up in front, raised further when aiming, down when holstered
   const out = !W.holstered, a = smooth(W.aim);
   if (out) {
-    const gx = -0.04, gy = lerp(1.2, 1.45, a) - B.bobY, gz = lerp(0.34, 0.48, a);
+    const gx = -0.04, gy = lerp(1.2, 1.45, a) - B.bobY - plCrouch * 0.5, gz = lerp(0.34, 0.48, a);
     ik2(L[P.RS], SHD.k > 0.5 ? _pw.set(-0.21, gy + 0.03, gz + 0.12) : _pw.set(gx - 0.02, gy, gz), BLEN.ua, BLEN.fa, _pole.set(-0.6, -0.8, -0.2), L[P.RE], L[P.RH]);
-    ik2(L[P.LS], SHD.k > 0.5 ? _pw.set(0.15, lerp(1.12, 1.43, a) - B.bobY, 0.27) : _pw.set(gx + (cur.rifle ? 0.02 : 0.04), gy + (cur.rifle ? 0.02 : -0.02), gz + (cur.rifle ? 0.22 : 0.0)), BLEN.ua, BLEN.fa, _pole.set(0.6, -0.8, -0.2), L[P.LE], L[P.LH]);
+    ik2(L[P.LS], SHD.k > 0.5 ? _pw.set(0.15, lerp(1.12, 1.43, a) - B.bobY - plCrouch * 0.5, 0.27) : _pw.set(gx + (cur.rifle ? 0.02 : 0.04), gy + (cur.rifle ? 0.02 : -0.02), gz + (cur.rifle ? 0.22 : 0.0)), BLEN.ua, BLEN.fa, _pole.set(0.6, -0.8, -0.2), L[P.LE], L[P.LH]);
   }
   // lean: the upper body tips over at the waist with the camera
   if (Math.abs(lth) > 1e-3) {
@@ -8476,6 +8478,9 @@ function updatePlayerBody(dt, lth) {
   const ld = clamp(-player.pitch - 0.25, 0, 1) * PL_LEGS;
   if (ld > 0) for (const [i, k] of [[P.LP, 0.3], [P.RP, 0.3], [P.LK, 0.75], [P.RK, 0.75], [P.LF, 1], [P.RF, 1]]) { B.p[i * 3] += sn * ld * k; B.p[i * 3 + 2] += c * ld * k; }
   B.sol = plSol; driveSoldier(B);
+  if (plSol.group.userData.clip !== PL_CLIP) { renderer.localClippingEnabled = true; plSol.group.userData.clip = PL_CLIP;
+    plSol.group.traverse(o => { if (!o.isMesh) return; const f = m => { const c = m.clone(); c.clippingPlanes = [PL_CLIP]; return c; }; o.material = Array.isArray(o.material) ? o.material.map(f) : f(o.material); }); }
+  PL_CLIP.constant = player.pos.y + EYE - plStanceDrop - 0.3;
   // your own holster on the right hip (seen when you look down): the pistol sits in it unless it's in your hands
   if (!plHol) { plHol = makeHolster(); plPis = npcGunMesh("glock"); }
   B.frame(); hipHolsterAt(B, 1, _pw); _pv.copy(B.by).negate();
@@ -8483,6 +8488,7 @@ function updatePlayerBody(dt, lth) {
   plPis.visible = !(cur.kit && W.holK < 0.5);
 }
 let plHol = null, plPis = null, loBackK = 0, loShield = null;
+const PL_CLIP = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1.4);
 function poseGhost(x, z, yaw) {
   const c = Math.cos(yaw), s = Math.sin(yaw);
   for (let i = 0; i < NP; i++) { const [px, py, pz] = REST[i]; ghostNPC.p[i * 3] = x + px * c + pz * s; ghostNPC.p[i * 3 + 1] = py; ghostNPC.p[i * 3 + 2] = z - px * s + pz * c; }
@@ -8746,7 +8752,7 @@ function shootNPC(h, o, d, weak) {
     for (let i = 0; i < 4; i++) dust.spawn(sh.point, _w.set(rr(-0.5, 0.5), rr(0.2, 0.9), rr(-0.5, 0.5)).addScaledVector(d, -0.8), 0.02, rr(0.15, 0.3), rr(0.4, 0.8), 0.3, 0.1, 2);
     SFX.thud(clamp(5 / (h.distance + 2), 0.2, 0.8)); updateNpcCount(); return;
   }
-  if (sh && sh.face && npc.wounds < 12) { npc.wounds++; addBodyWound(npc, sh, weak ? rr(0.007, 0.009) : (part === "head" ? rr(0.011, 0.014) : rr(0.017, 0.023))); }   // blood soaks out where the round went in
+  if (sh && sh.face && npc.wounds < 12) { npc.wounds++; addBodyWound(npc, sh, weak ? rr(0.013, 0.017) : (part === "head" ? rr(0.02, 0.025) : rr(0.03, 0.04))); }   // blood soaks out where the round went in
   SFX.flesh(clamp(8 / (h.distance + 2), 0.3, 1) * (weak ? 0.6 : 1));
   updateNpcCount();
   const nd = weak ? 3 : 12;
@@ -10303,7 +10309,8 @@ function step(dt) {
     player.pos.x = clamp(player.pos.x, -600, 600); player.pos.z = clamp(player.pos.z, -600, 600);
     // jump: only off the ground (a short buffer, so a tap just before landing still counts); out of a crouch it just stands you up
     if (jumpReq && timeNow - jumpReq < 0.15 && !life.down && Math.abs(player.vy || 0) < 0.01 && player.pos.y - supportAt(player.pos.x, player.pos.z, 0.12, player.pos.y + 0.45) < 0.05) {
-      jumpReq = 0; if (crouchOn) setCrouch(false); else { player.vy = 4.3; player.pos.y += 0.03; SFX.cloth(0.6); vmS.pv.y += 0.05; } }
+      jumpReq = 0; if (crouchOn) setCrouch(false); else { player.vy = 5.4; player.pos.y += 0.03; SFX.cloth(0.6); vmS.pv.y += 0.05; } }
+    if (Math.abs(player.vy || 0) > 0.01) player.vy -= GRAV * 1.1 * dt;
     collidePlayer(player.pos, 0.3, dt);
     { const air = Math.abs(player.vy || 0) > 0.01; if (player.wasAir && !air) { SFX.step && SFX.step(0.8); SFX.cloth(0.4); vmS.pv.y -= 0.09; rec.vKick += 0.6; } player.wasAir = air; }
     const sp = Math.hypot(player.vel.x, player.vel.z);
