@@ -4877,6 +4877,7 @@ function pvBounds(x0, x1, z0, z1) {   // invisible walls at the edge of the play
   PVPMAP.bounds = [x0, x1, z0, z1];
   addCollider((x0 + x1) / 2, 4, z0 - 0.5, x1 - x0 + 2, 8, 1); addCollider((x0 + x1) / 2, 4, z1 + 0.5, x1 - x0 + 2, 8, 1);
   addCollider(x0 - 0.5, 4, (z0 + z1) / 2, 1, 8, z1 - z0 + 2); addCollider(x1 + 0.5, 4, (z0 + z1) / 2, 1, 8, z1 - z0 + 2);
+  for (const p of STATIC_PROPS.slice(-4)) p.invis = true;
 }
 // pine trees (instanced) - the woods round the village in the photo
 function pvPines(spots) {   // (the woods: now broadleaf - maple, ash, birch, sumac)
@@ -5318,7 +5319,7 @@ function pvRealTex() {
   // ---- stucco / render: trowelled lumps, hairline cracks, water stains, a patch where it has fallen away
   T.plaster = pvPBR(512, (C, H, N) => { C.fillStyle = "#d8d3c7"; C.fillRect(0, 0, N, N);
     for (let i = 0; i < 900; i++) blob(H, N, R() * N, R() * N, 2 + R() * 6, g8(110 + R() * 40));
-    for (let i = 0; i < 30; i++) blob(C, N, R() * N, R() * N, 20 + R() * 90, `rgba(${R() < 0.7 ? "95,85,65" : "245,242,235"},${R() * 0.07})`);
+    for (let i = 0; i < 1400; i++) blob(C, N, R() * N, R() * N, 2 + R() * 7, `rgba(${R() < 0.6 ? "95,85,65" : "245,242,235"},${R() * 0.035})`);
     speck(C, N, 12000, 0.07, true); for (let i = 0; i < 6; i++) { const x = R() * N, y = R() * N; crack(C, N, x, y, 8, 12, "rgba(60,55,45,.45)", 1); }
     }, { str: 1.8, rough: 0.92, blur: 1.2 });
   // ---- mall floor: big polished tiles, sunk grout, scuffs, cracks
@@ -7040,6 +7041,10 @@ const DUST = MAP === "house" ? (() => {
   return { U, update(dt) { U.uT.value += dt; U.uPx.value = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360)); } };
 })() : null;
 // set the sky, haze and light for the weather
+if (PVMAP) {   // the PvP maps: a hazy sun through broken cloud - real light and shade, long soft shadows
+  Object.assign(WXP, { cloud: 0.55, dark: 0.05, fog: 0.0042, fogC: [0.68, 0.71, 0.74], sun: 3.3, sunC: 0xfff0dc, hemi: 0.62, env: 0.8 });
+  { const el = 0.68, az = 0.62; sunDir.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)).normalize(); }
+  Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20 }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.normalBias = 0.04; }
 SKY_U.uWC.value = WXP.cloud; SKY_U.uWD.value = WXP.dark; SKY_U.uWN.value = WXP.night; SKY_U.uHZ.value.setRGB(...WXP.fogC);
 scene.environment = pmrem.fromScene(envScene, 0.02).texture; scene.environmentIntensity = WXP.env;
 scene.fog.color.setRGB(...WXP.fogC); scene.fog.density = WXP.fog;
@@ -11285,12 +11290,85 @@ function gfxFrame() {
   U.uSunUV.value.set(_sp.x * 0.5 + 0.5, _sp.y * 0.5 + 0.5); U.uSunK.value = onS && GFX.post ? smooth((face - 0.2) / 0.4) * Math.min(1, sun.intensity / 2) : 0;
   U.uFL.value = TORCH.k; U.uAO.value = GFX.post ? 1 : 0;
 }
+// ---- sky occlusion + far sun shadow. A height map of everything solid in the map is built once; from it, for every
+// 0.6 m cell at four heights, how much open sky that spot sees (horizon in 6 directions) and whether the sun reaches it.
+// Every lit material (walls, ground, people, your gun) then looks it up - 2 texture reads a pixel - and loses ambient
+// light where the sky is hidden (alleys, wall feet, rooms, under the footbridge), and sun where a building stands in the
+// way past the shadow map's reach. The camera's exposure does the rest.
+const SKYO = { U: { tSkyV: { value: null }, tSunV: { value: null }, uSkyB: { value: new THREE.Vector4(0, 0, 1, 0) }, uSkyK: { value: 0 }, uShC: { value: new THREE.Vector3(0, 0, 16) } }, built: false, t: 0 };
+const SKYO_Y = [0.4, 1.8, 4.6, 7.8];
+function skyOccBuild() {
+  SKYO.built = true;
+  const P = STATIC_PROPS.filter(p => !p.invis && p.top - p.bot > 0.02 && p.top > 0.05 && p.top < 60 && p.x1 - p.x0 < 300 && p.z1 - p.z0 < 300);
+  if (P.length < 4) return;
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const p of P) { x0 = Math.min(x0, p.x0); x1 = Math.max(x1, p.x1); z0 = Math.min(z0, p.z0); z1 = Math.max(z1, p.z1); }
+  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, half = Math.min(150, Math.max(x1 - x0, z1 - z0) / 2 + 12), N = Math.min(512, Math.ceil(2 * half / 0.55)), cell = 2 * half / N, bx = cx - half, bz = cz - half;
+  const H = new Float32Array(N * N);
+  for (const p of P) {
+    const i0 = Math.max(0, Math.floor((p.x0 - bx) / cell)), i1 = Math.min(N - 1, Math.ceil((p.x1 - bx) / cell) - 1), k0 = Math.max(0, Math.floor((p.z0 - bz) / cell)), k1 = Math.min(N - 1, Math.ceil((p.z1 - bz) / cell) - 1);
+    for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) { const j = k * N + i; if (p.top > H[j]) H[j] = p.top; }
+  }
+  const h = (i, k) => (i < 0 || k < 0 || i >= N || k >= N) ? 0 : H[k * N + i];
+  // the 6 x 3 horizon taps and the sun march, as cell offsets
+  const taps = []; for (let d = 0; d < 6; d++) { const a = d * 1.0472 + 0.35; for (const r of [1.1, 2.8, 6.5]) taps.push([Math.round(Math.cos(a) * r / cell), Math.round(Math.sin(a) * r / cell), r]); }
+  const sun = []; for (let t = 0.5, n = 0; n < 11; n++, t *= 1.5) sun.push([sunDir.x * t / cell, sunDir.y * t, sunDir.z * t / cell, 1 / (0.05 * t + 0.08)]);
+  const SV = new Uint8Array(N * N * 4), UV = new Uint8Array(N * N * 4);
+  for (let k = 0; k < N; k++) for (let i = 0; i < N; i++) for (let L = 0; L < 4; L++) {
+    const y = SKYO_Y[L]; let acc = 0, sm = 9, ds = 0;
+    for (let d = 0; d < 6; d++) { let s = 0; for (let r = 0; r < 3; r++) { const T = taps[d * 3 + r], q = (h(i + T[0], k + T[1]) - y) / T[2]; if (q > s) s = q; } acc += 1 - s / Math.sqrt(1 + s * s); }
+    for (const [dx, dy, dz, kk] of sun) { const v = (y + dy - h(Math.round(i + dx), Math.round(k + dz))) * kk + 0.5; if (v < sm) sm = v; if (sm <= 0) break; }
+    const j = (k * N + i) * 4 + L; SV[j] = Math.round(acc / 6 * 255); UV[j] = Math.round(Math.max(0, Math.min(1, sm)) * 255);
+  }
+  const mk = D => { const t = new THREE.DataTexture(D, N, N, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true; return t; };
+  SKYO.U.tSkyV.value = mk(SV); SKYO.U.tSunV.value = mk(UV); SKYO.U.uSkyB.value.set(bx, bz, 1 / (2 * half), 0); SKYO.U.uSkyK.value = 1;
+}
+function skyOccPatch(m) {
+  if (!m || m.userData.skyDone || !(m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial) || m.userData.noSky) return;
+  m.userData.skyDone = true;
+  const prev = m.onBeforeCompile, pk = m.customProgramCacheKey;
+  m.onBeforeCompile = (sh, r) => {
+    if (prev) prev.call(m, sh, r);
+    for (const k in SKYO.U) sh.uniforms[k] = SKYO.U[k];
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vSkW; varying vec3 vSkN;")
+      .replace("#include <fog_vertex>", `#include <fog_vertex>
+        #ifdef USE_INSTANCING
+          vSkW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz; vSkN = mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal;
+        #else
+          vSkW = (modelMatrix * vec4(transformed, 1.0)).xyz; vSkN = mat3(modelMatrix) * objectNormal;
+        #endif`);
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
+        uniform sampler2D tSkyV, tSunV; uniform vec4 uSkyB; uniform float uSkyK; uniform vec3 uShC; varying vec3 vSkW; varying vec3 vSkN;
+        float skyLayer(vec4 s, float y) {   // the four stored heights: 0.4, 1.8, 4.6, 7.8 m (open sky above that)
+          float v = y < 1.8 ? mix(s.r, s.g, clamp((y - 0.4) / 1.4, 0.0, 1.0)) : (y < 4.6 ? mix(s.g, s.b, (y - 1.8) / 2.8) : mix(s.b, s.a, clamp((y - 4.6) / 3.2, 0.0, 1.0)));
+          return mix(v, 1.0, clamp((y - 7.8) / 6.0, 0.0, 1.0));
+        }`)
+      .replace("#include <lights_fragment_begin>", `vec3 skN = normalize(vSkN); vec2 skUV = (vSkW.xz + skN.xz * 0.6 - uSkyB.xy) * uSkyB.z;
+        float skySun = 1.0;
+        if (uSkyK > 0.0) { vec2 dc = abs(vSkW.xz - uShC.xy); float far = smoothstep(uShC.z * 0.7, uShC.z * 0.92, max(dc.x, dc.y));
+          if (far > 0.0) skySun = mix(1.0, skyLayer(texture2D(tSunV, skUV), vSkW.y + 0.15), far); }
+        ` + THREE.ShaderChunk.lights_fragment_begin.replace("getDirectionalLightInfo( directionalLight, directLight );", "getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= skySun;"))
+      .replace("#include <aomap_fragment>", `#include <aomap_fragment>
+        if (uSkyK > 0.0) { float sv = skyLayer(texture2D(tSkyV, skUV), vSkW.y), sk = mix(1.0, 0.2 + 0.8 * sv * sv, uSkyK);
+          reflectedLight.indirectDiffuse *= sk; reflectedLight.indirectSpecular *= sk * mix(1.0, sv, 0.5); }`);
+  };
+  m.customProgramCacheKey = () => (pk ? pk.call(m) : "") + "|sky2";
+  m.needsUpdate = true;
+}
+function skyOccTick() {
+  if (!SKYO.built) skyOccBuild();
+  if (!SKYO.U.uSkyK.value) return;
+  SKYO.U.uShC.value.set(sun.target.position.x, sun.target.position.z, sun.shadow.camera.right);
+  const now = performance.now(); if (now - SKYO.t < 1500) return; SKYO.t = now;
+  scene.traverse(o => { if (!o.material) return; if (Array.isArray(o.material)) o.material.forEach(skyOccPatch); else skyOccPatch(o.material); });
+}
+
 function render() {
   if (window.__bcRender) { window.__bcRender(renderer); return; }   // test hook: custom inspection renders
   if (state === "loadout" && loScene) { postMat.uniforms.uTime.value = timeNow; postMat.uniforms.uFx.value = fx ? 1 : 0; loRender(); return; }
   updateFaceCensor();
   postMat.uniforms.uTime.value = timeNow; postMat.uniforms.uFx.value = fx ? 1 : 0;
-  gfxFrame();
+  gfxFrame(); skyOccTick();
   renderer.setRenderTarget(rt); renderer.render(scene, camera);
   const now = performance.now(), dtR = render.last ? Math.min(0.1, (now - render.last) / 1000) : 0; render.last = now;
   postPasses(dtR); postMat.uniforms.uEvMax.value = 5.5;
@@ -13644,6 +13722,7 @@ else if (MISSION === 2) {   // four robbers about the flat, your partner beside 
   // another on the page's thread - this was most of the wait on phones
   $("loading").textContent = "PREPARING GRAPHICS…";
   grWarm(true);
+  skyOccTick();   // patch the materials before they compile, not after (one compile, no hitch)
   if (PAR_COMPILE) await renderer.compileAsync(scene, camera); else renderer.compile(scene, camera);
   render();
   grWarm(false);
