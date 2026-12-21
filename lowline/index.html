@@ -5286,7 +5286,7 @@ function pvPerceive(n) {
     best = E; bd = sc;
   }
   if (best) {
-    if (P.tgt !== best || timeNow - P.seenT > 2) P.reactT = timeNow + (rr(0.22, 0.5) + Math.hypot(n.pos.x - (best.me ? player.pos.x : best.n.pos.x), n.pos.z - (best.me ? player.pos.z : best.n.pos.z)) * 0.006) / P.skill;
+    if (P.tgt !== best || timeNow - P.seenT > 2) P.reactT = timeNow + (rr(0.4, 0.8) + Math.hypot(n.pos.x - (best.me ? player.pos.x : best.n.pos.x), n.pos.z - (best.me ? player.pos.z : best.n.pos.z)) * 0.011) / P.skill;
     P.tgt = best; P.vis = true; P.seenT = timeNow; pvPos(best, P.lkp);
   } else P.vis = false;
 }
@@ -5341,9 +5341,9 @@ function pvBrain(n, dt) {
   P.stuckT += dt;
   if (P.stuckT > 1.2) { const moved = Math.hypot(n.pos.x - P.sx, n.pos.z - P.sz); if (P.wantMove && moved < 0.35) { P.nudge = 0.6; P.nudgeA = rr(0, TAU); P.repath = 0; } P.stuckT = 0; P.sx = n.pos.x; P.sz = n.pos.z; }
   let mv = null, speed = 0;
-  if (P.reloadT > timeNow) {}
-  else if (P.mag <= 0) { P.reloadT = timeNow + rr(2.1, 2.6); P.mag = 30; }
-  const reloading = P.reloadT > timeNow;
+  if (P.rl) pvReloadTick(n, dt);
+  else if (P.mag <= 0 || (P.mag < 12 && !P.vis && timeNow - P.seenT > 2.5 && Math.random() < dt * 0.5)) pvReloadStart(n);
+  const reloading = !!P.rl;
   if (P.tgt && P.vis) {   // ---- contact
     const T = P.tgt; pvPos(T, _qc); const tx = _qc.x, tz = _qc.z, ty = _qc.y, dx = tx - n.pos.x, dz = tz - n.pos.z, d = Math.hypot(dx, dz), a = Math.atan2(dx, dz);
     ai.tgt.set(tx, ty + 1.2, tz);
@@ -5353,8 +5353,8 @@ function pvBrain(n, dt) {
     if (!reloading && timeNow > P.reactT && ai.aimK > 0.9 && facing) {
       P.fireT -= dt;
       if (P.fireT <= 0) {
-        if (P.burst <= 0) P.burst = d < 12 ? (3 + Math.random() * 5) | 0 : (2 + Math.random() * 3) | 0;
-        if (pvClearShot(n, T, d)) { pvFire(n, T, d); P.burst--; P.mag--; P.fireT = P.burst > 0 ? PV_GUNS[P.gun] || 0.1 : rr(0.22, 0.55) + d * 0.008; }
+        if (P.burst <= 0) P.burst = d < 12 ? (2 + Math.random() * 3) | 0 : (1 + Math.random() * 3) | 0;
+        if (pvClearShot(n, T, d)) { pvFire(n, T, d); P.burst--; P.mag--; P.fireT = P.burst > 0 ? (PV_GUNS[P.gun] || 0.1) * 1.3 : rr(0.5, 1.05) + d * 0.013; }
         else { P.fireT = 0.3; P.strafeT = 0; }
       }
     }
@@ -5429,7 +5429,7 @@ function pvFire(n, T, dist) {
   const ty = _qc.y + (head ? 1.62 - crouch : rr(0.95, 1.35) - crouch * 0.6);
   const d = _qfd.set(_qc.x + rr(-0.08, 0.08), ty, _qc.z + rr(-0.08, 0.08)).sub(o).normalize();
   const tv = T.me ? Math.hypot(player.vel.x, player.vel.z) : T.n ? Math.hypot(T.n.walkV.x, T.n.walkV.z) : 0, mv = Math.hypot(n.walkV.x, n.walkV.z);
-  const sp = (0.012 + dist * 0.0007 + mv * 0.006 + tv * 0.004 + (P.burst < 2 ? 0 : 0.004 * (6 - P.burst)) + (timeNow - P.reactT < 0.4 ? 0.015 : 0)) / P.skill;
+  const sp = (0.016 + dist * 0.0009 + mv * 0.006 + tv * 0.004 + (P.burst < 2 ? 0 : 0.004 * (6 - P.burst)) + (timeNow - P.reactT < 0.6 ? 0.025 : 0)) / P.skill;
   d.x += rr(-1, 1) * sp; d.y += rr(-1, 1) * sp * 0.7; d.z += rr(-1, 1) * sp; d.normalize();
   fireballs.spawn(_v.copy(o).addScaledVector(d, 0.04), _w.copy(d).multiplyScalar(1.5), 0.06, 0.13, 0.04, 0.9, 0, 10);
   smoke.spawn(o, _w.copy(d).multiplyScalar(0.8), 0.04, 0.28, 1.0, 0.12, 0.25, 2.8);
@@ -5880,6 +5880,26 @@ function pvNadeWarn() {
   if (!best) { if (w.style.display !== "none") w.style.display = "none"; return; }
   const a = wrapA(Math.atan2(best.p.x - player.pos.x, best.p.z - player.pos.z) - player.yaw - Math.PI);
   w.style.display = "block"; w.innerHTML = `<div style="font-size:30px;transform:rotate(${(-a).toFixed(2)}rad)">▲</div>💣 GRENADE ${bd.toFixed(0)}m`;
+}
+
+// ---------------------------------------------------------------- reloading: the mag comes out and drops, a fresh one goes in, the bolt
+// is racked if it ran dry. Takes 2.3-2.9 s; you can hear it close by, and that's the moment to push
+function pvMagOf(n) { const g = n.akM && n.akM.children[0]; return g && g.children[4] && !g.children[4].isMesh ? g.children[4] : null; }
+function pvRlSnd(n, name, v) { if (!AC) return; const d = Math.hypot(n.pos.x - player.pos.x, n.pos.z - player.pos.z); if (d > 22) return; foley(name, v * clamp(3 / (d + 1.5), 0.05, 0.8), 0.15); }
+function pvReloadStart(n) {
+  const P = n.pv; P.rl = { t: 0, dur: rr(2.3, 2.9), empty: P.mag <= 0, out: false, in: false, rack: false }; P.burst = 0;
+}
+function pvReloadTick(n, dt) {
+  const P = n.pv, R = P.rl, g = P.gun || "ak", m4 = g === "m4" || g === "m4c" || g === "hk416" || g === "bren2", pre = m4 ? "m4" : g === "mp5" ? "mp5" : "ak";
+  R.t += dt;
+  const mag = pvMagOf(n);
+  if (!R.out && R.t > 0.35) { R.out = true; pvRlSnd(n, pre + "MagOut", 0.9);
+    if (mag && mag.visible) { try { mag.updateMatrixWorld(true); const c = mag.clone(true); mag.getWorldPosition(c.position); mag.getWorldQuaternion(c.quaternion); c.traverse(x => { if (x.isMesh) x.castShadow = true; }); scene.add(c);
+      drops.push({ m: c, v: new V3(rr(-0.4, 0.4), -1.2, rr(-0.4, 0.4)), w: new V3(rr(-5, 5), rr(-2, 2), rr(-5, 5)), rest: false, bounced: 0, ak: true, snd: g, fy: n.y0 || 0, vol: clamp(3 / (Math.hypot(n.pos.x - player.pos.x, n.pos.z - player.pos.z) + 1.5), 0, 0.8) });
+      if (drops.length > 14) { scene.remove(drops[0].m); drops.shift(); } } catch (e) {} mag.visible = false; } }
+  if (!R.in && R.t > R.dur - (R.empty ? 0.75 : 0.35)) { R.in = true; if (mag) mag.visible = true; pvRlSnd(n, pre + "MagIn", 1); }
+  if (R.empty && !R.rack && R.t > R.dur - 0.25) { R.rack = true; pvRlSnd(n, m4 ? "m4Catch" : g === "mp5" ? "mp5Catch" : "akBoltFwd", 0.9); }
+  if (R.t >= R.dur) { P.mag = 30; P.rl = null; if (mag) mag.visible = true; }
 }
 
 if (MAP === "apartment") buildApartment();
@@ -8801,12 +8821,12 @@ function updateBits(dt) {
     if (d.rest) continue;
     d.v.y -= 9.81 * dt; d.m.position.addScaledVector(d.v, dt);
     d.m.rotation.x += d.w.x * dt; d.m.rotation.y += d.w.y * dt; d.m.rotation.z += d.w.z * dt;
-    const fl = d.ak ? 0.03 : 0.02;
+    const fl = (d.fy || 0) + (d.ak ? 0.03 : 0.02);
     if (d.m.position.y < fl) {
       d.m.position.y = fl;
-      if (d.bounced < 2) SFX.magDrop(d.bounced ? 0.45 : 1, d.ak, d.snd);
+      if (d.bounced < 2 && (d.vol === undefined || d.vol > 0.03)) SFX.magDrop((d.bounced ? 0.45 : 1) * (d.vol === undefined ? 1 : d.vol), d.ak, d.snd);
       d.v.y = -d.v.y * 0.3; d.v.x *= 0.5; d.v.z *= 0.5; d.w.multiplyScalar(0.4); d.bounced++;
-      if (d.bounced > 2 || Math.abs(d.v.y) < 0.3) { d.rest = true; if (d.g17) { d.m.rotation.set(0, d.m.rotation.y, Math.PI / 2); d.m.position.y = 0.0125; } else if (d.ak) { d.m.rotation.set(0, d.m.rotation.y, Math.PI / 2); d.m.position.y = 0.0135; } else { d.m.rotation.set(Math.PI / 2, d.m.rotation.y, 0); d.m.position.y = 0.0135; } }
+      if (d.bounced > 2 || Math.abs(d.v.y) < 0.3) { d.rest = true; if (d.g17) { d.m.rotation.set(0, d.m.rotation.y, Math.PI / 2); d.m.position.y = 0.0125; } else if (d.ak) { d.m.rotation.set(0, d.m.rotation.y, Math.PI / 2); d.m.position.y = 0.0135 + (d.fy || 0); } else { d.m.rotation.set(Math.PI / 2, d.m.rotation.y, 0); d.m.position.y = 0.0135; } }
     }
   }
 }
