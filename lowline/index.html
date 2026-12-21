@@ -1430,7 +1430,9 @@ const SFX = {
     for (const o of [o1, o2, sub, lfo]) { o.start(t); o.stop(t + d + 0.05); }
     jit.start(t, rr(0, 1)); jit.stop(t + d + 0.05); br.start(t, rr(0, 1)); br.stop(t + d + 0.05);
   },
-  step(v) { if (!AC) return; const t = AC.currentTime; nz(t, 0.09, "lowpass", 420, 120, 0.22 * v, 0.8); nz(t + 0.005, 0.05, "bandpass", rr(1500, 2300), 1200, 0.05 * v, 2); tone(t, 0.07, rr(120, 150), 70, 0.12 * v); }
+  step(v, run = 0) { if (!AC) return; const t = AC.currentTime;   // heel strike; at a run heavier and longer, with the kit rattling after it
+    nz(t, 0.09 + 0.05 * run, "lowpass", 420 - 110 * run, 110, (0.22 + 0.1 * run) * v, 0.8); nz(t + 0.005, 0.05 + 0.03 * run, "bandpass", rr(1500, 2300), 1200, (0.05 + 0.04 * run) * v, 2); tone(t, 0.07 + 0.04 * run, rr(120, 150) - 30 * run, 60, (0.12 + 0.08 * run) * v);
+    if (run > 0.3) { nz(t + rr(0.03, 0.06), 0.035, "bandpass", rr(3200, 4600), 2600, 0.03 * run * v, 4); nz(t + rr(0.07, 0.11), 0.05, "bandpass", rr(1800, 2600), 1500, 0.02 * run * v, 3); } }
 };
 
 // ---------------------------------------------------------------- effects pools
@@ -5214,7 +5216,7 @@ function pvHit(n, z, hp, dir, part, weak) {
   if (by && by !== P.E && by.team === P.E.team) return true;   // no friendly fire
   if (PVP.phase !== "live") return true;
   const k = z.kind, dmg = (k === "head" ? 120 : k === "chest" || k === "stomach" ? rr(34, 38) : k === "shoulder" ? 30 : rr(22, 26)) * (weak ? 0.5 : 1);
-  P.hp -= dmg; P.hurtT = timeNow; P.lastBy = by; P.lastPart = k;
+  P.hp -= dmg; P.hurtT = timeNow; P.lastBy = by; P.lastPart = k; if (!P.cov) P.covChk = 0;
   if (by && P.E && !(P.tgt && P.vis)) { P.alertE = by; P.alertT = timeNow; }
   if (P.hp > 0) { try { n.joltHit(k, z.side || 1); } catch (e) {} if (Math.random() < 0.5) n.scream(0.5); return true; }
   P.kill = true; return false;
@@ -5280,7 +5282,7 @@ function pvTag(E) {
 const _qa = new V3(), _qb = new V3(), _qc = new V3(), _qd = new V3();
 // what a bot can see: anyone on the other side, in front of it (or who just shot it), with a clear line to their chest or head
 function pvPerceive(n) {
-  const P = n.pv, ey = (n.y0 || 0) + 1.62; _qa.set(n.pos.x, ey, n.pos.z);
+  const P = n.pv, ey = (n.y0 || 0) + 1.62 - (n.crK || 0) * 0.45; _qa.set(n.pos.x, ey, n.pos.z);
   let best = null, bd = 1e9;
   for (const E of PVP.ents) {
     if (!pvEnemy(E, P.E) || !pvAlive(E)) continue;
@@ -5288,8 +5290,8 @@ function pvPerceive(n) {
     const off = Math.abs(wrapA(Math.atan2(dx, dz) - n.yaw)), alerted = P.alertE === E && timeNow - P.alertT < 3;
     if (off > 1.25 && d > 4 && !alerted && !(P.tgt === E && timeNow - P.seenT < 1.5)) continue;
     let sc = d * (P.tgt === E ? 0.6 : 1); if (sc >= bd) continue;
-    const by = _qb.y; _qb.y = by + 1.25; let see = !segBlocked(_qa, _qb);
-    if (!see) { _qb.y = by + 1.62 - (E.me ? plStanceDrop : 0); see = !segBlocked(_qa, _qb); }
+    const by = _qb.y, crd = E.me ? plStanceDrop : (E.n.crK || 0) * 0.45; _qb.y = by + 1.25 - crd; let see = !segBlocked(_qa, _qb);
+    if (!see) { _qb.y = by + 1.62 - crd; see = !segBlocked(_qa, _qb); }
     if (see && smokeBlocks(_qa, _qb)) see = false;
     if (!see) continue;
     best = E; bd = sc;
@@ -5326,12 +5328,86 @@ function pvGo(n, gx, gz, gh, speed, dt) {
   const sp = Math.min(speed, 1 + d * 2.5 + (P.pi < path.length - 1 ? speed : 0));
   return { mx: dx / (d || 1) * sp, mz: dz / (d || 1) * sp, yaw: Math.atan2(dx, dz), done: false };
 }
+// ---------------------------------------------------------------- cover
+// Under fire nobody stands in the open: get behind something solid, stay low, lean or rise out to shoot a burst, duck back,
+// reload behind it, and when it stops covering you (they've moved round) find another. Advance from cover to cover.
+const _cva = new V3(), _cvb = new V3();
+function pvHidden(x, z, y, ex, ez, ey) {   // 0 = exposed, 1 = hidden only crouched, 2 = hidden standing
+  const dx = ex - x, dz = ez - z, d = Math.hypot(dx, dz) || 1, px = -dz / d * 0.2, pz = dx / d * 0.2;
+  _cva.set(ex, ey, ez);
+  for (const s of [0, 1, -1]) { _cvb.set(x + px * s, y + 0.95, z + pz * s); if (!segBlocked(_cva, _cvb)) return 0; }
+  _cvb.set(x, y + 1.6, z); return segBlocked(_cva, _cvb) ? 2 : 1;
+}
+function pvSees(x, z, h, ex, ez, ey) { _cva.set(x, h, z); _cvb.set(ex, ey, ez); return !segBlocked(_cva, _cvb) && !smokeBlocks(_cva, _cvb); }
+function pvFindCover(n, ex, ez, ey, bias) {
+  const y = n.y0 || 0; let best = null, bs = 1e9;
+  for (let i = 0; i < 28; i++) {
+    const a = rr(0, TAU), r = i < 8 ? rr(0.6, 3.5) : rr(2, 11), c = nvCell(n.pos.x + Math.sin(a) * r, n.pos.z + Math.cos(a) * r); if (c < 0) continue;
+    const m = nvLayer(c, y, 0.6); if (m < 0) continue;
+    const x = nvX(m), z = nvZ(m), h = NVM.H[m], ed = Math.hypot(ex - x, ez - z); if (ed < 5) continue;
+    if (!nvLine(n.pos.x, n.pos.z, y, x, z, h)) continue;
+    const k = pvHidden(x, z, h, ex, ez, ey); if (!k) continue;
+    const ux = (ex - x) / ed, uz = (ez - z) / ed;
+    _cva.set(x, h + 0.9, z); _cvb.set(x + ux * 1.5, h + 0.9, z + uz * 1.5); if (!segBlocked(_cva, _cvb)) continue;   // tight in behind it, not somewhere far back
+    // where to shoot from: over it (low cover), or leaning out past its edge
+    let pk = null;
+    if (k === 1 && pvSees(x, z, h + 1.5, ex, ez, ey)) pk = { up: true };
+    else for (const o of [0.8, 1.3]) { for (const s of [1, -1]) { const px = x - uz * o * s, pz = z + ux * o * s;
+      if (nvLine(x, z, h, px, pz, h) && pvSees(px, pz, h + 1.45, ex, ez, ey)) { pk = { x: px, z: pz }; break; } } if (pk) break; }
+    if (!pk && n.pv.hp >= 40) continue;
+    const sc = Math.hypot(x - n.pos.x, z - n.pos.z) + Math.abs(ed - 16) * 0.12 + (bias ? Math.hypot(x - bias[0], z - bias[1]) * 0.4 : 0) + (pk ? 0 : 5) + (k === 2 ? 0 : 0.6) + rr(0, 0.8);
+    if (sc < bs) { bs = sc; best = { x, z, y: h, low: k === 1, pk }; }
+  }
+  return best;
+}
+// runs the cover routine; returns its phase ("move" / "hide" / "peek") or null when this bot isn't using cover right now
+function pvCover(n, dt, out, reloading) {
+  const P = n.pv, T = P.tgt;
+  if (!T || !pvAlive(T) || timeNow - P.seenT > (P.cov ? 10 : 2.5) || P.blindCov) { P.cov = null; return null; }
+  const ex = P.lkp.x, ez = P.lkp.z, ey = P.lkp.y + 1.45;
+  const zb = PVP.mode === "cap" && P.zone ? [P.zone.x, P.zone.z] : null;
+  let C = P.cov;
+  P.covChk = (P.covChk || 0) - dt;
+  if (C && C.phase !== "move" && P.covChk <= 0) { P.covChk = rr(0.7, 1.2); if (!pvHidden(C.x, C.z, C.y, ex, ez, ey)) { C = P.cov = null; P.covChk = 0; } }   // flanked: it doesn't cover us any more
+  if (C && C.phase === "hide" && timeNow > C.until && P.hp >= 45 && !reloading && (zb || Math.hypot(ex - C.x, ez - C.z) > 24)) { C = P.cov = null; P.bound = true; P.covChk = 0; }   // bound up to the next bit of cover
+  if (!C) {
+    if (P.covChk > 0) return null;
+    P.covChk = rr(0.9, 1.6);
+    const f = pvFindCover(n, ex, ez, ey, zb || (P.bound ? [ex, ez] : null)); P.bound = false;
+    if (!f) return null;
+    C = P.cov = Object.assign(f, { phase: "move", t: 0, until: timeNow + rr(8, 15), dur: 0, hits: P.hurtT });
+  }
+  const ae = Math.atan2(ex - n.pos.x, ez - n.pos.z);
+  C.t += dt;
+  ai_tgt(n, ex, P.lkp.y + 1.3, ez);
+  if (C.phase === "move") {   // run for it, gun down
+    n.crT = 0;
+    const m = pvGo(n, C.x, C.z, C.y, 5.0, dt), left = Math.hypot(C.x - n.pos.x, C.z - n.pos.z);
+    if (!m || m.done || left < 0.35) { C.phase = "hide"; C.t = 0; C.dur = rr(0.5, 1.4); }
+    else { out.mx = m.mx; out.mz = m.mz; out.yaw = m.yaw; out.aim = 0.35; P.wantMove = true; if (C.t > 6) P.cov = null; return "move"; }
+  }
+  if (C.phase === "hide") {   // tucked in, low, gun up and pointed where they are; top the mag up while it's quiet
+    const gx = C.x - n.pos.x, gz = C.z - n.pos.z, gd = Math.hypot(gx, gz);
+    if (gd > 0.12) { const s = Math.min(1.4, gd * 4); out.mx = gx / gd * s; out.mz = gz / gd * s; }
+    n.crT = C.low ? 1 : 0.3; out.yaw = ae; out.aim = 0.3; P.wantMove = false;
+    if (!reloading && !P.rl && P.mag < 22) pvReloadStart(n);
+    if (C.t > C.dur + (P.hp < 40 ? 1.5 : 0) && !reloading && !P.rl) { C.phase = "peek"; C.t = 0; C.dur = rr(1.5, 3); C.hits = P.hurtT; }
+    return "hide";
+  }
+  // peek: rise up over it, or step out past the edge, and look for them
+  n.crT = 0;
+  if (C.pk && !C.pk.up) { const gx = C.pk.x - n.pos.x, gz = C.pk.z - n.pos.z, gd = Math.hypot(gx, gz); if (gd > 0.12) { const s = Math.min(1.8, gd * 4); out.mx = gx / gd * s; out.mz = gz / gd * s; } }
+  out.yaw = ae; out.aim = 1;
+  if (C.t > C.dur || P.hurtT > C.hits + 0.01 || (C.t > 1.6 && !P.vis)) { C.phase = "hide"; C.t = 0; C.dur = rr(0.8, 2.2) + (P.hurtT > C.hits + 0.01 ? 1 : 0); }   // hit, done, or nothing there: back down
+  return "peek";
+}
+function ai_tgt(n, x, y, z) { n.ai.tgt.set(x, y, z); }
 function pvBrain(n, dt) {
   const P = n.pv, ai = n.ai, AKo = n.hasAK ? 0.55 : 0.12;
   pvFloor(n, dt);
   if (P.hp < 100 && timeNow - P.hurtT > 6) P.hp = Math.min(100, P.hp + 9 * dt);
   const out = { mx: 0, mz: 0, yaw: null, aim: 0 };
-  const y = n.y0 || 0;
+  const y = n.y0 || 0; n.crT = 0;
   if (PVP.phase !== "live") { ai.tgt.set(n.pos.x + Math.sin(n.yaw) * 6, y + 1.3, n.pos.z + Math.cos(n.yaw) * 6); return out; }
   if (ai.blind > timeNow) {   // flashbanged: can't see, stumbles about with the gun down
     P.vis = false; P.thr = null; if (Math.random() < dt * 0.9) ai.blindDir = rr(0, TAU);
@@ -5367,11 +5443,15 @@ function pvBrain(n, dt) {
         else { P.fireT = 0.3; P.strafeT = 0; }
       }
     }
-    // move: strafe side to side, push in from long range, back off when hurt
+    const cvs = pvCover(n, dt, out, reloading);
+    if (cvs) { if (cvs === "peek") out.yaw = a - AKo * smooth(ai.aimK); else if (cvs === "hide") out.yaw = a; ai.tgt.set(tx, ty + 1.2, tz); if (cvs !== "move") { P.path = null; P.goal = null; }
+      if (P.nudge > 0 && cvs === "move") { P.nudge -= dt; out.mx = Math.sin(P.nudgeA) * 2; out.mz = Math.cos(P.nudgeA) * 2; } return out; }
+    // no cover to be had: take a knee at range and shoot from there; up close sidestep (a walk, not a dance), push in from long range, back off when hurt
     P.strafeT -= dt;
-    if (P.strafeT <= 0) { P.strafe = Math.random() < 0.2 ? 0 : Math.random() < 0.5 ? -1 : 1; P.strafeT = rr(0.5, 1.4); }
+    if (P.strafeT <= 0) { P.strafe = Math.random() < 0.45 || d > 14 ? 0 : Math.random() < 0.5 ? -1 : 1; P.strafeT = rr(0.9, 2); }
     const cx = Math.cos(a), cz = -Math.sin(a), fx = dx / (d || 1), fz = dz / (d || 1);
-    let sx = cx * P.strafe * (d < 10 ? 3.2 : 2.4), sz = cz * P.strafe * (d < 10 ? 3.2 : 2.4);
+    let sx = cx * P.strafe * 1.7, sz = cz * P.strafe * 1.7;
+    if (d > 14 && !reloading) n.crT = 0.85;
     // capture: a stand-off over cover doesn't take zones - after a few seconds of it, push for the zone while shooting
     if (!P.cT) P.cT = timeNow;
     let push = false;
@@ -5387,6 +5467,7 @@ function pvBrain(n, dt) {
     out.mx = sx; out.mz = sz; P.wantMove = L > 0.5;
     if (!push) { P.path = null; P.goal = null; }
   } else {
+    { const cvs = pvCover(n, dt, out, reloading); if (cvs) { if (P.nudge > 0 && cvs === "move") { P.nudge -= dt; out.mx = Math.sin(P.nudgeA) * 2; out.mz = Math.cos(P.nudgeA) * 2; } return out; } }
     P.cT = 0; let g = null, run = 5.4, aim = 0;
     if (P.tgt && timeNow - P.seenT < 8) { g = [P.lkp.x, P.lkp.z, P.lkp.y]; run = 3.4; aim = 0.85; }   // lost them: go to where they were, gun up
     else if (P.heard && timeNow - P.heardT < 6) { g = P.heard; run = 3.8; aim = 0.6; }
@@ -5440,11 +5521,11 @@ const _qfo = new V3(), _qfd = new V3();
 function pvFire(n, T, dist) {
   const P = n.pv, ak = n.hasAK && n.akM && n.akM.visible, m = ak ? n.akM : n.gM; if (!m || !m.visible) return;
   m.updateMatrixWorld(true); const o = _qfo.copy(ak ? AK_MUZ : G_MUZ).applyMatrix4(m.matrixWorld);
-  pvPos(T, _qc); const head = Math.random() < 0.16, crouch = T.me ? plStanceDrop : 0;
+  pvPos(T, _qc); const head = Math.random() < 0.16, crouch = T.me ? plStanceDrop : (T.n.crK || 0) * 0.45;
   const ty = _qc.y + (head ? 1.62 - crouch : rr(0.95, 1.35) - crouch * 0.6);
   const d = _qfd.set(_qc.x + rr(-0.08, 0.08), ty, _qc.z + rr(-0.08, 0.08)).sub(o).normalize();
   const tv = T.me ? Math.hypot(player.vel.x, player.vel.z) : T.n ? Math.hypot(T.n.walkV.x, T.n.walkV.z) : 0, mv = Math.hypot(n.walkV.x, n.walkV.z);
-  const sp = (0.016 + dist * 0.0009 + mv * 0.006 + tv * 0.004 + (P.burst < 2 ? 0 : 0.004 * (6 - P.burst)) + (timeNow - P.reactT < 0.6 ? 0.025 : 0)) / P.skill;
+  const sp = (0.016 + dist * 0.0009 + mv * 0.006 + tv * 0.004 + (P.burst < 2 ? 0 : 0.004 * (6 - P.burst)) + (timeNow - P.reactT < 0.6 ? 0.025 : 0)) / P.skill * (1 - 0.3 * (n.crK || 0));
   d.x += rr(-1, 1) * sp; d.y += rr(-1, 1) * sp * 0.7; d.z += rr(-1, 1) * sp; d.normalize();
   fireballs.spawn(_v.copy(o).addScaledVector(d, 0.04), _w.copy(d).multiplyScalar(1.5), 0.06, 0.13, 0.04, 0.9, 0, 10);
   smoke.spawn(o, _w.copy(d).multiplyScalar(0.8), 0.04, 0.28, 1.0, 0.12, 0.25, 2.8);
@@ -7190,7 +7271,11 @@ class NPC {
     }
     this.handW[0] = this.handW[1] = 0; this.gunL.kind = null;
     this.stancePose(dt);
-    if (!this.react) { this.walkPose(dt); if (this.mode === "anim" && dt > 0) this.weightPose(dt); }
+    if (!this.react) { this.walkPose(dt); if (this.mode === "anim" && dt > 0) this.weightPose(dt);
+      this.crK = lerp(this.crK || 0, this.alive && !this.down ? this.crT || 0 : 0, Math.min(1, dt * 5));
+      if (this.crK > 0.01) { const k = this.crK, d = 0.45 * k; for (const i of UPPER) L[i].y -= d; L[P.LP].y -= d; L[P.RP].y -= d; for (const i of UPPER) bendPt(L[i], 0.12 * k, 0, 0.95 - d);
+        for (const [h, kn, f, sx] of [[P.LP, P.LK, P.LF, 1], [P.RP, P.RK, P.RF, -1]]) { L[f].z += (sx > 0 ? 0.16 : -0.04) * k; ik2(L[h], _pw.copy(L[f]), BLEN.th, BLEN.sh, _pole.set(sx * 0.15, 0.2, 1), L[kn], L[f]); }
+        this.bobY += d; } }
     if (this.react) this.reactPose(dt);
     else { this.armsPose(dt); if (this.surr && this.surr.k > 0) this.handsUp(); }
     const fl = this.flail * (this.react ? (this.react.kind === "chest" || this.react.kind === "arm" || this.react.kind === "shoulder" ? 0.8 : 0) : 1);
@@ -8192,9 +8277,9 @@ class NPC {
     if (k < 0.01) return;
     const v = this.walkV, sp = Math.max(Math.hypot(v.x, v.z), 0.05), ux = v.x / sp, uz = v.z / sp, runK = clamp((sp - 1.6) / 3, 0, 1), S = 0.5 + Math.max(0, sp - 1.4) * 0.3;
     this.walkU = (this.walkU + dt * sp / (2 * S * Math.max(k, 0.3) * this.s)) % 1;   // stride shrinks with speed, so the planted foot never skates
-    const bob = (0.025 + (Math.cos(this.walkU * TAU * 2) * 0.5 + 0.5) * 0.02) * k; this.bobY = bob;
+    const bob = (0.025 + runK * 0.03 + (Math.cos(this.walkU * TAU * 2) * 0.5 + 0.5) * (0.02 + runK * 0.02)) * k; this.bobY = bob;
     for (const i of UPPER) L[i].y -= bob; L[P.LP].y -= bob; L[P.RP].y -= bob;
-    if (runK > 0) for (const i of UPPER) { const hh = Math.max(0, L[i].y - 0.95) * 0.22 * runK; L[i].x += ux * hh; L[i].z += uz * hh; }
+    if (runK > 0) { const rock = Math.sin(this.walkU * TAU) * 0.035 * runK; for (const i of UPPER) { const hh = Math.max(0, L[i].y - 0.95) * 0.3 * runK; L[i].x += ux * hh + rock * Math.max(0, L[i].y - 0.9); L[i].z += uz * hh; } }
     for (const [hp, kn, ft, ph] of [[P.LP, P.LK, P.LF, 0], [P.RP, P.RK, P.RF, 0.5]]) {
       const u = (this.walkU + ph) % 1; let o, lift;
       if (u < 0.5) { o = S / 2 - S * (u / 0.5); lift = 0; } else { const w = (u - 0.5) / 0.5; o = -S / 2 + S * smooth(w); lift = Math.sin(w * Math.PI) * (0.09 + runK * 0.16); }
@@ -8489,6 +8574,7 @@ function updatePlayerBody(dt, lth) {
 }
 let plHol = null, plPis = null, loBackK = 0, loShield = null;
 const PL_CLIP = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1.4);
+let plSprK = 0, plExert = 0, plPlanted = true;   // how far into a full run you are (it builds up), how out of breath, and whether a hard stop has been planted
 function poseGhost(x, z, yaw) {
   const c = Math.cos(yaw), s = Math.sin(yaw);
   for (let i = 0; i < NP; i++) { const [px, py, pz] = REST[i]; ghostNPC.p[i * 3] = x + px * c + pz * s; ghostNPC.p[i * 3 + 1] = py; ghostNPC.p[i * 3 + 2] = z - px * s + pz * c; }
@@ -10292,11 +10378,22 @@ function step(dt) {
     if (W.sprinting && crouchOn) setCrouch(false);
     plCrouch += ((crouchOn ? 1 : 0) - plCrouch) * Math.min(1, dt * 10);
     vmS.run = lerp(vmS.run || 0, W.sprinting ? 1 : 0, 1 - Math.exp(-dt * 6));
-    const speed = (sprint && !life.down ? 5.6 : 3.3) * (1 - 0.48 * plCrouch) * lerp(1, 0.75, W.aim) * (1 - 0.4 * Math.abs(lean.x)) * (life.down ? 0.55 : 1) * (SHD.k > 0.5 ? 0.82 : 1);   // leg wound: a limp, no sprinting
+    // a full run with ~15 kg of plates, mags and a rifle: it takes a few strides to get up to speed, and it tires you
+    plSprK = clamp(plSprK + (W.sprinting && !life.down ? dt / 0.9 : -dt / 0.45), 0, 1);
+    plExert = clamp(plExert + (W.sprinting ? dt * 0.09 : -dt * 0.05), 0, 1);
+    const speed = (life.down ? 3.3 : lerp(3.0, 6.0, smooth(plSprK))) * (1 - 0.48 * plCrouch) * lerp(1, 0.75, W.aim) * (1 - 0.4 * Math.abs(lean.x)) * (life.down ? 0.55 : 1) * (SHD.k > 0.5 ? 0.82 : 1);   // leg wound: a limp, no sprinting
     const fx_ = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
     const tvx = (rx * mx - fx_ * my) * speed, tvz = (rz * mx - fz * my) * speed;
-    const acc = 1 - Math.exp(-dt * 10);
-    player.vel.x += (tvx - player.vel.x) * acc; player.vel.z += (tvz - player.vel.z) * acc;
+    { // the weight carries: pushing off is limited, braking is firmer but never instant, a turn at a run swings wide; little control in the air
+      const dvx = tvx - player.vel.x, dvz = tvz - player.vel.z, dl = Math.hypot(dvx, dvz), tl = Math.hypot(tvx, tvz), cl = Math.hypot(player.vel.x, player.vel.z);
+      const inAir = Math.abs(player.vy || 0) > 0.01, gain = tl > cl + 0.05;
+      const amax = (gain ? 8 - 2.5 * plSprK : 10.5) * (inAir ? 0.25 : 1) * (life.down ? 0.7 : 1);
+      const stp = Math.min(dl * (1 - Math.exp(-dt * 7)), amax * dt);
+      if (dl > 1e-5) { player.vel.x += dvx / dl * stp; player.vel.z += dvz / dl * stp; }
+      // a hard stop out of a run: the last foot plants, the body pitches over it and the rifle swings forward
+      if (!gain && cl > 4.2 && tl < 1.5 && plPlanted === false && !inAir) { plPlanted = true; SFX.step(1.1, 1); SFX.cloth(0.7); vmS.vStepY -= 0.1; vmS.vStepP -= 0.09; vmS.pv.z -= 0.22; vmS.pv.y -= 0.06; vmS.rv.x -= 0.5; }
+      if (cl > 4.6) plPlanted = false; else if (cl < 1) plPlanted = true;
+    }
     player.pos.addScaledVector(player.vel, dt);
     for (const n of npcs) if (n.alive && n.mode !== "blend" && !n.ally) {   // (your partner never blocks you: you brush past each other)
       const dx = player.pos.x - n.pos.x, dz2 = player.pos.z - n.pos.z, d = Math.hypot(dx, dz2);
@@ -10314,7 +10411,7 @@ function step(dt) {
     collidePlayer(player.pos, 0.3, dt);
     { const air = Math.abs(player.vy || 0) > 0.01; if (player.wasAir && !air) { SFX.step && SFX.step(0.8); SFX.cloth(0.4); vmS.pv.y -= 0.09; rec.vKick += 0.6; } player.wasAir = air; }
     const sp = Math.hypot(player.vel.x, player.vel.z);
-    player.bob += sp * dt * 2.1; player.bobAmt = lerp(player.bobAmt, clamp(sp / 3.3, 0, 1.4), Math.min(1, dt * 8));
+    player.bob += Math.PI * (1.55 + 0.23 * sp) * dt * clamp(sp / 0.6, 0, 1);   // cadence: ~2.2 steps/s walking, ~2.9 at a full run (long, heavy strides) player.bobAmt = lerp(player.bobAmt, clamp(sp / 3.3, 0, 1.4), Math.min(1, dt * 8));
     // aim
     W.holK = clamp(W.holK + (W.holstered ? dt / (cur.holT || 0.38) : -dt / (cur.drawT || 0.38)), 0, 1);
     GR.aimIn = !!(W.aimHeld || W.aimToggle || gp.aim);
@@ -10358,6 +10455,16 @@ function step(dt) {
   camera.rotation.set(player.pitch - rec.camKick * 0.45 + shx - rEnv * 0.07 + idle + vmS.stepPitch, player.yaw + shy + rec.camYaw * 0.3 + rEnv * 0.025 + Math.sin(timeNow * 0.29) * 0.002,
     Math.sin(player.bob) * 0.013 * bobA + rec.camRoll * 0.4 - rEnv * 0.03);
   camera.position.y += rec.camY * 0.9 + vmS.stepY;
+  { // running in kit: you sink into the run, each stride drops onto the lead foot, the head nods and the shoulders twist with the arms,
+    // and everything strapped to you buzzes; after a run your breathing heaves the view for a while
+    const rk = smooth(plSprK) * (1 - W.aim) * (state === "play" ? 1 : 0), ph = player.bob, sb = Math.sin(ph);
+    camera.position.y -= (0.03 + Math.abs(Math.cos(ph)) * 0.028) * rk;
+    camera.position.x += Math.cos(player.yaw) * sb * 0.028 * rk; camera.position.z -= Math.sin(player.yaw) * sb * 0.028 * rk;
+    const kit = (Math.sin(timeNow * 23.1) + Math.sin(timeNow * 37.7 + 1) * 0.6 + Math.sin(timeNow * 53.3 + 2) * 0.3) * 0.0015 * rk;
+    camera.rotation.x += -0.03 * rk + Math.sin(ph * 2 + 0.6) * 0.011 * rk + kit;
+    camera.rotation.y += sb * 0.011 * rk; camera.rotation.z += sb * 0.017 * rk + kit * 0.6;
+    const ex = plExert * (1 - 0.5 * plSprK), bp = timeNow * (1.3 + plExert * 1.5);
+    camera.rotation.x += Math.sin(bp) * 0.007 * ex; camera.position.y += Math.sin(bp) * 0.007 * ex; }
   camera.position.x += Math.cos(player.yaw) * Math.sin(lth) * LL; camera.position.z -= Math.sin(player.yaw) * Math.sin(lth) * LL;
   camera.position.y -= (1 - Math.cos(lth)) * LL;
   camera.position.y -= plStanceDrop;   // your eyes sink with your stance
@@ -10417,6 +10524,8 @@ function step(dt) {
   const shkX = (Math.sin(rt * 13.1) + Math.sin(rt * 21.7 + 1) * 0.6 + Math.sin(rt * 31.3 + 2) * 0.3) * 0.0035 * rk;
   const shkY = (Math.sin(rt * 11.3 + 3) + Math.sin(rt * 19.9) * 0.6 + Math.sin(rt * 29.1 + 1) * 0.3) * 0.0035 * rk;
   _hp.x += shkX + Math.sin(player.bob) * 0.012 * rk; _hp.y += shkY - Math.abs(Math.cos(player.bob)) * 0.016 * rk;
+  { const sk = smooth(plSprK) * (1 - a);   // the rifle's weight bounces on the sling with each stride and swings across the chest
+    _hp.y += (Math.sin(player.bob * 2 - 0.5) * 0.009 - 0.006) * sk; _hp.x += Math.sin(player.bob - 0.4) * 0.011 * sk; }
   // bodycam sway: the gun swings with every step (side to side, a dip on each footfall, a roll), and its weight lags behind
   // the body when you start, stop or change direction, then overshoots and settles
   const bs = bw * (1 - a * 0.55), sbw = Math.sin(player.bob), cbw = Math.cos(player.bob);
@@ -10469,7 +10578,7 @@ function step(dt) {
   // footsteps on the steel
   const sb = Math.sin(player.bob);
   if (state === "play" && (sb > 0) !== (vmS.lastStep > 0) && player.bobAmt > 0.25) {
-    SFX.step(clamp(player.bobAmt, 0.3, 1.2));
+    SFX.step(clamp(player.bobAmt, 0.3, 1.2), smooth(plSprK));
     vmS.vStepY -= 0.09 * player.bobAmt * (1 - a * 0.3); vmS.vStepP -= 0.05 * player.bobAmt * (1 - a * 0.3);   // heel strike jolts the chest camera
   }
   vmS.vStepY += (-220 * vmS.stepY - 20 * vmS.vStepY) * dt; vmS.stepY += vmS.vStepY * dt;
