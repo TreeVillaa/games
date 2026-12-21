@@ -4195,13 +4195,14 @@ function schoolTextures() {
   return T;
 }
 function buildSchool() {
+  SCHOOL.nb0 = world.bodies.length;
   const T = schoolTextures(), H = SCHOOL.H, S = THREE.MeshStandardMaterial, R = Math.random;
   const mat = {
     block: new S({ map: T.block, roughness: 0.9 }), brick: new S({ map: T.brick, roughness: 0.92 }), vct: new S({ map: T.vct, roughness: 0.32 }), gym: new S({ map: T.gym, roughness: 0.22 }),
     ceil: new S({ map: T.ceil, roughness: 0.95 }), asphalt: new S({ map: T.asphalt, roughness: 0.95 }), locker: new S({ map: T.locker, vertexColors: true, roughness: 0.45, metalness: 0.45 }),
     furn: new S({ vertexColors: true, roughness: 0.6 }), metal: new S({ vertexColors: true, roughness: 0.35, metalness: 0.8 }), plastic: new S({ vertexColors: true, roughness: 0.4 }),
-    paintV: new S({ vertexColors: true, roughness: 0.85 }), cork: new S({ map: T.cork, roughness: 0.95 }), books: new S({ map: T.books, roughness: 0.9 }), posters: new S({ map: T.posters, roughness: 0.7 }),
-    carpet: new S({ color: 0x4a5a7a, roughness: 1 }), paper: new S({ map: T.paper, roughness: 0.9, side: THREE.DoubleSide }),
+    paintV: new S({ vertexColors: true, roughness: 0.85 }), cork: new S({ map: T.cork, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }), books: new S({ map: T.books, roughness: 0.9 }), posters: new S({ map: T.posters, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }),
+    carpet: new S({ color: 0x4a5a7a, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }), paper: new S({ map: T.paper, roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
     glass: new S({ color: 0x9fb4c4, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.22, depthWrite: false }),
     panel: new S({ color: 0xffffff, emissive: 0xf4f6ff, emissiveIntensity: 1.15, roughness: 0.5 }), screen: new S({ color: 0x0a0c10, emissive: 0x3a6aa8, emissiveIntensity: 0.5, roughness: 0.2 }),
     exit: new S({ color: 0x300000, emissive: 0xff2010, emissiveIntensity: 2.2 }), strobe: new S({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.3 }),
@@ -4239,16 +4240,22 @@ function buildSchool() {
   const door = (alongX, c, t, w, inSide, hingeAtLow = true, label = null) => {
     const fr = 0x6c6f73, lf = 0x8a5a34;
     if (alongX) { B3(c - w / 2 - 0.06, c - w / 2, 0, 2.2, t - 0.13, t + 0.13, mat.metal, fr); B3(c + w / 2, c + w / 2 + 0.06, 0, 2.2, t - 0.13, t + 0.13, mat.metal, fr); B3(c - w / 2 - 0.06, c + w / 2 + 0.06, 2.15, 2.22, t - 0.13, t + 0.13, mat.metal, fr);
-      const hx = hingeAtLow ? c - w / 2 + 0.03 : c + w / 2 - 0.03, z = t + inSide * 0.15; B3(hx - 0.025, hx + 0.025, 0.02, 2.12, z, z + inSide * (w - 0.04), mat.furn, lf);
-      B3(hx - 0.04, hx + 0.04, 1.3, 1.85, z + inSide * 0.25, z + inSide * 0.45, mat.glass);
+      // the leaf swung right round (about 180 deg) and lying flat on the room side of the wall, so it never stands in the doorway or through anything
+      const sg = hingeAtLow ? -1 : 1, hx = hingeAtLow ? c - w / 2 - 0.06 : c + w / 2 + 0.06, z = t + inSide * 0.13, lx0 = Math.min(hx, hx + sg * (w - 0.02)), lx1 = Math.max(hx, hx + sg * (w - 0.02));
+      B3(lx0, lx1, 0.02, 2.12, Math.min(z, z + inSide * 0.045), Math.max(z, z + inSide * 0.045), mat.furn, lf);
+      B3(Math.min(hx + sg * 0.25, hx + sg * 0.45), Math.max(hx + sg * 0.25, hx + sg * 0.45), 1.3, 1.85, Math.min(z, z + inSide * 0.05) - 0.003, Math.max(z, z + inSide * 0.05) + 0.003, mat.glass);
+      B3(Math.min(hx + sg * (w - 0.1), hx + sg * (w - 0.14)), Math.max(hx + sg * (w - 0.1), hx + sg * (w - 0.14)), 0.98, 1.02, z + inSide * 0.045, z + inSide * 0.09, mat.metal, 0xb8bcc0);   // handle
       if (label) { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.12), new S({ map: T.sign(label, "#1b3d73", "#fff", 256, 90), roughness: 0.5 })); m.position.set(c + w / 2 + 0.3, 1.62, t - inSide * 0.111); m.rotation.y = inSide > 0 ? Math.PI : 0; scene.add(m); } }
     else { B3(t - 0.13, t + 0.13, 0, 2.2, c - w / 2 - 0.06, c - w / 2, mat.metal, fr); B3(t - 0.13, t + 0.13, 0, 2.2, c + w / 2, c + w / 2 + 0.06, mat.metal, fr); B3(t - 0.13, t + 0.13, 2.15, 2.22, c - w / 2 - 0.06, c + w / 2 + 0.06, mat.metal, fr);
       const hz = hingeAtLow ? c - w / 2 + 0.03 : c + w / 2 - 0.03, x = t + inSide * 0.15; B3(x, x + inSide * (w - 0.04), 0.02, 2.12, hz - 0.025, hz + 0.025, mat.furn, lf); }
   };
   // the lawn round the school (the stock ground draws over flat things laid on it here, so it's swapped for a plain grass plane)
   groundMesh.visible = false;
-  { const gt = makeGrassTextures(), lm = new S({ map: gt.map, normalMap: gt.normalMap, roughnessMap: gt.roughnessMap, roughness: 1 }); for (const t of [gt.map, gt.normalMap, gt.roughnessMap]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(100, 100); }
-    const lawn = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2).translate(0, -0.02, -20), lm); lawn.receiveShadow = true; scene.add(lawn); }
+  { const gt = makeGrassTextures(), lm = new S({ map: gt.map, normalMap: gt.normalMap, roughnessMap: gt.roughnessMap, roughness: 1 }); for (const t of [gt.map, gt.normalMap, gt.roughnessMap]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(0.25, 0.25); }
+    // the lawn has a hole where the car park and the building stand: two big planes 2 cm apart fight over the depth buffer (worst on phones), so the grass would flicker up through the floors
+    const sh = new THREE.Shape([[-200, -180], [200, -180], [200, 220], [-200, 220]].map(([x, y]) => new THREE.Vector2(x, y)));
+    sh.holes.push(new THREE.Path([[-60, -32], [-60, 6], [-42, 6], [-42, 72], [42, 72], [42, 6], [60, 6], [60, -32]].map(([x, y]) => new THREE.Vector2(x, y))));
+    const lawn = new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2).translate(0, -0.02, 0), lm); lawn.receiveShadow = true; scene.add(lawn); }
   const X0 = SCHOOL.x0, X1 = SCHOOL.x1, Z0 = SCHOOL.z0, Z1 = SCHOOL.z1, WT = 0.1;   // half wall thickness
   // ======== floors, ceilings, the shell
   floor(X0, X1, -51, Z1, mat.vct, 2.4);
@@ -4358,8 +4365,9 @@ function buildSchool() {
     const m2 = new THREE.Mesh(new THREE.PlaneGeometry(6, 0.7), new S({ map: T.sign("RIVERSIDE HIGH SCHOOL", "#123a7a", "#f2c230", 1024, 112), roughness: 0.4 })); m2.position.set(0, 3.0, -5.82); scene.add(m2); }
   B3(3.6, 5.6, 0, 0.45, -8.2, -7.6, mat.furn, 0x6b4a30); solid(3.6, 5.6, -8.2, -7.6, 0.45); floor(-1.6, 1.6, -8, -6.1, mat.paintV, 1, 0.008); B3(-1.6, 1.6, 0, 0.008, -8, -6.1, mat.paintV, 0x2c2c2c);
   // water fountains and extinguishers along the halls
-  for (const [x, z, f] of [[-20, -15.1, -1], [20, -15.1, -1], [-20, -35.9, -1], [20, -35.9, -1], [-20, -48.1, 1], [20, -48.1, 1]]) {
-    B3(x - 0.3, x + 0.3, 0.8, 1.0, Math.min(z, z + f * 0.45), Math.max(z, z + f * 0.45), mat.metal, 0xb8bcc0); B3(x - 0.1, x + 0.1, 0.4, 0.8, Math.min(z, z + f * 0.15), Math.max(z, z + f * 0.15), mat.metal, 0x9a9ea2); }
+  for (const [x, z, f] of [[-24.5, -15.1, -1], [24.5, -15.1, -1], [-25, -35.9, -1], [24, -35.9, -1], [-20, -48.1, 1], [20, -48.1, 1]]) {
+    B3(x - 0.3, x + 0.3, 0.8, 1.0, Math.min(z, z + f * 0.45), Math.max(z, z + f * 0.45), mat.metal, 0xb8bcc0); B3(x - 0.1, x + 0.1, 0.4, 0.8, Math.min(z, z + f * 0.15), Math.max(z, z + f * 0.15), mat.metal, 0x9a9ea2);
+    solid(x - 0.3, x + 0.3, Math.min(z, z + f * 0.45), Math.max(z, z + f * 0.45), 1.0); }
   for (const [x, z, f] of [[-10, -15.1, -1], [10, -18.1, 1], [-30, -36.1, -1], [30, -39.1, 1], [-40.5, -30, 0], [0, -47.9, 1]]) {
     const zz = f ? z + f * 0.1 : z; add(new THREE.CylinderGeometry(0.075, 0.075, 0.45, 12).translate(f ? x : x + 1.4, 1.15, zz), mat.plastic, 0xb01a10); }
   // exit signs and fire-alarm horn / strobes (they flash: the alarm is going)
@@ -4380,21 +4388,33 @@ function buildSchool() {
   for (let x = -38; x <= -4; x += 6) for (let z = -69; z <= -54; z += 5) { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 0.35, 14), mat.panel); m.position.set(x, 7.2, z); scene.add(m); SCHOOL.fix.push([x, 6.6, z]); }
   for (let x = 4; x <= 40; x += 4) for (let z = -64; z <= -53; z += 4) troffer(x, z, 4.2);
   // ======== the rooms' furniture
-  const deskPair = (x, z, rot = 0, over = false) => {   // two student desks side by side (1.2 x 0.55), chairs behind; built facing -x
-    if (over) {   // knocked over on its side
-      const g = [bx(-0.3, 0.3, 0, 0.74, -0.6, 0.6)]; B3(x - 0.37, x + 0.37, 0.0, 0.02, z - 0.6, z + 0.6, mat.paintV, 0x000000);
-      add(bx(-0.03, 0.0, 0.0, 0.55, -0.6, 0.6).rotateZ(-Math.PI / 2).translate(x + 0.2, 0.03, z), mat.furn, 0xc9b28a); add(bx(-0.3, 0.3, 0, 0.03, -0.58, 0.58).translate(x - 0.05, 0.3, z), mat.metal, 0x55585c);
-      solid(x - 0.35, x + 0.35, z - 0.62, z + 0.62, 0.6); return; }
+  // a student desk built in its own frame (top 0.55 x 1.2 at 0.76 m, square steel legs, a rail frame, a book box and a modesty panel), facing -x
+  const deskParts = () => { const P = [];
+    P.push([bx(-0.28, 0.28, 0.725, 0.76, -0.6, 0.6), mat.furn, 0xc9b28a]);   // laminate top
+    P.push([bx(-0.285, 0.285, 0.70, 0.725, -0.605, 0.605), mat.metal, 0x3c3f43]);   // its steel edge band
+    for (const [lx, lz] of [[-0.24, -0.55], [-0.24, 0.55], [0.24, -0.55], [0.24, 0.55]]) P.push([bx(lx - 0.02, lx + 0.02, 0, 0.70, lz - 0.02, lz + 0.02), mat.metal, 0x55585c]);
+    for (const lz of [-0.55, 0.55]) P.push([bx(-0.24, 0.24, 0.12, 0.15, lz - 0.015, lz + 0.015), mat.metal, 0x55585c]);   // foot rails
+    P.push([bx(-0.22, 0.2, 0.50, 0.52, -0.5, 0.5), mat.metal, 0x4a4d51]); P.push([bx(-0.22, -0.2, 0.52, 0.70, -0.5, 0.5), mat.metal, 0x4a4d51]);   // book box
+    P.push([bx(-0.26, -0.24, 0.3, 0.68, -0.53, 0.53), mat.metal, 0x5d6166]);   // modesty panel at the front
+    return P; };
+  const chairParts = col => { const P = [[bx(-0.21, 0.21, 0.44, 0.475, -0.21, 0.21), mat.plastic, col], [bx(0.18, 0.215, 0.5, 0.88, -0.2, 0.2), mat.plastic, col]];
+    for (const [lx, lz] of [[-0.18, -0.18], [-0.18, 0.18], [0.18, -0.18], [0.18, 0.18]]) P.push([bx(lx - 0.013, lx + 0.013, 0, 0.44, lz - 0.013, lz + 0.013), mat.metal, 0x55585c]);
+    return P; };
+  const place = (P, f) => { for (const [g, m, c] of P) add(f(g), m, c); };
+  const deskPair = (x, z, rot = 0, over = false) => {
+    if (over) {   // knocked over on its side: top standing on edge, legs sticking out sideways
+      place(deskParts(), g => g.rotateZ(Math.PI / 2).translate(x + 0.38, 0.285, z));
+      solid(x - 0.38, x + 0.38, z - 0.62, z + 0.62, 0.58);
+      const col = [0x2d4f8a, 0x8a2d2d, 0x2d6a4a, 0xc58a1a][(R() * 4) | 0];
+      place(chairParts(col), g => g.rotateX(Math.PI / 2).translate(x + 0.75, 0.215, z + 0.25 * (R() - 0.5)));   // its chair on its back
+      return; }
     const s = rot ? -1 : 1;
-    add(bx(-0.275, 0.275, 0.72, 0.75, -0.6, 0.6).translate(x, 0, z), mat.furn, 0xc9b28a);
-    for (const [lx, lz] of [[-0.24, -0.55], [-0.24, 0.55], [0.24, -0.55], [0.24, 0.55]]) add(new THREE.CylinderGeometry(0.014, 0.014, 0.72, 6).translate(x + lx, 0.36, z + lz), mat.metal, 0x55585c);
-    add(bx(-0.2, 0.2, 0.5, 0.52, -0.55, 0.55).translate(x + 0.02, 0, z), mat.metal, 0x55585c);   // book rack under the top
+    place(deskParts(), g => g.translate(x, 0, z));
     solid(x - 0.29, x + 0.29, z - 0.62, z + 0.62, 0.76);
-    for (const dz of [-0.3, 0.3]) { const knock = R() < 0.12, cx = x + s * 0.55, cz = z + dz + (R() - 0.5) * 0.15, col = [0x2d4f8a, 0x8a2d2d, 0x2d6a4a, 0xc58a1a][(R() * 4) | 0];
-      if (knock) { add(bx(-0.21, 0.21, 0, 0.03, -0.21, 0.21).rotateZ(Math.PI / 2 * 0.95).translate(cx + 0.1, 0.21, cz), mat.plastic, col); add(bx(-0.2, 0.2, 0, 0.36, -0.02, 0.02).rotateX(-Math.PI / 2).translate(cx + 0.3, 0.02, cz), mat.plastic, col); continue; }
-      add(bx(-0.21, 0.21, 0.44, 0.47, -0.21, 0.21).translate(cx, 0, cz), mat.plastic, col); add(bx(0.19, 0.22, 0.5, 0.86, -0.2, 0.2).translate(cx, 0, cz), mat.plastic, col);
-      for (const [lx, lz] of [[-0.18, -0.18], [-0.18, 0.18], [0.18, -0.18], [0.18, 0.18]]) add(new THREE.CylinderGeometry(0.011, 0.011, 0.44, 5).translate(cx + lx, 0.22, cz + lz), mat.metal, 0x55585c); }
-    if (R() < 0.5) add(bx(-0.12, 0.12, 0.75, 0.77, -0.16, 0.16).rotateY(R()).translate(x + (R() - 0.5) * 0.2, 0, z + (R() - 0.5) * 0.6), mat.paper);   // a notebook
+    for (const dz of [-0.3, 0.3]) { const knock = R() < 0.12, cx = x + s * 0.62, cz = z + dz + (R() - 0.5) * 0.12, col = [0x2d4f8a, 0x8a2d2d, 0x2d6a4a, 0xc58a1a][(R() * 4) | 0];
+      if (knock) { place(chairParts(col), g => g.rotateZ(-Math.PI / 2).translate(cx + 0.1, 0.215, cz)); continue; }   // tipped over backwards
+      place(chairParts(col), g => g.translate(cx, 0, cz)); }
+    if (R() < 0.5) add(bx(-0.12, 0.12, 0.76, 0.775, -0.16, 0.16).rotateY(R()).translate(x + (R() - 0.5) * 0.2, 0, z + (R() - 0.5) * 0.6), mat.paper);   // a notebook
   };
   const papers = (x0, x1, z0, z1, n) => { for (let i = 0; i < n; i++) add(new THREE.PlaneGeometry(0.21, 0.28).rotateX(-Math.PI / 2).rotateY(R() * TAU).translate(x0 + R() * (x1 - x0), 0.01 + i * 0.0003, z0 + R() * (z1 - z0)), mat.paper); };
   const backpack = (x, z) => { const col = [0x23344f, 0x4a1f1f, 0x2e4d2e, 0x111111, 0x6b2d6b][(R() * 5) | 0]; const ry = R() * TAU;
@@ -4538,6 +4558,12 @@ function buildSchool() {
     const fl = (t % 1.0) < 0.07 ? 6 : 0; mat.strobe.emissiveIntensity = fl;   // the fire alarm's strobes, once a second
     for (const c of SCHOOL.cars) { const p = (t * 2.6 + c.ph) % 1; c.r.material.emissiveIntensity = p < 0.25 || (p > 0.5 && p < 0.6) ? 4 : 0.1; c.b.material.emissiveIntensity = (p > 0.25 && p < 0.45) || p > 0.75 ? 4 : 0.1; }
   };
+  // the physics engine pays for every body on every step (and for every pair of them): fold the school's ~600 static boxes into a few dozen compound bodies, one per 12 m block
+  { const add = world.bodies.slice(SCHOOL.nb0).filter(b => b.type === CANNON.Body.STATIC && b.shapes.length === 1 && b.shapes[0] instanceof CANNON.Box), G = new Map();
+    for (const b of add) { const k = Math.floor(b.position.x / 12) + "," + Math.floor(b.position.z / 12); (G.get(k) || G.set(k, []).get(k)).push(b); }
+    for (const grp of G.values()) { const c = new CANNON.Body({ type: CANNON.Body.STATIC, collisionFilterGroup: grp[0].collisionFilterGroup, collisionFilterMask: grp[0].collisionFilterMask });
+      for (const b of grp) { c.addShape(new CANNON.Box(b.shapes[0].halfExtents.clone()), b.position.clone(), b.quaternion.clone()); world.removeBody(b); }
+      c.updateAABB(); world.addBody(c); } }
 }
 
 if (MAP === "apartment") buildApartment();
@@ -5077,7 +5103,7 @@ function gpFrames(n, kind, mirror, slow) {
 function updateNPCs(dt) {
   playerBody.position.set(player.pos.x, player.pos.y, player.pos.z); playerBody.velocity.set(player.vel.x, 0, player.vel.z);
   for (const n of npcs) n.pre(dt);
-  if (dt > 0 && (npcs.some(n => n.mode === "phys" && !n.rag.asleep) || cratesAwake() || looseAwake() || Math.hypot(player.vel.x, player.vel.z) > 0.2 && crates.some(c => c.b.position.distanceTo(playerBody.position) < 1.5))) { world.step(PHYS_DT, dt, 4); syncCrates(); syncLoose(); }
+  if (dt > 0 && (npcs.some(n => n.mode === "phys" && !n.rag.asleep) || cratesAwake() || looseAwake() || Math.hypot(player.vel.x, player.vel.z) > 0.2 && crates.some(c => c.b.position.distanceTo(playerBody.position) < 1.5))) { world.step(PHYS_DT, dt, Math.min(8, Math.ceil(dt / PHYS_DT) + 1)); syncCrates(); syncLoose(); }
   for (const n of npcs) n.post(dt);
 }
 const _c1 = new V3(), _c2 = new V3(), _c3 = new V3(), _c4 = new V3(), _cq = new THREE.Quaternion();
