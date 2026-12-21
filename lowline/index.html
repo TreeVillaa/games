@@ -11330,20 +11330,14 @@ function skyOccPatch(m) {
   m.onBeforeCompile = (sh, r) => {
     if (prev) prev.call(m, sh, r);
     for (const k in SKYO.U) sh.uniforms[k] = SKYO.U[k];
-    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vSkW; varying vec3 vSkN;")
-      .replace("#include <fog_vertex>", `#include <fog_vertex>
-        #ifdef USE_INSTANCING
-          vSkW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz; vSkN = mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal;
-        #else
-          vSkW = (modelMatrix * vec4(transformed, 1.0)).xyz; vSkN = mat3(modelMatrix) * objectNormal;
-        #endif`);
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
-        uniform sampler2D tSkyV, tSunV; uniform vec4 uSkyB; uniform float uSkyK; uniform vec3 uShC; varying vec3 vSkW; varying vec3 vSkN;
+        uniform sampler2D tSkyV, tSunV; uniform vec4 uSkyB; uniform float uSkyK; uniform vec3 uShC;
         float skyLayer(vec4 s, float y) {   // the four stored heights: 0.4, 1.8, 4.6, 7.8 m (open sky above that)
           float v = y < 1.8 ? mix(s.r, s.g, clamp((y - 0.4) / 1.4, 0.0, 1.0)) : (y < 4.6 ? mix(s.g, s.b, (y - 1.8) / 2.8) : mix(s.b, s.a, clamp((y - 4.6) / 3.2, 0.0, 1.0)));
           return mix(v, 1.0, clamp((y - 7.8) / 6.0, 0.0, 1.0));
         }`)
-      .replace("#include <lights_fragment_begin>", `vec3 skN = normalize(vSkN); vec2 skUV = (vSkW.xz + skN.xz * 0.6 - uSkyB.xy) * uSkyB.z;
+      .replace("#include <lights_fragment_begin>", `vec3 vSkW = cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz, skN = normalize((vec4(normal, 0.0) * viewMatrix).xyz);   // world space, from what the shader already has (no extra varyings)
+         vec2 skUV = (vSkW.xz + skN.xz * 0.6 - uSkyB.xy) * uSkyB.z;
         float skySun = 1.0;
         if (uSkyK > 0.0) { vec2 dc = abs(vSkW.xz - uShC.xy); float far = smoothstep(uShC.z * 0.7, uShC.z * 0.92, max(dc.x, dc.y));
           if (far > 0.0) skySun = mix(1.0, skyLayer(texture2D(tSunV, skUV), vSkW.y + 0.15), far); }
@@ -11352,7 +11346,7 @@ function skyOccPatch(m) {
         if (uSkyK > 0.0) { float sv = skyLayer(texture2D(tSkyV, skUV), vSkW.y), sk = mix(1.0, 0.2 + 0.8 * sv * sv, uSkyK);
           reflectedLight.indirectDiffuse *= sk; reflectedLight.indirectSpecular *= sk * mix(1.0, sv, 0.5); }`);
   };
-  m.customProgramCacheKey = () => (pk ? pk.call(m) : "") + "|sky2";
+  m.customProgramCacheKey = () => (pk ? pk.call(m) : "") + "|sky3";
   m.needsUpdate = true;
 }
 function skyOccTick() {
@@ -11360,7 +11354,9 @@ function skyOccTick() {
   if (!SKYO.U.uSkyK.value) return;
   SKYO.U.uShC.value.set(sun.target.position.x, sun.target.position.z, sun.shadow.camera.right);
   const now = performance.now(); if (now - SKYO.t < 1500) return; SKYO.t = now;
-  scene.traverse(o => { if (!o.material) return; if (Array.isArray(o.material)) o.material.forEach(skyOccPatch); else skyOccPatch(o.material); });
+  const each = (o, f) => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(f); };
+  camera.traverse(o => each(o, m => { if (!m.userData.skyDone) m.userData.noSky = true; }));   // your own hands and gun: left as they were
+  scene.traverse(o => each(o, skyOccPatch));
 }
 
 function render() {
