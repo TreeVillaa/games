@@ -89,6 +89,10 @@
   #tLeanR { right: calc(max(22px, env(safe-area-inset-right)) + 118px); }
   #tSprint { width: 74px; height: 50px; border-radius: 14px; font-size: 12px; left: max(16px, env(safe-area-inset-left)); bottom: calc(max(26px, env(safe-area-inset-bottom)) + 150px); }
   #tSprint.on { background: rgba(80,200,255,.4); border-color: #7fd8ff; }
+  #tJump, #tCrouch { width: 60px; height: 60px; font-size: 10px; bottom: max(26px, env(safe-area-inset-bottom)); }
+  #tJump { right: calc(max(22px, env(safe-area-inset-right)) + 192px); } #tCrouch { right: calc(max(22px, env(safe-area-inset-right)) + 260px); }
+  #tCrouch.on { background: rgba(255,210,63,.42); border-color: #ffd23f; }
+  body.placing #tJump, body.placing #tCrouch { display: none; }
   .tb.lean.on { background: rgba(255,210,63,.42); border-color: #ffd23f; }
   #tAim.on { background: rgba(255,210,63,.42); border-color: #ffd23f; }
   #tReload { width: 62px; height: 62px; right: calc(max(22px, env(safe-area-inset-right)) + 18px); bottom: calc(max(34px, env(safe-area-inset-bottom)) + 112px); }
@@ -422,6 +426,8 @@ i.ico { font-style: normal; }
   <div class="tb" id="tSprint" data-ico="sprint">SPRINT</div>
   <div class="tb lean" id="tLeanL" data-ico="leanl"></div>
   <div class="tb lean" id="tLeanR" data-ico="leanr"></div>
+  <div class="tb" id="tJump">JUMP</div>
+  <div class="tb" id="tCrouch">CROUCH</div>
 </div>
 
 <div class="overlay" id="menu">
@@ -434,9 +440,9 @@ i.ico { font-style: normal; }
   <button class="btn alt" id="mapBtn2" data-ico="map">CHOOSE MAP</button>
   <button class="btn alt" id="loBtn2" data-ico="loadout">LOADOUT</button>
   <button class="btn alt" id="dieBtn2" data-ico="skull">DIE TO NPCs: OFF</button>
-  <button class="btn alt" id="blurBtn2" data-ico="eye">FACE BLUR: ON</button></div>
+  <button class="btn alt" id="blurBtn2" data-ico="eye">FACE BLUR: ON</button><button class="btn alt" id="autoBtn2" data-ico="aim">AUTO AIM: OFF</button></div>
   <div class="hint"><i class="ico" data-ico="touch"></i> Touch: left side moves, drag right side to look, <b>FIRE</b>, <b>AIM</b>, <b>KNIFE</b> slash, <b>R</b> reload, <b>DRAW</b>/<b>HOLSTER</b> your gun, <b><i class="ico" data-ico="swap"></i></b> switch gun, <b><i class="ico" data-ico="leanl"></i><i class="ico" data-ico="leanr"></i></b> lean, <b>SPRINT</b> (push the stick forward), <b>NPC</b> to place people</div>
-  <div class="hint"><i class="ico" data-ico="pad"></i> Controller: left stick move, right stick look, <b>A</b>/<b>RT</b> shoot, <b>LT</b> aim, <b>X</b> reload, <b>B</b> switch pistol / rifle (hold <b>B</b> to throw a grenade, <b>View</b> to change grenade type), <b>LB</b>/<b>RB</b> lean, click <b>L3</b> sprint, <b>Y</b> place NPC (<b>X</b> while placing: SWAT / soldier), tap <b>R3</b> knife, hold <b>R3</b> draw / holster, hold <b>View</b> clear, <b>Start</b> pause. Press <b>A</b> to start.</div>
+  <div class="hint"><i class="ico" data-ico="pad"></i> Controller: left stick move, right stick look, <b>A</b>/<b>RT</b> shoot, <b>LT</b> aim, <b>X</b> reload, <b>B</b> switch pistol / rifle (hold <b>B</b> to throw a grenade, <b>View</b> to change grenade type), <b>LB</b>/<b>RB</b> lean, click <b>L3</b> sprint (standing still: crouch), <b>Y</b> jump, <b>Y</b> place NPC (<b>X</b> while placing: SWAT / soldier), tap <b>R3</b> knife, hold <b>R3</b> draw / holster, hold <b>View</b> clear, <b>Start</b> pause. Press <b>A</b> to start.</div>
   <div class="hint"><i class="ico" data-ico="keys"></i> Keyboard: WASD, mouse, click shoot (hold for full auto on the AK), right-click aim, R reload, H draw / holster, 1/2 or wheel switch gun, Shift sprint, Q/E lean, F place NPC, C clear, hold G grenade (aim to lob it underhand), V or 3–6 grenade type, Z knife</div>
 </div>
 
@@ -498,7 +504,7 @@ i.ico { font-style: normal; }
     <button class="btn alt" id="dieBtn" data-ico="skull">DIE TO NPCs: OFF</button>
   <button class="btn alt" id="fxBtn" data-ico="lens">BODYCAM LENS: ON</button>
   <button class="btn alt" id="fovBtn" data-ico="eye">FIELD OF VIEW: EXTRA WIDE</button>
-  <button class="btn alt" id="blurBtn" data-ico="eye">FACE BLUR: ON</button>
+  <button class="btn alt" id="blurBtn" data-ico="eye">FACE BLUR: ON</button><button class="btn alt" id="autoBtn" data-ico="aim">AUTO AIM: OFF</button>
   <button class="btn alt" id="clearBtn" data-ico="clear">CLEAR ALL NPCs</button></div>
   <div class="hint"><i class="ico" data-ico="pad"></i> D-pad to choose, <b>A</b> to select, <b>B</b>/<b>Start</b> to resume</div>
 </div>
@@ -8426,7 +8432,11 @@ const plBody = { p: new Float32Array(NP * 3), L: REST.map(() => new V3()), s: 1,
   fwd: new V3(), origin: new V3(), bx: new V3(), by: new V3(), bz: new V3(), parts: buildProxies().parts, walkV: new V3(), walkK: 0, walkU: 0, bobY: 0, byaw: 0,
   get: NPC.prototype.get, frame: NPC.prototype.frame, walkPose: NPC.prototype.walkPose, place: NPC.prototype.place, sol: plSol };
 const PL_LEGS = 0.4, PL_BACK = 0.06, PL_BACK_DOWN = 0.32;   // the body sits this far behind the eyes, so looking down shows the vest and legs, not the inside of the chest
-let plStanceDrop = 0;
+let plStanceDrop = 0, plCrouch = 0, crouchOn = false, jumpReq = 0, fireDragId = null, fireLast = { x: 0, y: 0 };
+let autoAim = (() => { try { return localStorage.getItem("bcAutoAim") === "1"; } catch (e) { return false; } })();
+function setAutoAim(on) { autoAim = on; try { localStorage.setItem("bcAutoAim", on ? "1" : "0"); } catch (e) {} for (const id of ["autoBtn", "autoBtn2"]) { const b = $(id); if (b) b.textContent = "AUTO AIM: " + (on ? "ON" : "OFF"); } }
+function setCrouch(on) { if (on && (life.down || W.sprinting)) return; if (on !== crouchOn) { SFX.cloth(0.7); SFX.step && SFX.step(0.25); } crouchOn = on; const b = $("tCrouch"); if (b) b.classList.toggle("on", on); }
+function doJump() { jumpReq = timeNow; }
 function updatePlayerBody(dt, lth) {
   const B = plBody, show = state !== "dead" && state !== "menu" && state !== "loadout";
   plSol.group.visible = plShadow.group.visible = show; if (!show) { if (plHol) plHol.visible = plPis.visible = false; if (shBack) shBack.visible = false; if (shHeld) shHeld.visible = shHeldPis.visible = false; return; }
@@ -8439,7 +8449,7 @@ function updatePlayerBody(dt, lth) {
   const L = B.L; for (let i = 0; i < NP; i++) L[i].set(REST[i][0], REST[i][1], REST[i][2]);
   // the same combat stance as the soldiers: soft knees holstered, a fighting crouch with the gun up and deeper when aiming
   B.ai = B.ai || { aimK: 0 }; B.ai.aimK = W.holstered ? 0 : 0.35 + 0.65 * W.aim; B.hurt = null;
-  NPC.prototype.stancePose.call(B, dt); plStanceDrop = 0.085 * B.stK * 0.85;
+  NPC.prototype.stancePose.call(B, dt); plStanceDrop = 0.085 * B.stK * 0.85 + plCrouch * 0.55;
   // walking: velocity into body space
   const vx = player.vel.x, vz = player.vel.z, spd = Math.hypot(vx, vz);
   B.walkV.set(vx * c - vz * sn, 0, vx * sn + vz * c);
@@ -8906,6 +8916,8 @@ const keys = input.keys;
 window.addEventListener("keydown", e => {
   keys[e.code] = true;
   if (state === "menu" && (e.code === "Enter" || e.code === "Space")) startGame();
+  if (state === "play" && e.code === "Space") { e.preventDefault(); doJump(); }
+  if (state === "play" && !e.repeat && (e.code === "ControlLeft" || e.code === "ControlRight" || e.code === "KeyZ")) setCrouch(!crouchOn);
   if (state !== "play") return;
   if (e.code === "KeyR") startReload();
   if (e.code === "KeyH") toggleHolster();
@@ -8957,8 +8969,9 @@ window.addEventListener("pointermove", e => {
     let dx = e.clientX - stickO.x, dy = e.clientY - stickO.y; const l = Math.hypot(dx, dy), R = 52;
     if (l > R) { dx *= R / l; dy *= R / l; }
     input.mx = dx / R; input.my = dy / R; stickKnob.style.transform = `translate(${dx}px,${dy}px)`;
-  } else if (e.pointerId === lookId) {
+  } else if (e.pointerId === lookId || e.pointerId === fireDragId) {
     const s = 0.0105 * lerp(1, 0.8, W.aim) * scopeSens();   // fast, Bodycam-style look
+    if (e.pointerId === fireDragId) { player.yaw -= (e.clientX - fireLast.x) * s; player.pitch -= (e.clientY - fireLast.y) * s; player.pitch = clamp(player.pitch, -1.45, 1.45); fireLast = { x: e.clientX, y: e.clientY }; return; }
     player.yaw -= (e.clientX - lookLast.x) * s; player.pitch -= (e.clientY - lookLast.y) * s;
     lookLast = { x: e.clientX, y: e.clientY };
   }
@@ -8966,6 +8979,7 @@ window.addEventListener("pointermove", e => {
 const endPtr = e => {
   if (e.pointerId === stickId) { stickId = null; input.mx = input.my = 0; stickBase.style.display = "none"; }
   if (e.pointerId === lookId) lookId = null;
+  if (e.pointerId === fireDragId) fireDragId = null;
 };
 window.addEventListener("pointerup", endPtr); window.addEventListener("pointercancel", endPtr);
 function tbtn(id, down, up) {
@@ -8975,6 +8989,11 @@ function tbtn(id, down, up) {
   el.addEventListener("pointerup", u); el.addEventListener("pointercancel", u);
 }
 tbtn("tFire", () => { W.trigHeld = true; fire(); }, () => { W.trigHeld = false; });
+$("tFire").addEventListener("pointerdown", e => { fireDragId = e.pointerId; fireLast = { x: e.clientX, y: e.clientY }; });
+tbtn("tJump", () => doJump());
+tbtn("tCrouch", () => setCrouch(!crouchOn));
+for (const id of ["autoBtn", "autoBtn2"]) $(id).addEventListener("click", () => setAutoAim(!autoAim));
+setAutoAim(autoAim);
 tbtn("tSwap", () => switchWeapon());
 tbtn("tHol", () => toggleHolster());
 
@@ -9039,7 +9058,8 @@ function pollPad(dt) {
     W.padTrig = b(0) || b(7);
     if (pressed(2)) { if (placing) cycleSpawnType(); else startReload(); }
     if (pressed(3) && !ctxKind && SHD.up && SHD.kind === 2) shStrobe();
-    else if (pressed(3)) { if (ctxKind) ctxAction(); else if (MISSION || PVP.on) {} else if (placing) placeNPC(); else setPlacing(true); }
+    else if (pressed(3)) { if (ctxKind) ctxAction(); else if (placing) placeNPC(); else { doJump(); pollPad.yT = performance.now(); } }
+    if (b(3) && pollPad.yT > 0 && performance.now() - pollPad.yT > 450) { pollPad.yT = 0; if (!MISSION && !PVP.on && !placing) setPlacing(true); } if (!b(3)) pollPad.yT = 0;
     if (pressed(1)) { if (placing) setPlacing(false); else pollPad.bT = performance.now(); }
     if (b(1) && pollPad.bT > 0 && performance.now() - pollPad.bT > 250) { pollPad.bT = 0; grenadeStart(); }   // hold B: pull the pin
     if (!b(1) && padPrev[1]) { if (pollPad.bT > 0) switchWeapon(); pollPad.bT = 0; grenadeRelease(); }    // tap B: other gun / let go: throw
@@ -9048,7 +9068,7 @@ function pollPad(dt) {
     if (!b(8) && padPrev[8] && pollPad.vT > 0) { pollPad.vT = 0; grenadeCycle(); }                    // tap View: grenade type
     out.lean = (b(5) ? 1 : 0) - (b(4) ? 1 : 0);
     if (pressed(9)) pauseGame();
-    if (pressed(10)) setSprintLatch(!sprintLatch);
+    if (pressed(10)) { if (Math.hypot(out.mx, out.my) < 0.3 && !sprintLatch) setCrouch(!crouchOn); else { setSprintLatch(!sprintLatch); if (crouchOn) setCrouch(false); } }
     if (pressed(11)) pollPad.rT = performance.now();
     if (b(11) && pollPad.rT > 0 && performance.now() - pollPad.rT > 350) { pollPad.rT = 0; if (SHD.up || SHD.want) shStow(); else toggleHolster(); }   // hold R3: holster / draw
     if (!b(11) && padPrev[11] && pollPad.rT > 0) { pollPad.rT = 0; knifeStart(); }                          // tap R3: knife
@@ -10263,8 +10283,10 @@ function step(dt) {
     }
     const sprint = (keys.ShiftLeft || keys.ShiftRight || sprintLatch) && my < -0.3 && !W.reloading && SHD.k < 0.5;
     W.sprinting = sprint && ml > 0.3;
+    if (W.sprinting && crouchOn) setCrouch(false);
+    plCrouch += ((crouchOn ? 1 : 0) - plCrouch) * Math.min(1, dt * 10);
     vmS.run = lerp(vmS.run || 0, W.sprinting ? 1 : 0, 1 - Math.exp(-dt * 6));
-    const speed = (sprint && !life.down ? 5.6 : 3.3) * lerp(1, 0.75, W.aim) * (1 - 0.4 * Math.abs(lean.x)) * (life.down ? 0.55 : 1) * (SHD.k > 0.5 ? 0.82 : 1);   // leg wound: a limp, no sprinting
+    const speed = (sprint && !life.down ? 5.6 : 3.3) * (1 - 0.48 * plCrouch) * lerp(1, 0.75, W.aim) * (1 - 0.4 * Math.abs(lean.x)) * (life.down ? 0.55 : 1) * (SHD.k > 0.5 ? 0.82 : 1);   // leg wound: a limp, no sprinting
     const fx_ = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
     const tvx = (rx * mx - fx_ * my) * speed, tvz = (rz * mx - fz * my) * speed;
     const acc = 1 - Math.exp(-dt * 10);
@@ -10279,13 +10301,17 @@ function step(dt) {
       }
     }
     player.pos.x = clamp(player.pos.x, -600, 600); player.pos.z = clamp(player.pos.z, -600, 600);
+    // jump: only off the ground (a short buffer, so a tap just before landing still counts); out of a crouch it just stands you up
+    if (jumpReq && timeNow - jumpReq < 0.15 && !life.down && Math.abs(player.vy || 0) < 0.01 && player.pos.y - supportAt(player.pos.x, player.pos.z, 0.12, player.pos.y + 0.45) < 0.05) {
+      jumpReq = 0; if (crouchOn) setCrouch(false); else { player.vy = 4.3; player.pos.y += 0.03; SFX.cloth(0.6); vmS.pv.y += 0.05; } }
     collidePlayer(player.pos, 0.3, dt);
+    { const air = Math.abs(player.vy || 0) > 0.01; if (player.wasAir && !air) { SFX.step && SFX.step(0.8); SFX.cloth(0.4); vmS.pv.y -= 0.09; rec.vKick += 0.6; } player.wasAir = air; }
     const sp = Math.hypot(player.vel.x, player.vel.z);
     player.bob += sp * dt * 2.1; player.bobAmt = lerp(player.bobAmt, clamp(sp / 3.3, 0, 1.4), Math.min(1, dt * 8));
     // aim
     W.holK = clamp(W.holK + (W.holstered ? dt / (cur.holT || 0.38) : -dt / (cur.drawT || 0.38)), 0, 1);
     GR.aimIn = !!(W.aimHeld || W.aimToggle || gp.aim);
-    const wantAim = (W.aimHeld || W.aimToggle || gp.aim) && !W.reloading && !placing && !W.sprinting && !W.holstered && !GR.act && !KN.act && (vmS.wall || 0) < 0.5;   // can't aim on the run
+    const wantAim = (W.aimHeld || W.aimToggle || gp.aim || (autoAim && (W.trigHeld || W.padTrig || timeNow - lastPlayerShot < 0.35))) && !W.reloading && !placing && !W.sprinting && !W.holstered && !GR.act && !KN.act && (vmS.wall || 0) < 0.5;   // can't aim on the run
     W.aim = clamp(W.aim + (wantAim && !W.sw ? 1 : -1) * dt * 4.8, 0, 1);
     if (cur.auto && (W.trigHeld || W.padTrig)) fire(true);
     if (W.boltT >= 0) { const t0 = W.boltT; W.boltT += dt;   // work the bolt: lift and pull, then push and lock
