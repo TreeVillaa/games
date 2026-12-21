@@ -603,7 +603,9 @@ const postMat = new THREE.ShaderMaterial({
       vec2 sp = 0.5 + d;
       vec3 nb = texture2D(tDiffuse, sp + vec2(uTexel.x, 0.0)).rgb + texture2D(tDiffuse, sp - vec2(uTexel.x, 0.0)).rgb
               + texture2D(tDiffuse, sp + vec2(0.0, uTexel.y)).rgb + texture2D(tDiffuse, sp - vec2(0.0, uTexel.y)).rgb;
-      col = max(col + (col - nb * 0.25) * 0.45, 0.0);
+      float shK = 0.45 * (1.0 - smoothstep(10.0, 35.0, lin)); vec3 nbA = nb * 0.25;
+      float edg = abs(dot(col - nbA, vec3(0.299, 0.587, 0.114))) / (dot(nbA, vec3(0.299, 0.587, 0.114)) + 0.05);
+      col = mix(max(col + (col - nbA) * shK, 0.0), mix(col, nbA, 0.6), smoothstep(14.0, 45.0, lin) * smoothstep(0.04, 0.35, edg));
       // camera motion blur: where this pixel's view ray was a moment ago (the turn of the camera over the shutter time);
       // the gun and hands move with the camera, so they stay sharp
       if (uMB > 0.0 && lin > 0.75) {
@@ -3166,7 +3168,7 @@ function plantField(kind, seed, spots) {
 const VEG_T = { value: 0 };
 const VEG_NF = THREE.ShaderChunk.normal_fragment_begin.replace(/normal\s*\*=\s*faceDirection;/g, "").replace(/tbn\[\s*\d\s*\]\s*\*=\s*faceDirection;/g, "");
 function vegMat(o, sway) {
-  const m = new THREE.MeshStandardMaterial(Object.assign({ side: THREE.DoubleSide, vertexColors: true, roughness: 0.8, metalness: 0 }, o));
+  const m = new THREE.MeshStandardMaterial(Object.assign({ side: THREE.DoubleSide, vertexColors: true, roughness: 0.8, metalness: 0 }, o)); if (m.alphaTest > 0) m.alphaToCoverage = true;
   m.onBeforeCompile = sh => { sh.uniforms.uVT = VEG_T;
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uVT;").replace("#include <begin_vertex>", `#include <begin_vertex>
       #ifdef USE_INSTANCING
@@ -3232,7 +3234,7 @@ function treeAtlas() {
       if (Math.hypot(x - C / 2, y - C / 2) > C * 0.47) continue; oval(x, y, R() * TAU, 18 + R() * 9, 8 + R() * 4, green(92, 42, 36 + R() * 12)); }
     g.restore();
   });
-  t.anisotropy = 4; TREE.atlas = t; return t;
+  t.anisotropy = 8; TREE.atlas = t; return t;
 }
 function pvRngT(seed) { let a = seed >>> 0 || 1; return () => { a = (a * 16807) % 2147483647; return a / 2147483647; }; }
 function treeBark(kind) {
@@ -3350,7 +3352,7 @@ function treeScatter(spots, o = {}) {
     const [kind, v] = key.split("|"), G = treeGeo(kind, +v + 1, o.lod || 0), M = treeMats(kind);
     const wi = new THREE.InstancedMesh(G.wood, M.wm, list.length), li = new THREE.InstancedMesh(G.leaves, M.lm, list.length);
     list.forEach((sp, i) => { const s = sp[2] || 1; m4.compose(new V3(sp[0], o.y || 0, sp[1]), q.setFromAxisAngle(_v.set(0, 1, 0), R() * TAU), sc.set(s * (0.9 + R() * 0.2), s, s * (0.9 + R() * 0.2))); wi.setMatrixAt(i, m4); li.setMatrixAt(i, m4); });
-    for (const im of [wi, li]) { im.castShadow = !!o.shadow; im.receiveShadow = true; im.computeBoundingSphere(); par.add(im); out.push(im); }
+    for (const im of [wi, li]) { im.castShadow = !!o.shadow; im.receiveShadow = !o.lod; im.computeBoundingSphere(); par.add(im); out.push(im); }
     li.customDepthMaterial = M.dm;
   }
   return out;
@@ -5223,9 +5225,22 @@ function pvPlayerKilled(E) {
 }
 
 // ---------------------------------------------------------------- bots
+// skins: each side has its own look (dark police / black kit for blue, camo and desert for red), every bot a different mix
+const PV_SKINS = { blue: ["swat", "swatc", "operator", "babrc", "basop", "bajug"], red: ["soldier", "tacacu", "tacdes", "bapc", "baasl", "bahvy", "barcn", "basct", "badsa", "bamco"],
+  ffa: ["swat", "swatc", "operator", "soldier", "tacacu", "tacdes", "robber", "bapc", "baasl", "bahvy", "babrc", "barcn", "basct", "basop", "badsa", "bamco", "bajug"] };
 function pvTypeFor(E) {
-  const id = E.team === "blue" ? (Math.random() < 0.5 ? "swat" : "swatc") : E.team === "red" ? ["tacdes", "tacacu", "soldier"][(Math.random() * 3) | 0] : ["swat", "swatc", "soldier", "tacacu", "tacdes", "operator", "robber"][(Math.random() * 7) | 0];
-  return NPC_TYPES.find(t => t.id === id) || NPC_TYPES[0];
+  if (E.skin) return NPC_TYPES.find(t => t.id === E.skin) || NPC_TYPES[0];
+  const L = PV_SKINS[E.team === "blue" || E.team === "red" ? E.team : "ffa"], used = PVP.ents.filter(F => F.skin && F !== E && (F.team === E.team || (F.team[0] === "f" && E.team[0] === "f"))).map(F => F.skin);
+  const free = L.filter(id => !used.includes(id)), pool = free.length ? free : L, id = pool[(Math.random() * pool.length) | 0];
+  E.skin = id; return NPC_TYPES.find(t => t.id === id) || NPC_TYPES[0];
+}
+// guns: rifles and SMGs from the player's own armoury, each with its own rate of fire
+const PV_GUNS = { ak: 0.1, m4: 0.08, m4c: 0.075, mp5: 0.068, hk416: 0.085, bren2: 0.082 };
+function pvSetGun(n, id) {
+  n.pv.gun = "ak"; if (!n.akM || id === "ak") return;
+  try { const T = pvSetGun.T || (pvSetGun.T = {}), t = T[id] || (T[id] = loGunModel0(id)), c = t.clone(true);
+    c.traverse(x => { if (x.isMesh) { x.castShadow = true; x.receiveShadow = true; x.frustumCulled = true; } });
+    const g = n.akM; while (g.children.length) g.remove(g.children[0]); g.add(c); n.pv.gun = id; } catch (e) { console.warn("pv gun", e); }
 }
 function pvSpawnBot(E, sp) {
   const n = spawnNPC(sp[0] + rr(-0.4, 0.4), sp[1] + rr(-0.4, 0.4), sp[2], pvTypeFor(E));
@@ -5233,6 +5248,7 @@ function pvSpawnBot(E, sp) {
   n.pv = { E, hp: 100, tgt: null, vis: false, seenT: -99, lkp: new V3(), perT: rr(0, 0.2), reactT: 0, fireT: 0, burst: 0, mag: 30, reloadT: 0, strafe: 0, strafeT: 0,
     path: null, pi: 0, goal: null, goalT: 0, repath: 0, stuckT: 0, sx: n.pos.x, sz: n.pos.z, nudge: 0, nudgeA: 0, hurtT: -99, lastBy: null, alertE: null, alertT: -99, heardT: -99, pullT: 0, look: 0, zone: null, skill: rr(0.85, 1.15) };
   n.brain = pvBrain; n.acc = 2.6; n.turnR = 6.5; n.y0 = sp[3] || 0; if (n.writeTP) n.writeTP();
+  pvSetGun(n, E.gun || (E.gun = Object.keys(PV_GUNS)[(Math.random() * 6) | 0]));
   n._pvM = []; n.root.traverse(x => { if (x.isMesh && x.userData.npc && !x.userData.decal) n._pvM.push(x); });
   if (PVP.M.teams && E.team === PVP.me.team) n.pvTag = pvTag(E);
   return n;
@@ -5325,7 +5341,7 @@ function pvBrain(n, dt) {
       P.fireT -= dt;
       if (P.fireT <= 0) {
         if (P.burst <= 0) P.burst = d < 12 ? (3 + Math.random() * 5) | 0 : (2 + Math.random() * 3) | 0;
-        if (pvClearShot(n, T, d)) { pvFire(n, T, d); P.burst--; P.mag--; P.fireT = P.burst > 0 ? 0.1 : rr(0.22, 0.55) + d * 0.008; }
+        if (pvClearShot(n, T, d)) { pvFire(n, T, d); P.burst--; P.mag--; P.fireT = P.burst > 0 ? PV_GUNS[P.gun] || 0.1 : rr(0.22, 0.55) + d * 0.008; }
         else { P.fireT = 0.3; P.strafeT = 0; }
       }
     }
