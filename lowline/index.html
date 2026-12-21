@@ -30,16 +30,7 @@
   #osd .rec { color: #ff2b2b; font-weight: 800; }
   #osd .rec.off { opacity: .15; }
   body.playing #osd { display: block; }
-  #scopeOv { position: fixed; inset: 0; z-index: 4; pointer-events: none; display: none; --r: min(44vw, 44vh);
-    background: radial-gradient(circle at 50% 50%, rgba(0,0,0,0) 0, rgba(0,0,0,0) calc(var(--r) * 0.8), rgba(0,0,0,.35) calc(var(--r) * 0.96), #000 var(--r)); }
-  #scopeOv i { position: absolute; left: 50%; top: 50%; background: #050505; }
-  #scopeOv .h { width: calc(var(--r) * 2); height: 1.5px; transform: translate(-50%, -50%); background: linear-gradient(90deg, #050505 0 30%, rgba(5,5,5,.9) 30% 70%, #050505 70%); box-shadow: 0 0 0 .5px rgba(0,0,0,.3); }
-  #scopeOv .h::before, #scopeOv .h::after { content: ""; position: absolute; top: -2px; height: 5.5px; width: 32%; background: #050505; }
-  #scopeOv .h::before { left: 0; } #scopeOv .h::after { right: 0; }
-  #scopeOv .v { height: calc(var(--r) * 2); width: 1.5px; transform: translate(-50%, -50%); }
-  #scopeOv .v::before, #scopeOv .v::after { content: ""; position: absolute; left: -2px; width: 5.5px; height: 32%; background: #050505; }
-  #scopeOv .v::before { top: 0; } #scopeOv .v::after { bottom: 0; }
-  #scopeOv .d { width: 3px; height: 3px; border-radius: 50%; transform: translate(-50%, -50%); background: #ff2a14; box-shadow: 0 0 4px #ff2a14; }
+  #scopeOv { position: fixed; left: 0; top: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; display: none; }
   #hurtVig { position: fixed; inset: 0; z-index: 5; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, rgba(120,0,0,0) 45%, rgba(150,0,0,.55) 80%, rgba(90,0,0,.9) 100%); }
   #hp { position: fixed; z-index: 6; display: none; left: max(18px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom)); width: 150px; height: 8px;
     border-radius: 5px; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.35); overflow: hidden; }
@@ -401,7 +392,7 @@ i.ico { font-style: normal; }
   <div id="osdNpc" style="opacity:.75">NPC 0</div>
 </div>
 <div id="toast"></div>
-<div id="scopeOv"><i class="h"></i><i class="v"></i><i class="d"></i></div>
+<canvas id="scopeOv"></canvas>
 <div id="hurtVig"></div>
 <div id="hp"><div id="hpFill"></div></div>
 <div id="placeBar">Aim at the ground · PLACE to drop a SWAT</div>
@@ -571,22 +562,26 @@ rt.depthTexture = new THREE.DepthTexture(4, 4);
 const postMat = new THREE.ShaderMaterial({
   uniforms: { tLum: { value: null }, tBloom: { value: null }, uBloom: { value: 1 }, uDR: { value: new THREE.Matrix3() }, uTanH: { value: new THREE.Vector2(1, 1) }, uMB: { value: 0 }, uGain: { value: 1 }, uExpo: { value: 1 }, uEvMax: { value: 5.5 },
     uBang: { value: 0 }, uGhost: { value: 0 }, tGhost: { value: null }, uAO: { value: 1 }, uCamW: { value: new THREE.Matrix4() }, uSunUV: { value: new THREE.Vector2() }, uSunK: { value: 0 }, uSunW: { value: new THREE.Vector3(0, 1, 0) }, uFogC: { value: new THREE.Color() }, uMist: { value: 0.02 }, uFL: { value: 0 }, uFLd: { value: new THREE.Vector3(0.01, -0.012, -1).normalize() },
-    tDiffuse: { value: rt.texture }, uTime: { value: 0 }, uFx: { value: 1 }, uAspect: { value: 1 }, uK: { value: 0.2 }, uFaces: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uFaceN: { value: 0 }, uFaceD: { value: new Array(8).fill(0) }, uFaceW: { value: new Array(8).fill(0) }, tDepth: { value: rt.depthTexture }, uNear: { value: 0.02 }, uFar: { value: 1600 }, uFlash: { value: 0 }, uTexel: { value: new THREE.Vector2(1e-3, 1e-3) } },
+    tDiffuse: { value: rt.texture }, uScope: { value: 0 }, uScR: { value: 0.46 }, uScOff: { value: new THREE.Vector2() }, uScFade: { value: 0 }, uTime: { value: 0 }, uFx: { value: 1 }, uAspect: { value: 1 }, uK: { value: 0.2 }, uFaces: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uFaceN: { value: 0 }, uFaceD: { value: new Array(8).fill(0) }, uFaceW: { value: new Array(8).fill(0) }, tDepth: { value: rt.depthTexture }, uNear: { value: 0.02 }, uFar: { value: 1600 }, uFlash: { value: 0 }, uTexel: { value: new THREE.Vector2(1e-3, 1e-3) } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
   fragmentShader: `
     uniform sampler2D tGhost; uniform float uBang, uGhost, uAO, uSunK, uMist, uFL; uniform mat4 uCamW; uniform vec2 uSunUV; uniform vec3 uSunW, uFogC, uFLd;
     uniform sampler2D tLum, tBloom; uniform float uBloom, uMB, uGain, uExpo, uEvMax; uniform mat3 uDR; uniform vec2 uTanH;
+    uniform float uScope, uScR, uScFade; uniform vec2 uScOff;
     uniform sampler2D tDiffuse; uniform float uTime, uFx, uAspect, uK; uniform vec4 uFaces[8]; uniform int uFaceN; uniform float uFaceD[8]; uniform float uFaceW[8]; uniform sampler2D tDepth; uniform float uNear, uFar, uFlash; uniform vec2 uTexel; varying vec2 vUv;
     float rand(vec2 co){ vec3 p3 = fract(vec3(co.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }   // sin-free hash: no moire rings
     void main(){
       vec2 c = vUv - 0.5;
-      float k = uK * uFx;
+      float k = uK * uFx * (1.0 - uScope);   // no bodycam fisheye through the glass
       vec2 cc = vec2(c.x * uAspect, c.y);
       float r2 = dot(cc, cc);
       float r2c = 0.25 * uAspect * uAspect + 0.25;
       float f = (1.0 - 0.35 * k + k * r2) / (1.0 - 0.35 * k + k * r2c);
       vec2 d = c * f;
       float ca = 0.0035 * uFx * r2 * 3.0;
+      // the scope's lens: a touch of barrel distortion and colour fringing toward its rim
+      vec2 scq = vec2(c.x * uAspect, c.y); float scr = length(scq) / uScR;
+      if (uScope > 0.0 && scr < 1.0) { d *= 1.0 + 0.06 * scr * scr; ca = 0.007 * smoothstep(0.55, 1.0, scr); }
       // bodycam face censor: a blurred band over the eyes and nose only (helmet, mouth, chin stay visible).
       // x,y = band centre uv; z,w = half-axis from the nose up to the eyes (aspect-corrected, y units); uFaceW = half width
       vec2 suv = 0.5 + d;
@@ -679,6 +674,10 @@ const postMat = new THREE.ShaderMaterial({
         }
         col = mix(col, bl / 20.0, fm);
       }
+      // round the scope: the world past the tube, out of focus and in its shadow
+      if (uScope > 0.0 && scr > 0.97) { vec3 bo = vec3(0.0);
+        for (int i = 0; i < 8; i++) { float an = float(i) * 0.785 + 0.3; bo += texture2D(tDiffuse, vUv + vec2(cos(an) / uAspect, sin(an)) * 0.04).rgb; }
+        col = mix(col, bo / 8.0 * 0.28, uScope * smoothstep(0.97, 1.0, scr)); }
       // bright light blooms in the cheap lens (and the sky clips white) - from the quarter-res glow pass
       col += texture2D(tBloom, sp).rgb * 0.16 * uBloom;
       // auto exposure: the camera opens up in the dark and stops down in daylight, a beat behind
@@ -690,6 +689,22 @@ const postMat = new THREE.ShaderMaterial({
       gl_FragColor = vec4(col, 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
+      if (uScope > 0.0) {
+        // the scope shadow: your eye a little off the axis throws a dark crescent in from the rim; the rim itself goes dark
+        float inL = 1.0 - smoothstep(0.985, 1.0, scr), sh = smoothstep(0.74, 1.0, length(scq - uScOff) / uScR);
+        gl_FragColor.rgb *= mix(1.0, (1.0 - 0.94 * sh) * (1.0 - 0.3 * smoothstep(0.6, 1.0, scr)), uScope * inL);
+        // the housing: a bright inner lip, the eyepiece's turned and knurled ring, lit from above
+        vec2 nq = scq / max(length(scq), 1e-4); float lit = pow(max(dot(nq, vec2(-0.42, 0.91)), 0.0), 2.0), ang = atan(scq.y, scq.x);
+        float rim = smoothstep(0.995, 1.01, scr) * (1.0 - smoothstep(1.025, 1.045, scr));
+        float body = smoothstep(1.025, 1.045, scr) * (1.0 - smoothstep(1.3, 1.36, scr));
+        float knurl = smoothstep(1.12, 1.13, scr) * (1.0 - smoothstep(1.24, 1.25, scr));
+        vec3 metal = (vec3(0.05, 0.049, 0.047) + vec3(0.16, 0.155, 0.15) * lit) * (0.78 + 0.22 * sin((scr - 1.04) * 46.0));
+        metal *= mix(1.0, 0.55 + 0.45 * step(0.5, fract(ang * 57.2958)), knurl);
+        metal *= 1.0 - 0.45 * smoothstep(1.24, 1.36, scr);
+        vec3 hc = metal * body + (vec3(0.04) + vec3(0.32) * lit) * rim;
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, hc, uScope * smoothstep(0.99, 1.0, scr) * (1.0 - smoothstep(1.33, 1.4, scr)));
+        gl_FragColor.rgb *= 1.0 - uScFade;
+      }
       // sensor noise: worst in the shadows and when the camera is pushing gain in the dark; a little colour in it
       float lu = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114)), gn = clamp(ev / 1.6, 1.0, 3.2);
       float g = rand(vUv * 1000.0 + fract(uTime) * 37.0) - 0.5, gc = rand(vUv * 731.0 + fract(uTime * 1.3) * 11.0) - 0.5;
@@ -11080,7 +11095,7 @@ function step(dt) {
   }
   camera.rotation.z -= lth * 0.45;
   if (state === "dead") life.deadT += dt;   // no fall: the feed has gone (see camLostTick)
-  { const sc = !!cur.scope && W.aim > 0.93 && !W.reloading && state === "play"; if (sc !== !!W.scoped) { W.scoped = sc; $("scopeOv").style.display = sc ? "block" : "none"; } }
+  { const sc = !!cur.scope && W.aim > 0.93 && !W.reloading && state === "play"; if (sc !== !!W.scoped) { W.scoped = sc; $("scopeOv").style.display = sc ? "block" : "none"; if (sc) { scopeDraw(); SCP.fade = 1; } } }
   vm.visible = state !== "dead" && !W.scoped;
   updatePlayerBody(dt, lth);
   if (life.down) life.downT += dt;   // shot in the leg: you limp on it (no bleeding out)
@@ -11359,6 +11374,49 @@ function skyOccTick() {
   scene.traverse(o => each(o, skyOccPatch));
 }
 
+// ---- the sniper scope. The post pass draws the glass, the scope shadow and the housing; this keeps it moving
+// (the shadow lags your turns, swims with your steps and your breathing) and draws the reticle, crisp, on a canvas.
+const SCP = { fade: 0, ox: 0, oy: 0, vx: 0, vy: 0, py: 0, pp: 0, w: 0, h: 0 };
+const SCOPE_R = 0.46;   // the lens radius, as a fraction of the screen height
+function scopeDraw() {
+  const cv = $("scopeOv"), dpr = Math.min(window.devicePixelRatio || 1, 2), W0 = innerWidth, H0 = innerHeight;
+  if (SCP.w === W0 && SCP.h === H0) return; SCP.w = W0; SCP.h = H0;
+  cv.width = W0 * dpr; cv.height = H0 * dpr; const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W0, H0);
+  const cx = W0 / 2, cy = H0 / 2, r = SCOPE_R * H0, ln = Math.max(1, r * 0.006);
+  g.save(); g.beginPath(); g.arc(cx, cy, r * 0.995, 0, TAU); g.clip();
+  g.fillStyle = "#070707"; g.strokeStyle = "#070707";
+  // fine crosshair through the middle, thick posts from 45% out to the rim (open at the top: no top post)
+  g.fillRect(cx - r, cy - ln / 2, 2 * r, ln); g.fillRect(cx - ln / 2, cy - r, ln, 2 * r);
+  const pw = ln * 4.2; g.fillRect(cx - r, cy - pw / 2, r * 0.55, pw); g.fillRect(cx + r * 0.45, cy - pw / 2, r * 0.55, pw); g.fillRect(cx - pw / 2, cy + r * 0.58, pw, r * 0.42);
+  // mil hashes along the horizontal: a long one every mil, short halves between
+  const mil = r * 0.058;
+  for (let i = 1; i <= 7; i++) for (const s of [-1, 1]) { const x = cx + s * i * mil, L = i % 2 ? r * 0.022 : r * 0.04; g.fillRect(x - ln / 2, cy - L, ln, 2 * L);
+    if (i < 7) g.fillRect(x + s * mil / 2 - ln / 2, cy - L * 0.45, ln, L * 0.9); }
+  // holdover marks below the centre for longer ranges: widening bars with their numbers
+  g.font = `600 ${Math.round(r * 0.05)}px ui-monospace, Menlo, monospace`; g.textBaseline = "middle";
+  [[0.17, 0.09, "3"], [0.29, 0.13, "4"], [0.41, 0.17, "5"]].forEach(([y, w, n]) => { const yy = cy + y * r; g.fillRect(cx - w * r / 2, yy - ln / 2, w * r * 0.38, ln); g.fillRect(cx + w * r * 0.12, yy - ln / 2, w * r * 0.38, ln);
+    g.fillText(n, cx + w * r * 0.55, yy); });
+  for (let i = 1; i <= 4; i++) g.fillRect(cx - r * 0.018, cy - i * mil - ln / 2, r * 0.036, ln);
+  // the lit centre: a small red cross with a gap round the aim point, glowing
+  g.shadowColor = "rgba(255,40,20,.9)"; g.shadowBlur = r * 0.02; g.fillStyle = "#ff2a18";
+  const a = r * 0.065, gp = r * 0.012, t = ln * 1.8;
+  g.fillRect(cx - a, cy - t / 2, a - gp, t); g.fillRect(cx + gp, cy - t / 2, a - gp, t); g.fillRect(cx - t / 2, cy - a, t, a - gp); g.fillRect(cx - t / 2, cy + gp, t, a - gp);
+  g.restore();
+}
+function scopeTick(dt) {
+  const U = postMat.uniforms, on = W.scoped ? 1 : 0;
+  U.uScope.value = on; U.uScR.value = SCOPE_R;
+  if (!on) { SCP.py = player.yaw; SCP.pp = player.pitch; SCP.ox = SCP.oy = SCP.vx = SCP.vy = 0; U.uScFade.value = 0; return; }
+  if (SCP.w !== innerWidth || SCP.h !== innerHeight) scopeDraw();
+  SCP.fade *= Math.exp(-(dt || 0.016) * 9); U.uScFade.value = SCP.fade;
+  // the shadow lags the way you turn and swings back on a spring; your steps and breathing move your eye on the glass
+  const h = Math.max(dt || 0.016, 1e-3); let dy = player.yaw - SCP.py; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); const dp = player.pitch - SCP.pp; SCP.py = player.yaw; SCP.pp = player.pitch;
+  const mv = clamp(player.bobAmt || 0, 0, 1.2), tx = clamp(dy / h * 0.05, -0.16, 0.16) + Math.sin(player.bob || 0) * 0.03 * mv + Math.sin(timeNow * 1.3) * 0.006,
+    ty = clamp(-dp / h * 0.05, -0.16, 0.16) + Math.abs(Math.cos(player.bob || 0)) * 0.025 * mv + Math.sin(timeNow * 1.7 + 1) * 0.008;
+  const k = 90, cd = 2 * Math.sqrt(k) * 0.55; SCP.vx += ((tx - SCP.ox) * k - SCP.vx * cd) * h; SCP.vy += ((ty - SCP.oy) * k - SCP.vy * cd) * h; SCP.ox += SCP.vx * h; SCP.oy += SCP.vy * h;
+  U.uScOff.value.set(SCP.ox, SCP.oy);
+}
+
 function render() {
   if (window.__bcRender) { window.__bcRender(renderer); return; }   // test hook: custom inspection renders
   if (state === "loadout" && loScene) { postMat.uniforms.uTime.value = timeNow; postMat.uniforms.uFx.value = fx ? 1 : 0; loRender(); return; }
@@ -11367,7 +11425,7 @@ function render() {
   gfxFrame(); skyOccTick();
   renderer.setRenderTarget(rt); renderer.render(scene, camera);
   const now = performance.now(), dtR = render.last ? Math.min(0.1, (now - render.last) / 1000) : 0; render.last = now;
-  postPasses(dtR); postMat.uniforms.uEvMax.value = 5.5;
+  postPasses(dtR); postMat.uniforms.uEvMax.value = 5.5; scopeTick(dtR);
   renderer.setRenderTarget(null); renderer.render(postScene, postCam);
   grCapture();
 }
