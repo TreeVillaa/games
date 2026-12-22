@@ -441,6 +441,7 @@ i.ico { font-style: normal; }
   <button class="btn alt" id="mapBtn2" data-ico="map">CHOOSE MAP</button>
   <button class="btn alt" id="loBtn2" data-ico="loadout">LOADOUT</button>
   <button class="btn alt" id="dieBtn2" data-ico="skull">DIE TO NPCs: OFF</button>
+  <button class="btn alt" id="gfxBtn2" data-ico="lens">GRAPHICS: AUTO</button>
   <button class="btn alt" id="blurBtn2" data-ico="eye">FACE BLUR: ON</button><button class="btn alt" id="autoBtn2" data-ico="aim">AUTO AIM: OFF</button></div>
   <div class="hint"><i class="ico" data-ico="touch"></i> Touch: left side moves, drag right side to look, <b>FIRE</b>, <b>AIM</b>, <b>KNIFE</b> slash, <b>R</b> reload, <b>DRAW</b>/<b>HOLSTER</b> your gun, <b><i class="ico" data-ico="swap"></i></b> switch gun, <b><i class="ico" data-ico="leanl"></i><i class="ico" data-ico="leanr"></i></b> lean, <b>SPRINT</b> (push the stick forward), <b>NPC</b> to place people</div>
   <div class="hint"><i class="ico" data-ico="pad"></i> Controller: left stick move, right stick look, <b>A</b>/<b>RT</b> shoot, <b>LT</b> aim, <b>X</b> reload, <b>B</b> switch pistol / rifle (hold <b>B</b> to throw a grenade, <b>View</b> to change grenade type), <b>LB</b>/<b>RB</b> lean, click <b>L3</b> sprint (standing still: crouch), <b>Y</b> jump, hold <b>X</b> light / laser, <b>D-pad &uarr;&darr;</b> sniper zoom, <b>Y</b> place NPC (<b>X</b> while placing: SWAT / soldier), tap <b>R3</b> knife, hold <b>R3</b> draw / holster, hold <b>View</b> clear, <b>Start</b> pause. Press <b>A</b> to start.</div>
@@ -503,6 +504,7 @@ i.ico { font-style: normal; }
   <button class="btn alt" id="loadBtn" data-ico="loadout">LOADOUT</button>
   <button class="btn alt" id="mainMenuBtn" data-ico="menu">MAIN MENU</button>
     <button class="btn alt" id="dieBtn" data-ico="skull">DIE TO NPCs: OFF</button>
+  <button class="btn alt" id="gfxBtn" data-ico="lens">GRAPHICS: AUTO</button>
   <button class="btn alt" id="fxBtn" data-ico="lens">BODYCAM LENS: ON</button>
   <button class="btn alt" id="fovBtn" data-ico="eye">FIELD OF VIEW: EXTRA WIDE</button>
   <button class="btn alt" id="blurBtn" data-ico="eye">FACE BLUR: ON</button><button class="btn alt" id="autoBtn" data-ico="aim">AUTO AIM: OFF</button>
@@ -830,12 +832,15 @@ function postPasses(dtR) {
   fxQuad.material = lumMat; lumI ^= 1; renderer.setRenderTarget(lumRT[lumI]); renderer.render(fxScene, postCam);
   postMat.uniforms.tLum.value = bloomMat.uniforms.tLum.value = lumRT[lumI].texture; lumT = 1;
   // glow
+  postMat.uniforms.uBloom.value = GFX.L.glow;
+  if (GFX.L.glow) {
   const bw = bloomRT[0].width, bh = bloomRT[0].height; fxQuad.material = bloomMat;
   bloomMat.uniforms.tSrc.value = rt.texture; bloomMat.uniforms.uPass.value = 0; bloomMat.uniforms.uTx.value.set(2 / bw, 2 / bh);
   renderer.setRenderTarget(bloomRT[0]); renderer.render(fxScene, postCam);
   bloomMat.uniforms.tSrc.value = bloomRT[0].texture; bloomMat.uniforms.uPass.value = 1; bloomMat.uniforms.uTx.value.set(3 / bw, 3 / bh);
   renderer.setRenderTarget(bloomRT[1]); renderer.render(fxScene, postCam);
   postMat.uniforms.tBloom.value = bloomRT[1].texture;
+  }
   // motion blur: the camera's turn since the last frame (view space now -> view space then), scaled to a half-open shutter
   camera.updateMatrixWorld(); _ppq.copy(camera.quaternion);
   const pv = postPasses.prevQ || (postPasses.prevQ = _ppq.clone());
@@ -843,7 +848,7 @@ function postPasses(dtR) {
   pv.copy(_ppq);
   const th = Math.tan(camera.fov * Math.PI / 360); postMat.uniforms.uTanH.value.set(th * camera.aspect, th);
   // only when the view actually turned this frame (a still camera pays nothing for it)
-  postMat.uniforms.uMB.value = fx && dtR > 0 && dtR < 0.1 && Math.abs(_ppq2.w) < 0.99998 ? 0.5 : 0;
+  postMat.uniforms.uMB.value = fx && GFX.L.glow && dtR > 0 && dtR < 0.1 && Math.abs(_ppq2.w) < 0.99998 ? 0.5 : 0;
   renderer.setRenderTarget(null);
 }
 const postScene = new THREE.Scene();
@@ -1101,9 +1106,9 @@ if (MAP === "house") {   // grass and dirt instead of steel
   const gt = makeGrassTextures(); Object.assign(groundMat, { map: gt.map, normalMap: gt.normalMap, roughnessMap: gt.roughnessMap, metalness: 0, roughness: 1 });
   for (const t of [gt.map, gt.normalMap, gt.roughnessMap]) t.repeat.set(GROUND_SIZE / 4, GROUND_SIZE / 4);
 }
-const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE), groundMat);
+const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE, 70, 70), groundMat);
 groundMesh.rotation.x = -Math.PI / 2;
-groundMesh.receiveShadow = true;
+groundMesh.receiveShadow = true; Object.assign(groundMat, { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 });
 scene.add(groundMesh);
 
 // ---------------------------------------------------------------- audio
@@ -3462,7 +3467,7 @@ function bushGeo(R, nLeaf, o = {}) {
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(N, 3));
   g.setAttribute("color", new THREE.Float32BufferAttribute(C, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeBoundingSphere(); return g;
 }
-const VEG = { leafMat: null, twig: null };
+const VEG = { leafMat: null, twig: null, all: [] };   // all: every patch of grass / weeds (the graphics setting thins them)
 function vegLeafMat(kind = "wild", seed = 77) {
   const m = vegMat({ map: vegLeafTex(kind, seed), alphaTest: 0.42, roughness: 0.75 }, kind === "house" ? 0.0 : 0.018);
   return m;
@@ -3472,10 +3477,11 @@ function vegScatter(geos, mat, spots, o = {}) {
   const CH = o.chunk || 10, buckets = new Map(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new V3(0, 1, 0), sc = new V3(), col = new THREE.Color(), meshes = [];
   for (const sp of spots) { const v = sp[3] != null ? sp[3] : (Math.random() * geos.length) | 0, key = Math.floor(sp[0] / CH) + "," + Math.floor(sp[1] / CH) + "," + v; (buckets.get(key) || buckets.set(key, []).get(key)).push(sp); }
   for (const [key, L] of buckets) { const v = +key.split(",")[2], im = new THREE.InstancedMesh(geos[v], mat, L.length);
+    for (let i = L.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0, t = L[i]; L[i] = L[j]; L[j] = t; }   // mixed up, so drawing only some of them thins the patch evenly
     L.forEach(([x, z, s, , tint], i) => { m4.compose(new V3(x, o.y || 0, z), q.setFromAxisAngle(up, Math.random() * TAU), sc.set(s, s * (0.8 + Math.random() * 0.4), s)); im.setMatrixAt(i, m4);
       const t = tint != null ? tint : Math.random(), b = 0.85 + Math.random() * 0.3;
       im.setColorAt(i, col.setRGB(b * (1 + 0.25 * t), b * (1 + 0.08 * t), b * (1 - 0.2 * t))); });
-    im.castShadow = !!o.shadow; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im); meshes.push(im); }
+    im.castShadow = !!o.shadow; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im); meshes.push(im); if (!o.shadow) { im.userData.full = L.length; VEG.all.push(im); } }
   return meshes;
 }
 // lot-wide grass: thick in the backyard and round the house, thinning out into the dead woods; never on the road, the drive,
@@ -3515,10 +3521,10 @@ function buildYard() {
   const flat = (w, d, mat, x, y, z, ry = 0) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), mat); m.position.set(x, y, z); m.rotation.y = ry; m.receiveShadow = true; scene.add(m); return m; };
   // road, gravel shoulders, the gravel driveway up to the porch steps, a mailbox
   const roadMat = new THREE.MeshStandardMaterial({ map: ROAD_TEX.map, normalMap: ROAD_TEX.normalMap, roughness: 0.92, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); roadMat.userData.wet = [0.75, 0.9, 0];
-  { const L = 1200, g = new THREE.PlaneGeometry(L, ROAD.w).rotateX(-Math.PI / 2), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * L / 16, uv.getY(i));
+  { const L = 1200, g = new THREE.PlaneGeometry(L, ROAD.w, 120, 1).rotateX(-Math.PI / 2), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * L / 16, uv.getY(i));
     const m = new THREE.Mesh(g, roadMat); m.position.set(0, 0.012, ROAD.z); m.receiveShadow = true; scene.add(m); }
   const gravelMat = new THREE.MeshStandardMaterial({ map: GRAVEL_TEX, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }); gravelMat.userData.wet = [0.22, 0.8, 0];
-  { const g = new THREE.PlaneGeometry(1200, ROAD.w + 2.4).rotateX(-Math.PI / 2), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 1200 / 3, uv.getY(i) * (ROAD.w + 2.4) / 3);
+  { const g = new THREE.PlaneGeometry(1200, ROAD.w + 2.4, 120, 1).rotateX(-Math.PI / 2), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 1200 / 3, uv.getY(i) * (ROAD.w + 2.4) / 3);
     const m = new THREE.Mesh(g, gravelMat); m.position.set(0, 0.006, ROAD.z); m.receiveShadow = true; scene.add(m); }
   { const len = ROAD.z - ROAD.w / 2 + 9.2, g = new THREE.PlaneGeometry(3.4, len).rotateX(-Math.PI / 2), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 3.4 / 3, uv.getY(i) * len / 3);
     const m = new THREE.Mesh(g, gravelMat); m.position.set(3.6, 0.007, -9.2 + len / 2); m.receiveShadow = true; scene.add(m); }
@@ -11904,6 +11910,7 @@ function attOverlay() { if (attDot.material.opacity <= 0 || state !== "play") re
 
 function render() {
   if (window.__bcRender) { window.__bcRender(renderer); return; }   // test hook: custom inspection renders
+  gfxLevelTick();
   if (state === "loadout" && loScene) { postMat.uniforms.uTime.value = timeNow; postMat.uniforms.uFx.value = fx ? 1 : 0; loRender(); return; }
   updateFaceCensor();
   postMat.uniforms.uTime.value = timeNow; postMat.uniforms.uFx.value = fx ? 1 : 0;
@@ -11921,9 +11928,35 @@ function render() {
 const GFX = { maxPR: Math.min(window.devicePixelRatio || 1, 3), minPR: Math.min(window.devicePixelRatio || 1, isTouch ? 1.25 : 1), bad: 0, base: 1 / 60, last: 0, n: 0, sum: 0, slow: 0, good: 0,
   skip: 2, ceil: 9, ceilT: 0, fails: 0, hiShadow: false, post: 1, canHiShadow: renderer.capabilities.maxTextureSize >= 4096 };
 function setShadowRes(hi) {
-  GFX.hiShadow = hi; const S = hi ? 4096 : 2048; sun.shadow.mapSize.set(S, S);
+  GFX.hiShadow = hi; const S = hi ? 4096 : GFX.L ? GFX.L.sh : 2048; renderer.shadowMap.needsUpdate = true; sun.shadow.mapSize.set(S, S);
   if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
 }
+// the player's own choice. AUTO is the system below on its own; the others set the limits it works inside.
+// pr: resolution range, aa: edge smoothing samples, sh: shadow map size, every: shadows redrawn every n-th frame (in between,
+// the map and its matrix are both kept, so nothing slides), post: corner shading + sun shafts, glow, veg: share of the grass
+const GFX_LV = {
+  auto: { pr: [GFX.minPR, GFX.maxPR], aa: 4, sh: 2048, every: 1, post: 1, glow: 1, veg: 1, hi: true },
+  low: { pr: [0.75, 1], aa: 0, sh: 1024, every: 3, post: 0, glow: 0, veg: 0 },
+  medium: { pr: [Math.min(1, GFX.maxPR), Math.min(1.25, GFX.maxPR)], aa: 2, sh: 2048, every: 2, post: 0, glow: 1, veg: 0.5 },
+  high: { pr: [Math.min(2, GFX.maxPR), GFX.maxPR], aa: 4, sh: 2048, every: 1, post: 1, glow: 1, veg: 1, hi: true, keep: true },
+};
+Object.assign(GFX, { lvl: "auto", L: GFX_LV.auto, vegN: -1, shN: 0 });
+function setGfx(k, first) {
+  if (!GFX_LV[k]) k = "auto"; const L = GFX_LV[k]; GFX.lvl = k; GFX.L = L;
+  for (const id of ["gfxBtn", "gfxBtn2"]) { const b = $(id); if (b) b.textContent = "GRAPHICS: " + k.toUpperCase(); }
+  if (first && k === "auto") return;
+  try { localStorage.setItem("llGfx", k); } catch (e) {}
+  GFX.minPR = L.pr[0]; GFX.maxPR = L.pr[1]; GFX.post = L.post; GFX.bad = GFX.good = GFX.fails = GFX.ceilT = 0; GFX.ceil = 9; GFX.vegN = -1;
+  if (rt.samples !== L.aa) { rt.samples = L.aa; rt.dispose(); }
+  setShadowRes(false); gfxApply(k === "auto" ? Math.min(GFX.maxPR, isTouch ? 1.5 : 2) : L.pr[1]); GFX.skip = 2;
+}
+function gfxLevelTick() {   // every frame, before anything is drawn
+  const sm = renderer.shadowMap, n = state === "loadout" ? 1 : GFX.L.every;
+  sm.autoUpdate = n === 1; if (n > 1 && ++GFX.shN % n === 0) sm.needsUpdate = true;
+  if (GFX.vegN !== VEG.all.length) { GFX.vegN = VEG.all.length; for (const im of VEG.all) im.count = Math.ceil(im.userData.full * GFX.L.veg); }   // (.visible belongs to the distance culling)
+}
+for (const id of ["gfxBtn", "gfxBtn2"]) $(id).addEventListener("click", () => { const o = ["auto", "low", "medium", "high"]; setGfx(o[(o.indexOf(GFX.lvl) + 1) % o.length]); });
+{ let k = null; try { k = localStorage.getItem("llGfx"); } catch (e) {} setGfx(k || "auto", true); }
 function gfxApply(pr) { pixelRatio = Math.round(clamp(pr, GFX.minPR, GFX.maxPR) * 100) / 100; resize(); GFX.skip = 1; GFX.good = 0; }
 function gfxTick(now) {
   const dtR = (now - GFX.last) / 1000; GFX.last = now;
@@ -11936,13 +11969,13 @@ function gfxTick(now) {
   if (avg > GFX.base * 1.25 || slowF > 0.12) {            // dropping frames: back off (one hitchy window alone is ignored)
     GFX.good = 0; if (++GFX.bad < 2 && avg < GFX.base * 1.6) return; GFX.bad = 0; GFX.ceilT = now + 40000 * 2 ** Math.min(GFX.fails++, 4);
     if (GFX.hiShadow) { setShadowRes(false); GFX.ceil = pixelRatio; GFX.skip = 1; return; }
-    if (pixelRatio <= GFX.minPR + 0.01 && GFX.post) { GFX.post = 0; GFX.skip = 1; return; }   // last resort: AO and light shafts off
+    if (pixelRatio <= GFX.minPR + 0.01 && GFX.post && !GFX.L.keep) { GFX.post = 0; GFX.skip = 1; return; }   // last resort: AO and light shafts off
     GFX.ceil = pixelRatio - 0.05; if (pixelRatio > GFX.minPR) gfxApply(pixelRatio - (avg > GFX.base * 1.6 ? 0.25 : 0.1));
   } else if (avg < GFX.base * 1.06 && slowF < 0.025) { GFX.bad = 0;    // smooth: try a notch sharper after a smooth window
     if (++GFX.good < 1) return;
     if (now > GFX.ceilT) GFX.ceil = 9;
     if (pixelRatio < GFX.maxPR - 0.01 && pixelRatio + 0.05 <= GFX.ceil) gfxApply(Math.min(pixelRatio + 0.15, GFX.ceil));
-    else if (!GFX.hiShadow && GFX.canHiShadow && pixelRatio >= Math.min(GFX.maxPR, GFX.ceil) - 0.11 && now > GFX.ceilT) { setShadowRes(true); GFX.skip = 1; GFX.good = 0; }
+    else if (GFX.L.hi && !GFX.hiShadow && GFX.canHiShadow && pixelRatio >= Math.min(GFX.maxPR, GFX.ceil) - 0.11 && now > GFX.ceilT) { setShadowRes(true); GFX.skip = 1; GFX.good = 0; }
   } else { GFX.good = 0; GFX.bad = 0; }
 }
 function loop(now) {
