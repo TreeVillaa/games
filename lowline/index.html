@@ -92,6 +92,12 @@
   #tSwap { width: auto; height: 44px; padding: 0 12px; border-radius: 12px; font-size: 13px; right: calc(max(22px, env(safe-area-inset-right)) + 14px); bottom: calc(max(34px, env(safe-area-inset-bottom)) + 188px); }
   #tTac { width: auto; height: 38px; padding: 0 12px; border-radius: 12px; font-size: 12px; right: calc(max(22px, env(safe-area-inset-right)) + 150px); bottom: calc(max(34px, env(safe-area-inset-bottom)) + 246px); }
   body:not(.hastac) #tTac, body.holstered #tTac { display: none !important; }
+  #snz { position: fixed; left: calc(max(22px, env(safe-area-inset-left)) + 4px); top: 96px; display: none; gap: 8px; align-items: center; z-index: 30; }
+  body.snz #snz { display: flex; }
+  #snz .zb { width: 48px; height: 44px; border-radius: 12px; background: rgba(14,14,16,.72); border: 1.5px solid rgba(255,70,55,.55); color: #fff;
+    font: 700 24px/1 ui-monospace, monospace; display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #snz .zb.down { background: rgba(200,40,30,.75); }
+  #snzL { min-width: 46px; text-align: center; color: #ff5a48; font: 700 16px/1 ui-monospace, monospace; letter-spacing: 1px; text-shadow: 0 0 6px rgba(0,0,0,.8); }
   #tHol { width: auto; height: 44px; padding: 0 12px; border-radius: 12px; font-size: 13px; right: calc(max(22px, env(safe-area-inset-right)) + 14px); bottom: calc(max(34px, env(safe-area-inset-bottom)) + 240px); }
   #tGren { width: 58px; height: 58px; font-size: 12px; right: calc(max(22px, env(safe-area-inset-right)) + 118px); bottom: calc(max(26px, env(safe-area-inset-bottom)) + 158px); background: rgba(60,80,40,.45); border-color: rgba(200,230,150,.55); }
   #tKnife { width: auto; height: 40px; padding: 0 10px; border-radius: 12px; font-size: 12px; right: calc(max(22px, env(safe-area-inset-right)) + 186px); bottom: calc(max(26px, env(safe-area-inset-bottom)) + 214px); }
@@ -408,6 +414,7 @@ i.ico { font-style: normal; }
   <div class="tb" id="tReload" data-ico="reload"></div>
   <div class="tb" id="tSwap" data-ico="swap">AK</div>
   <div class="tb" id="tHol" data-ico="holster">DRAW</div>
+  <div id="snz"><div class="zb" id="snzOut">&minus;</div><div id="snzL">6&times;</div><div class="zb" id="snzIn">+</div></div>
   <div class="tb" id="tTac">LIGHT</div>
   <div class="tb" id="tCancel" data-ico="close"></div>
   <div class="tb" id="tType">SWAT</div>
@@ -436,7 +443,7 @@ i.ico { font-style: normal; }
   <button class="btn alt" id="dieBtn2" data-ico="skull">DIE TO NPCs: OFF</button>
   <button class="btn alt" id="blurBtn2" data-ico="eye">FACE BLUR: ON</button><button class="btn alt" id="autoBtn2" data-ico="aim">AUTO AIM: OFF</button></div>
   <div class="hint"><i class="ico" data-ico="touch"></i> Touch: left side moves, drag right side to look, <b>FIRE</b>, <b>AIM</b>, <b>KNIFE</b> slash, <b>R</b> reload, <b>DRAW</b>/<b>HOLSTER</b> your gun, <b><i class="ico" data-ico="swap"></i></b> switch gun, <b><i class="ico" data-ico="leanl"></i><i class="ico" data-ico="leanr"></i></b> lean, <b>SPRINT</b> (push the stick forward), <b>NPC</b> to place people</div>
-  <div class="hint"><i class="ico" data-ico="pad"></i> Controller: left stick move, right stick look, <b>A</b>/<b>RT</b> shoot, <b>LT</b> aim, <b>X</b> reload, <b>B</b> switch pistol / rifle (hold <b>B</b> to throw a grenade, <b>View</b> to change grenade type), <b>LB</b>/<b>RB</b> lean, click <b>L3</b> sprint (standing still: crouch), <b>Y</b> jump, hold <b>X</b> light / laser, <b>Y</b> place NPC (<b>X</b> while placing: SWAT / soldier), tap <b>R3</b> knife, hold <b>R3</b> draw / holster, hold <b>View</b> clear, <b>Start</b> pause. Press <b>A</b> to start.</div>
+  <div class="hint"><i class="ico" data-ico="pad"></i> Controller: left stick move, right stick look, <b>A</b>/<b>RT</b> shoot, <b>LT</b> aim, <b>X</b> reload, <b>B</b> switch pistol / rifle (hold <b>B</b> to throw a grenade, <b>View</b> to change grenade type), <b>LB</b>/<b>RB</b> lean, click <b>L3</b> sprint (standing still: crouch), <b>Y</b> jump, hold <b>X</b> light / laser, <b>D-pad &uarr;&darr;</b> sniper zoom, <b>Y</b> place NPC (<b>X</b> while placing: SWAT / soldier), tap <b>R3</b> knife, hold <b>R3</b> draw / holster, hold <b>View</b> clear, <b>Start</b> pause. Press <b>A</b> to start.</div>
   <div class="hint"><i class="ico" data-ico="keys"></i> Keyboard: WASD, mouse, click shoot (hold for full auto on the AK), right-click aim, R reload, H draw / holster, 1/2 or wheel switch gun, Shift sprint, Q/E lean, F place NPC, C clear, hold G grenade (aim to lob it underhand), V or 3–6 grenade type, Z knife</div>
 </div>
 
@@ -5780,7 +5787,13 @@ function pvHit(n, z, hp, dir, part, weak) {
   const by = PVP_SHOOTER || PVP.me;
   if (by && by !== P.E && by.team === P.E.team) return true;   // no friendly fire
   if (PVP.phase !== "live") return true;
-  const k = z.kind, dmg = (k === "head" ? 120 : k === "chest" || k === "stomach" ? rr(34, 38) : k === "shoulder" ? 30 : rr(22, 26)) * (weak ? 0.5 : 1);
+  const k = z.kind;
+  if (sniperRound() && !weak) {
+    P.lastBy = by; P.lastPart = k; P.hurtT = timeNow;
+    if (k === "leg" || k === "foot") { P.hp = Math.min(P.hp, 25); return false; }   // the NPC's own leg wound: down, bleeding out
+    P.hp = 0; P.kill = true; return false;
+  }
+  const dmg = (k === "head" ? 120 : k === "chest" || k === "stomach" ? rr(34, 38) : k === "shoulder" ? 30 : rr(22, 26)) * (weak ? 0.5 : 1);
   P.hp -= dmg; P.hurtT = timeNow; P.lastBy = by; P.lastPart = k; if (!P.cov) P.covChk = 0;
   if (by && P.E && !(P.tgt && P.vis)) { P.alertE = by; P.alertT = timeNow; }
   if (P.hp > 0) { try { n.joltHit(k, z.side || 1); } catch (e) {} if (Math.random() < 0.5) n.scream(0.5); return true; }
@@ -8033,10 +8046,11 @@ class NPC {
     if (z.kind === "leg" || z.kind === "foot") this.legHits = (this.legHits || 0) + 1;
     if (z.kind === "head" && !this.fountainDue && !this.fountain) this.fountainDue = true;   // face / neck: an artery goes
     const ch = 0, bH = this.bodyHits || 0;
-    const lethal = (this.pv && this.pv.kill) || z.kind === "head" || (this.plateHits || 0) >= 3 || bH >= 2 || (!armor && torso && bH === 1 && z.kind !== "shoulder" && Math.random() < 0.5);
+    const snp = sniperRound(), snTorso = torso || z.kind === "neck" || z.kind === "pelvis";
+    const lethal = (this.pv && this.pv.kill) || z.kind === "head" || (snp && snTorso) || (this.plateHits || 0) >= 3 || bH >= 2 || (!armor && torso && bH === 1 && z.kind !== "shoulder" && Math.random() < 0.5);
     if (this.alive && !lethal && (z.kind === "leg" || z.kind === "foot")) {   // off his feet, bleeding
       this.react = null; this.buckle = null; this.downInfo = { side: z.side || 1, a: z.a, b: z.b, wt: z.wt };
-      this.bleedOut = timeNow + rr(16, 26); this.goDown("leg"); this.joltHit("leg", z.side || 1); return;
+      this.bleedOut = timeNow + (snp ? rr(9, 14) : rr(16, 26)); this.goDown("leg"); this.joltHit("leg", z.side || 1); return;
     }
     if (!this.alive) {
       if (this.hurt && !lethal) {   // down and hurt, still hanging on
@@ -9228,7 +9242,7 @@ const EYE = 1.68;
 const W = { holstered: true, holK: 1, cap: 17, mag: 17, slideLocked: false, reloading: false, rT: 0, rEmpty: false, magDropped: false, magShown: false, inserted: false, released: false,
   last: -1, aim: 0, aimHeld: false, aimToggle: false, slideT: 1, flashT: 1, wisp: 0, wispT: 0, trigT: 1,
   trigHeld: false, padTrig: false, burst: 0, bloom: 0, sw: null, rack: -1, boltT: -1, scoped: false };
-function scopeSens() { return cur && cur.scope ? lerp(1, 0.25, W.aim) : cur && cur.zoom < 0.8 ? lerp(1, Math.max(0.3, cur.zoom * 1.05), W.aim) : 1; }   // slower look through a scope (or a magnified sight)   // slower look through a scope
+function scopeSens() { return cur && cur.scope ? lerp(1, 0.25 * clamp(cur.zoom / 0.18, 0.4, 1.6), W.aim) : cur && cur.zoom < 0.8 ? lerp(1, Math.max(0.3, cur.zoom * 1.05), W.aim) : 1; }   // slower look through a scope (or a magnified sight)   // slower look through a scope
 const lean = { x: 0, v: 0, last: 0 }; let touchLean = 0;
 let sprintLatch = false, sprintIdle = 0, sprintArmed = 0, sprintRan = false;
 function setSprintLatch(v) { sprintLatch = v; sprintArmed = 0; sprintIdle = 0; sprintRan = false; const el = document.getElementById("tSprint"); if (el) el.classList.toggle("on", v); }
@@ -9413,6 +9427,7 @@ function fire(auto) {
     smoke.spawn(_v.copy(_mz).addScaledVector(_d, rr(0.05, 0.25)), _w, rr(0.06, 0.09), rr(0.5, 0.9), rr(1.2, 2.2), rr(0.12, 0.2), 0.25, 2.8);
   }
   // the bullet (a shotgun: nine pellets in a cone, ~2.6 cm per metre)
+  PLAYER_ROUND = { id: cur.id, t: timeNow };
   W.bloom = Math.min(cur.bloomMax, W.bloom + cur.bloomAdd);
   const spread = lerp(cur.spread * (attLaserOn() ? 0.6 : 1), cur.adsSpread ?? 0.0012, W.aim) + W.bloom + Math.min(player.vel.length() * 0.002, 0.01) + (vmS.run || 0) * 0.055;
   const meshes = []; for (const n of npcs) n.root.traverse(o => { if (o.isMesh && o.userData.npc && !o.userData.decal) meshes.push(o); });
@@ -9452,13 +9467,17 @@ function fire(auto) {
 }
 // a round lands on a person (weak: it came through a wall first - a small wound, no kill)
 let lastShot = null;
+// the round the player just fired (which gun): a sniper's .308 puts a man down with one round in the head or the body, armour or not
+let PLAYER_ROUND = null;
+const sniperRound = () => !!(PLAYER_ROUND && PLAYER_ROUND.id === "msr" && PLAYER_ROUND.t === timeNow && SHOT_BY === "player");
 function shootNPC(h, o, d, weak) {
   const npc = h.object.userData.npc, part = h.object.userData.part, wasAlive = npc.alive, wasDown = !npc.alive;
   if (npc.pv && npc.alive && pvFriendly(npc)) return;
   const sh = solSurface(npc, o, d), fd = npc.fountainDue;
-  lastShot = { part, armor: !!(sh && sh.armor), mesh: sh ? sh.object.type : null };
-  npc.hit(h.point, d, part, weak, !!(sh && sh.armor));
-  if (sh && sh.armor) {                                    // stopped by the vest / helmet: no wound, no blood - a puff of fibre and a smack
+  const arm = !!(sh && sh.armor) && !(sniperRound() && !weak);   // a .308 goes through the plate and the helmet
+  lastShot = { part, armor: arm, mesh: sh ? sh.object.type : null };
+  npc.hit(h.point, d, part, weak, arm);
+  if (arm) {                                    // stopped by the vest / helmet: no wound, no blood - a puff of fibre and a smack
     if (!fd) npc.fountainDue = false;
     for (let i = 0; i < 4; i++) dust.spawn(sh.point, _w.set(rr(-0.5, 0.5), rr(0.2, 0.9), rr(-0.5, 0.5)).addScaledVector(d, -0.8), 0.02, rr(0.15, 0.3), rr(0.4, 0.8), 0.3, 0.1, 2);
     SFX.thud(clamp(5 / (h.distance + 2), 0.2, 0.8)); updateNpcCount(); return;
@@ -9662,7 +9681,7 @@ canvas.addEventListener("mousedown", e => {
   if (e.button === 2) W.aimHeld = true;
 });
 window.addEventListener("mouseup", e => { if (e.button === 2) W.aimHeld = false; if (e.button === 0) W.trigHeld = false; });
-canvas.addEventListener("wheel", e => { if (state === "play" && Math.abs(e.deltaY) > 2) switchWeapon(); }, { passive: true });
+canvas.addEventListener("wheel", e => { if (state === "play" && Math.abs(e.deltaY) > 2) { if (snzOn()) snzSet(e.deltaY < 0 ? 1 : -1); else switchWeapon(); } }, { passive: true });
 canvas.addEventListener("contextmenu", e => e.preventDefault());
 document.addEventListener("mousemove", e => {
   if (document.pointerLockElement !== canvas || state !== "play") return;
@@ -9700,6 +9719,17 @@ const endPtr = e => {
   if (e.pointerId === fireDragId) fireDragId = null;
 };
 window.addEventListener("pointerup", endPtr); window.addEventListener("pointercancel", endPtr);
+const SNZ = { mags: [3, 6, 10, 16], i: 1 };
+const snzOn = () => !!(state === "play" && cur && cur.id === "msr" && W.scoped);
+function snzSet(d) {
+  const n = clamp(SNZ.i + d, 0, SNZ.mags.length - 1); if (n === SNZ.i) return;
+  SNZ.i = n; try { SFX.click(d > 0 ? 2900 : 2200, 0.22); } catch (e) {}
+  $("snzL").textContent = SNZ.mags[n] + "\u00d7";
+}
+function snzTick() {
+  const w = WEAPONS.find(x => x.id === "msr"); if (w) w.zoom = 1.08 / SNZ.mags[SNZ.i];
+  document.body.classList.toggle("snz", snzOn());
+}
 function tbtn(id, down, up) {
   const el = $(id);
   el.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); initAudio(); el.classList.add("down"); try { el.setPointerCapture?.(e.pointerId); } catch (_) {} down && down(); });
@@ -9715,6 +9745,7 @@ setAutoAim(autoAim);
 tbtn("tSwap", () => switchWeapon());
 tbtn("tHol", () => toggleHolster());
 tbtn("tTac", () => attTacToggle());
+tbtn("snzIn", () => snzSet(1)); tbtn("snzOut", () => snzSet(-1));
 
 tbtn("tAim", () => { W.aimToggle = !W.aimToggle; $("tAim").classList.toggle("on", W.aimToggle); });
 tbtn("tReload", () => startReload());
@@ -9752,7 +9783,7 @@ function pollPad(dt) {
   const b = i => !!(gp.buttons[i] && (gp.buttons[i].pressed || gp.buttons[i].value > 0.5));
   const pressed = i => b(i) && !padPrev[i];
   const out = { mx: dz(gp.axes[0] || 0), my: dz(gp.axes[1] || 0), lx: dz(gp.axes[2] || 0), ly: dz(gp.axes[3] || 0), aim: b(6), lean: 0 };
-  if (b(14)) out.mx = -1; if (b(15)) out.mx = 1; if (b(12)) out.my = -1; if (b(13)) out.my = 1;
+  if (b(14)) out.mx = -1; if (b(15)) out.mx = 1; if (b(12) && !snzOn()) out.my = -1; if (b(13) && !snzOn()) out.my = 1;
   if (state === "menu" || state === "pause" || state === "dead" || state === "missions" || state === "maps" || state === "mend" || state === "online" || state === "vote" || state === "pvpEnd") {
     if (pressed(12)) setFocus(menuFocus - 1);
     if (pressed(13)) setFocus(menuFocus + 1);
@@ -9778,6 +9809,7 @@ function pollPad(dt) {
     if (pressed(2)) { if (placing) cycleSpawnType(); else if (document.body.classList.contains("hastac")) pollPad.xT = performance.now(); else startReload(); }
     if (b(2) && pollPad.xT > 0 && performance.now() - pollPad.xT > 380) { pollPad.xT = 0; attTacToggle(); }   // hold X: light / laser
     if (!b(2) && padPrev[2] && pollPad.xT > 0) { pollPad.xT = 0; startReload(); }                             // tap X: reload
+    if (snzOn()) { if (pressed(12)) snzSet(1); if (pressed(13)) snzSet(-1); }
     if (pressed(3) && !ctxKind && SHD.up && SHD.kind === 2) shStrobe();
     else if (pressed(3)) { if (ctxKind) ctxAction(); else if (placing) placeNPC(); else { doJump(); pollPad.yT = performance.now(); } }
     if (b(3) && pollPad.yT > 0 && performance.now() - pollPad.yT > 450) { pollPad.yT = 0; if (!MISSION && !PVP.on && !placing) setPlacing(true); } if (!b(3)) pollPad.yT = 0;
@@ -11875,7 +11907,7 @@ function render() {
   if (state === "loadout" && loScene) { postMat.uniforms.uTime.value = timeNow; postMat.uniforms.uFx.value = fx ? 1 : 0; loRender(); return; }
   updateFaceCensor();
   postMat.uniforms.uTime.value = timeNow; postMat.uniforms.uFx.value = fx ? 1 : 0;
-  gfxFrame(); skyOccTick(); attTick();
+  gfxFrame(); skyOccTick(); attTick(); snzTick();
   renderer.setRenderTarget(rt); renderer.render(scene, camera);
   const now = performance.now(), dtR = render.last ? Math.min(0.1, (now - render.last) / 1000) : 0; render.last = now;
   postPasses(dtR); postMat.uniforms.uEvMax.value = 5.5; scopeTick(dtR);
