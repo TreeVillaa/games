@@ -11491,6 +11491,7 @@ function attFrame(ow, oh, iw, ih, depth, ir, icy) {   // a hood seen from the fr
   s.holes.push(hole);
   const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: 0.0006, bevelSize: 0.0005, bevelSegments: 1, curveSegments: 6 }); g.translate(0, 0, -depth / 2); return g;
 }
+const ATT_MASK = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, side: THREE.DoubleSide });
 function attMesh(geo, mat, x = 0, y = 0, z = 0, par) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.userData.att = 1; if (par) par.add(m); return m; }
 function attDisk(r, mat, x, y, z, par, back) { const g = new THREE.CircleGeometry(r, 24); if (back) g.rotateY(Math.PI); return attMesh(g, mat, x, y, z, par); }
 
@@ -11526,14 +11527,17 @@ function attOptic(kind, hc) {
     const base = Math.max(0.012, hc - 0.016);
     attMesh(attRBox(0.03, base, 0.052, 0.002), M.ano, 0, base / 2, 0.004, g);
     for (const dz of [-0.012, 0.02]) { attMesh(new THREE.BoxGeometry(0.006, 0.012, 0.011), M.ano, -0.0175, 0.006, dz, g); attMesh(new THREE.CylinderGeometry(0.004, 0.004, 0.006, 14).rotateZ(Math.PI / 2), M.steel, -0.0215, 0.006, dz, g); }
-    attMesh(attRBox(0.034, 0.03, 0.058, 0.007), M.ano, 0, hc, 0.004, g);
-    attMesh(attLathe([[0.0, -0.025], [0.0165, -0.025], [0.0185, -0.032], [0.0185, -0.05], [0.0172, -0.052], [0.0148, -0.052], [0.0148, -0.049]]), M.ano, 0, hc, 0, g);
+    // the body, the closed objective bell and the glass stand in the sight line: they are hidden while you look through it
+    attMesh(attRBox(0.034, 0.03, 0.058, 0.007), M.ano, 0, hc, 0.004, g).userData.thru = 1;
+    attMesh(attLathe([[0.0, -0.025], [0.0165, -0.025], [0.0185, -0.032], [0.0185, -0.05], [0.0172, -0.052], [0.0148, -0.052], [0.0148, -0.049]]), M.ano, 0, hc, 0, g).userData.thru = 1;
     attMesh(attLathe([[0.0148, 0.033], [0.0165, 0.033], [0.0165, 0.05], [0.0158, 0.056], [0.0128, 0.056], [0.0128, 0.052]]), M.ano, 0, hc, 0, g);
     attMesh(attLathe([[0.0168, 0.037], [0.0172, 0.037], [0.0172, 0.047], [0.0168, 0.047]], 40), M.rub, 0, hc, 0, g);   // rubber eye guard
-    attMesh(new THREE.CylinderGeometry(0.0065, 0.0068, 0.009, 20), M.ano, 0, hc + 0.0195, 0.004, g);
+    attMesh(new THREE.CylinderGeometry(0.0065, 0.0068, 0.009, 20), M.ano, 0, hc + 0.0195, 0.004, g).userData.thru = 1;
     attMesh(new THREE.CylinderGeometry(0.0065, 0.0068, 0.009, 20).rotateZ(-Math.PI / 2), M.ano, 0.0215, hc, 0.004, g);
-    attMesh(new THREE.BoxGeometry(0.012, 0.004, 0.022), M.dark, 0, hc + 0.0155, -0.012, g);                    // fibre-optic window
-    attDisk(0.0148, M.coat, 0, hc, -0.049, g); attDisk(0.0128, M.glass, 0, hc, 0.052, g, true);
+    attMesh(new THREE.BoxGeometry(0.012, 0.004, 0.022), M.dark, 0, hc + 0.0155, -0.012, g).userData.thru = 1;                    // fibre-optic window
+    attDisk(0.0148, M.coat, 0, hc, -0.049, g).userData.thru = 1; attDisk(0.0128, M.glass, 0, hc, 0.052, g, true).userData.thru = 1;
+    // the eyepiece mask: drawn after the world and before the gun, it keeps the gun's own parts out of the magnified view
+    const mk = attDisk(0.0128, ATT_MASK, 0, hc, 0.0526, g, true); mk.userData.mask = 1; mk.renderOrder = 1; mk.visible = false; mk.castShadow = false;
     return { g, win: new V3(0, hc, 0), rw: 0.012 };
   }
   // "rmr": a pistol's slide red dot: a plate, a sloped hood with the window, the emitter housing behind it
@@ -11838,8 +11842,21 @@ function attTick() {
       G.localToWorld(_atA.copy(A.opt.win)); camera.worldToLocal(_atA);
       if (Math.abs(_atA.y) < 0.06 && Math.abs(_atA.x) < 0.04) { const v = new V3(-_atA.x * 0.9, -_atA.y * 0.9, (-_atA.z - (ATT_EYE[A.c.opt] || -_atA.z)) * 0.9); w.ads.add(v); ATT.adj = ATT.adj || {}; const kk = w.id + A.c.opt; ATT.adj[kk] = (ATT.adj[kk] || new V3()).add(v); if (v.length() < 0.0004) A.cal = 99; } }
   } else if (A && W.aim < 0.5) A.calT = 0;
+  // looking through the prism: its solid body and glass would fill the eyepiece, so they go once you're aimed in
+  const thru = !!(A && A.opt && A.c.opt === "prism" && state === "play" && W.aim > 0.55 && vm.visible);
+  if (thru !== ATT.thru) attThru(thru, A);
   // pistols: the slide red dot rides the slide
   if (A && A.opt && !w.rifle && w.slide) A.opt.g.position.z = A.opt.base.z + (w.slide.position.z || 0);
+}
+// in and out of the prism's eyepiece: the mask comes on, and everything else held in view is
+// drawn after it (so only the world shows through the glass)
+function attThru(on, A) {
+  ATT.thru = on;
+  if (ATT.thruL) { for (const m of ATT.thruL) m.renderOrder = 0; ATT.thruL = null; }
+  for (const id in ATT.cfg) { const o = ATT.cfg[id].opt; if (o) o.g.traverse(m => { if (m.userData.mask) m.visible = false; }); }
+  if (!on) return;
+  A.opt.g.traverse(m => { if (m.userData.mask) m.visible = true; });
+  ATT.thruL = []; vm.traverse(m => { if ((m.isMesh || m.isSkinnedMesh) && m.renderOrder === 0 && !m.userData.mask) { m.renderOrder = 2; ATT.thruL.push(m); } });
 }
 // a copy of the parts for the loadout preview
 function attPreview(kind, model) {
