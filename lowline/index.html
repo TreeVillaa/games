@@ -12441,6 +12441,7 @@ const clockEl = $("clock"), recEl = $("recDot");
 const startDate = new Date(); let clockShown = "";
 function pad2(n) { return String(n).padStart(2, "0"); }
 
+const SPR_R = [0.0, -0.03, 0.02, -0.25, 0.85, 0.2], SPR_P = [0.0, -0.03, 0.03, 0.25, 0.3, 0.15];   // running pose: x, y, z, then pitch, turn, roll
 function step(dt) {
   timeNow += dt;
   const gp = pollPad(dt);
@@ -12462,22 +12463,24 @@ function step(dt) {
       if (my > -0.3 || ml < 0.3) { sprintIdle += dt; if ((W.sprinting || sprintRan) && sprintIdle > 0.3 || sprintArmed > 3 && !sprintRan) setSprintLatch(false); }
       else { sprintIdle = 0; sprintRan = true; }
     }
-    const sprint = (keys.ShiftLeft || keys.ShiftRight || sprintLatch) && my < -0.3 && !W.reloading && SHD.k < 0.5;
+    const aimNow = !!(W.aimHeld || W.aimToggle || gp.aim), aimHit = aimNow && !W.aimWas; W.aimWas = aimNow;
+    if (aimHit && W.sprinting) { setSprintLatch(false); W.noRun = true; } if (!aimNow || !(keys.ShiftLeft || keys.ShiftRight)) W.noRun = false;   // aiming breaks you out of a run
+    const sprint = !W.noRun && (keys.ShiftLeft || keys.ShiftRight || sprintLatch) && my < -0.3 && !W.reloading && SHD.k < 0.5;
     W.sprinting = sprint && ml > 0.3;
     if (W.sprinting && crouchOn) setCrouch(false);
     plCrouch += ((crouchOn ? 1 : 0) - plCrouch) * Math.min(1, dt * 10);
     vmS.run = lerp(vmS.run || 0, W.sprinting ? 1 : 0, 1 - Math.exp(-dt * 6));
     // a full run with ~15 kg of plates, mags and a rifle: it takes a few strides to get up to speed, and it tires you
-    plSprK = clamp(plSprK + (W.sprinting && !life.down ? dt / 0.9 : -dt / 0.45), 0, 1);
+    plSprK = clamp(plSprK + (W.sprinting && !life.down ? dt / 0.4 : -dt / 0.25), 0, 1);
     plExert = clamp(plExert + (W.sprinting ? dt * 0.09 : -dt * 0.05), 0, 1);
-    const speed = (life.down ? 3.3 : lerp(3.0, 6.0, smooth(plSprK))) * (1 - 0.48 * plCrouch) * lerp(1, 0.75, W.aim) * (1 - 0.4 * Math.abs(lean.x)) * (life.down ? 0.55 : 1) * (SHD.k > 0.5 ? 0.82 : 1);   // leg wound: a limp, no sprinting
+    const speed = (life.down ? 3.3 : lerp(3.9 * (1 - 0.1 * Math.abs(mx) / Math.max(1, Math.hypot(mx, my))) * (my > 0.2 ? 0.82 : 1), 6.3, smooth(plSprK))) * (1 - 0.48 * plCrouch) * lerp(1, 0.6, W.aim) * (1 - 0.4 * Math.abs(lean.x)) * (life.down ? 0.55 : 1) * (SHD.k > 0.5 ? 0.82 : 1);   // leg wound: a limp, no sprinting
     const fx_ = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
     const tvx = (rx * mx - fx_ * my) * speed, tvz = (rz * mx - fz * my) * speed;
     if (!ROY.air) { // the weight carries: pushing off is limited, braking is firmer but never instant, a turn at a run swings wide; little control in the air
       const dvx = tvx - player.vel.x, dvz = tvz - player.vel.z, dl = Math.hypot(dvx, dvz), tl = Math.hypot(tvx, tvz), cl = Math.hypot(player.vel.x, player.vel.z);
       const inAir = Math.abs(player.vy || 0) > 0.01, gain = tl > cl + 0.05;
-      const amax = (gain ? 8 - 2.5 * plSprK : 10.5) * (inAir ? 0.25 : 1) * (life.down ? 0.7 : 1);
-      const stp = Math.min(dl * (1 - Math.exp(-dt * 7)), amax * dt);
+      const amax = (gain ? 30 - 12 * plSprK : 34 - 12 * plSprK) * (inAir ? 0.25 : 1) * (life.down ? 0.7 : 1);
+      const stp = Math.min(dl * (1 - Math.exp(-dt * 13)), amax * dt);
       if (dl > 1e-5) { player.vel.x += dvx / dl * stp; player.vel.z += dvz / dl * stp; }
       // a hard stop out of a run: the last foot plants, the body pitches over it and the rifle swings forward
       if (!gain && cl > 4.2 && tl < 1.5 && plPlanted === false && !inAir) { plPlanted = true; SFX.step(1.1, 1); SFX.cloth(0.7); vmS.vStepY -= 0.1; vmS.vStepP -= 0.09; vmS.pv.z -= 0.22; vmS.pv.y -= 0.06; vmS.rv.x -= 0.5; }
@@ -12500,7 +12503,8 @@ function step(dt) {
     if (!ROY.air) collidePlayer(player.pos, 0.3, dt);
     { const air = Math.abs(player.vy || 0) > 0.01; if (player.wasAir && !air) { SFX.step && SFX.step(0.8); SFX.cloth(0.4); vmS.pv.y -= 0.09; rec.vKick += 0.6; } player.wasAir = air; }
     const sp = Math.hypot(player.vel.x, player.vel.z);
-    player.bob += Math.PI * (1.55 + 0.23 * sp) * dt * clamp(sp / 0.6, 0, 1);   // cadence: ~2.2 steps/s walking, ~2.9 at a full run (long, heavy strides) player.bobAmt = lerp(player.bobAmt, clamp(sp / 3.3, 0, 1.4), Math.min(1, dt * 8));
+    player.bob += Math.PI * (1.55 + 0.23 * sp) * dt * clamp(sp / 0.6, 0, 1);   // cadence: ~2.4 steps/s walking, ~3 at a full run
+    player.bobAmt = lerp(player.bobAmt, clamp(sp / 3.9, 0, 1.15), Math.min(1, dt * 9));
     // aim
     W.holK = clamp(W.holK + (W.holstered ? dt / (cur.holT || 0.38) : -dt / (cur.drawT || 0.38)), 0, 1);
     GR.aimIn = !!(W.aimHeld || W.aimToggle || gp.aim);
@@ -12537,7 +12541,7 @@ function step(dt) {
   const tr = rec.trauma * rec.trauma;
 
   // camera
-  const bobA = player.bobAmt * (1 - W.aim * 0.7);
+  const bobA = player.bobAmt * (1 - W.aim * 0.75) * 0.6;
   camera.position.set(player.pos.x + Math.cos(player.yaw) * Math.sin(player.bob) * 0.022 * bobA, player.pos.y + EYE + Math.abs(Math.sin(player.bob)) * 0.045 * bobA - 0.02 * bobA, player.pos.z - Math.sin(player.yaw) * Math.sin(player.bob) * 0.022 * bobA);
   const shx = (Math.sin(timeNow * 71) + Math.sin(timeNow * 43.7)) * 0.5 * tr * 0.026, shy = (Math.sin(timeNow * 63.3) + Math.sin(timeNow * 37.1)) * 0.5 * tr * 0.026;
   const rEnd = cur.rEnd(W.rEmpty), rEnv = W.reloading ? smooth(W.rT / 0.35) * smooth((rEnd - W.rT) / 0.4) : 0;
@@ -12552,7 +12556,7 @@ function step(dt) {
     camera.position.x += Math.cos(player.yaw) * sb * 0.028 * rk; camera.position.z -= Math.sin(player.yaw) * sb * 0.028 * rk;
     const kit = (Math.sin(timeNow * 23.1) + Math.sin(timeNow * 37.7 + 1) * 0.6 + Math.sin(timeNow * 53.3 + 2) * 0.3) * 0.0015 * rk;
     camera.rotation.x += -0.03 * rk + Math.sin(ph * 2 + 0.6) * 0.011 * rk + kit;
-    camera.rotation.y += sb * 0.011 * rk; camera.rotation.z += sb * 0.017 * rk + kit * 0.6;
+    camera.rotation.y += sb * 0.009 * rk; camera.rotation.z += sb * 0.011 * rk + kit * 0.6;
     const ex = plExert * (1 - 0.5 * plSprK), bp = timeNow * (1.3 + plExert * 1.5);
     camera.rotation.x += Math.sin(bp) * 0.007 * ex; camera.position.y += Math.sin(bp) * 0.007 * ex; }
   camera.position.x += Math.cos(player.yaw) * Math.sin(lth) * LL; camera.position.z -= Math.sin(player.yaw) * Math.sin(lth) * LL;
@@ -12634,6 +12638,9 @@ function step(dt) {
   const rCant = cur.rifle && W.reloading ? smooth(W.rT / 0.3) * smooth((cur.rEnd(W.rEmpty) - W.rT) / 0.35) : 0, cantK = 1 - 0.9 * rCant;
   _w.x += cur.hipRot.x * (1 - a) + cur.adsRot.x * a; _w.y += cur.hipRot.y * (1 - a) + cur.adsRot.y * a; _w.z += cur.adsRot.z * a;   // rifles held upright at the hip (the owner asked for the cant to come off)
   if (cur.rifle) { const h = (1 - a) * (1 - 0.9 * rCant); _hp.x += 0.055 * h; _hp.y -= 0.012 * h; _w.y += 0.07 * h; _w.z += 0.04 * h; }   // a touch right, muzzle angled in to the middle, so you see the side of it
+  {   // running: the gun comes across the chest and rocks with your arms; firing or stopping brings it straight back up
+    const Q = cur.rifle ? SPR_R : SPR_P, sw = Math.sin(player.bob) * sp_, up = Math.sin(player.bob * 2) * sp_;
+    _hp.x += Q[0] * sp_ + sw * 0.012; _hp.y += Q[1] * sp_ + up * 0.006; _hp.z += Q[2] * sp_; _w.x += Q[3] * sp_ + up * 0.03; _w.y += Q[4] * sp_ + sw * 0.05; _w.z += Q[5] * sp_ + sw * 0.05; }
   _hp.x += cur.sprint[0] * sp_; _w.x += cur.sprint[1] * sp_; _w.y += cur.sprint[2] * sp_; _w.z += cur.sprint[3] * sp_;
   // weapon switch: the gun drops out of view, the other one swings up
   let swd = 0;
@@ -12669,8 +12676,8 @@ function step(dt) {
   // footsteps on the steel
   const sb = Math.sin(player.bob);
   if (state === "play" && (sb > 0) !== (vmS.lastStep > 0) && player.bobAmt > 0.25) {
-    SFX.step(clamp(player.bobAmt, 0.3, 1.2), smooth(plSprK));
-    vmS.vStepY -= 0.09 * player.bobAmt * (1 - a * 0.3); vmS.vStepP -= 0.05 * player.bobAmt * (1 - a * 0.3);   // heel strike jolts the chest camera
+    SFX.step(clamp(player.bobAmt, 0.3, 1.2) * (1 - 0.55 * plCrouch) * (1 - 0.35 * a), smooth(plSprK));   // aiming or crouched you place your feet
+    vmS.vStepY -= 0.05 * player.bobAmt * (1 - a * 0.7); vmS.vStepP -= 0.026 * player.bobAmt * (1 - a * 0.7);   // heel strike jolts the chest camera
   }
   vmS.vStepY += (-220 * vmS.stepY - 20 * vmS.vStepY) * dt; vmS.stepY += vmS.vStepY * dt;
   vmS.vStepP += (-200 * vmS.stepPitch - 18 * vmS.vStepP) * dt; vmS.stepPitch += vmS.vStepP * dt;
