@@ -31,6 +31,7 @@
   #osd .rec.off { opacity: .15; }
   body.playing #osd { display: block; }
   #scopeOv { position: fixed; left: 0; top: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; display: none; }
+  body.safe #hurtVig { background: radial-gradient(ellipse at center, rgba(0,0,0,0) 45%, rgba(0,0,0,.5) 80%, rgba(0,0,0,.85) 100%); }
   #hurtVig { position: fixed; inset: 0; z-index: 5; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, rgba(120,0,0,0) 45%, rgba(150,0,0,.55) 80%, rgba(90,0,0,.9) 100%); }
   #hp { position: fixed; z-index: 6; display: none; left: max(18px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom)); width: 150px; height: 8px;
     border-radius: 5px; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.35); overflow: hidden; }
@@ -92,9 +93,9 @@
   #tSwap { width: auto; height: 44px; padding: 0 12px; border-radius: 12px; font-size: 13px; right: calc(max(22px, env(safe-area-inset-right)) + 14px); bottom: calc(max(34px, env(safe-area-inset-bottom)) + 188px); }
   #tTac { width: auto; height: 38px; padding: 0 12px; border-radius: 12px; font-size: 12px; right: calc(max(22px, env(safe-area-inset-right)) + 150px); bottom: calc(max(34px, env(safe-area-inset-bottom)) + 246px); }
   body:not(.hastac) #tTac, body.holstered #tTac { display: none !important; }
-  #snz { position: fixed; left: calc(max(22px, env(safe-area-inset-left)) + 4px); top: 96px; display: none; gap: 8px; align-items: center; z-index: 30; }
+  #snz { position: fixed; left: calc(max(22px, env(safe-area-inset-left)) + 4px); top: 96px; display: none; gap: 8px; align-items: center; z-index: 30; pointer-events: auto; touch-action: none; padding: 8px; margin: -8px; }
   body.snz #snz { display: flex; }
-  #snz .zb { width: 48px; height: 44px; border-radius: 12px; background: rgba(14,14,16,.72); border: 1.5px solid rgba(255,70,55,.55); color: #fff;
+  #snz .zb { width: 60px; height: 54px; pointer-events: auto; border-radius: 12px; background: rgba(14,14,16,.72); border: 1.5px solid rgba(255,70,55,.55); color: #fff;
     font: 700 24px/1 ui-monospace, monospace; display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none; }
   #snz .zb.down { background: rgba(200,40,30,.75); }
   #snzL { min-width: 46px; text-align: center; color: #ff5a48; font: 700 16px/1 ui-monospace, monospace; letter-spacing: 1px; text-shadow: 0 0 6px rgba(0,0,0,.8); }
@@ -442,6 +443,7 @@ i.ico { font-style: normal; }
   <button class="btn alt" id="loBtn2" data-ico="loadout">LOADOUT</button>
   <button class="btn alt" id="dieBtn2" data-ico="skull">DIE TO NPCs: OFF</button>
   <button class="btn alt" id="gfxBtn2" data-ico="lens">GRAPHICS: AUTO</button>
+  <button class="btn alt" id="safeBtn2" data-ico="shield">SAFE MODE: OFF</button>
   <button class="btn alt" id="blurBtn2" data-ico="eye">FACE BLUR: ON</button><button class="btn alt" id="autoBtn2" data-ico="aim">AUTO AIM: OFF</button></div>
   <div class="hint"><i class="ico" data-ico="touch"></i> Touch: left side moves, drag right side to look, <b>FIRE</b>, <b>AIM</b>, <b>KNIFE</b> slash, <b>R</b> reload, <b>DRAW</b>/<b>HOLSTER</b> your gun, <b><i class="ico" data-ico="swap"></i></b> switch gun, <b><i class="ico" data-ico="leanl"></i><i class="ico" data-ico="leanr"></i></b> lean, <b>SPRINT</b> (push the stick forward), <b>NPC</b> to place people</div>
   <div class="hint"><i class="ico" data-ico="pad"></i> Controller: left stick move, right stick look, <b>A</b>/<b>RT</b> shoot, <b>LT</b> aim, <b>X</b> reload, <b>B</b> switch pistol / rifle (hold <b>B</b> to throw a grenade, <b>View</b> to change grenade type), <b>LB</b>/<b>RB</b> lean, click <b>L3</b> sprint (standing still: crouch), <b>Y</b> jump, hold <b>X</b> light / laser, <b>D-pad &uarr;&darr;</b> sniper zoom, <b>Y</b> place NPC (<b>X</b> while placing: SWAT / soldier), tap <b>R3</b> knife, hold <b>R3</b> draw / holster, hold <b>View</b> clear, <b>Start</b> pause. Press <b>A</b> to start.</div>
@@ -505,6 +507,7 @@ i.ico { font-style: normal; }
   <button class="btn alt" id="mainMenuBtn" data-ico="menu">MAIN MENU</button>
     <button class="btn alt" id="dieBtn" data-ico="skull">DIE TO NPCs: OFF</button>
   <button class="btn alt" id="gfxBtn" data-ico="lens">GRAPHICS: AUTO</button>
+  <button class="btn alt" id="safeBtn" data-ico="shield">SAFE MODE: OFF</button>
   <button class="btn alt" id="fxBtn" data-ico="lens">BODYCAM LENS: ON</button>
   <button class="btn alt" id="fovBtn" data-ico="eye">FIELD OF VIEW: EXTRA WIDE</button>
   <button class="btn alt" id="blurBtn" data-ico="eye">FACE BLUR: ON</button><button class="btn alt" id="autoBtn" data-ico="aim">AUTO AIM: OFF</button>
@@ -1430,7 +1433,7 @@ const SFX = {
   slideRelease() { const id = cur && cur.id; foley(REC_FOLEY.gSlide ? "gSlide" : id === "m9" ? "m9Slide" : id === "p08" ? "p08Toggle" : "gSlide", 1.1, 0.2, id === "de" ? 0.88 : id === "m9" ? 0.95 : id === "p08" ? 1.06 : 1); },
   tink(v, big, id) { foley(id === "m870" ? "hull12" : (id === "m4" || id === "m4c" || id === "hk416" || id === "bren2") ? "case556" : big ? "case762" : "case9", 0.55 * v, 0.06, v < 0.35 ? 1.06 : 1); },
   magDrop(v = 1, ak, id) { if (recRl(id)) return; foley((id === "m4" || id === "m4c" || id === "hk416" || id === "bren2") ? "m4MagDrop" : ak ? "akMagDrop" : "gMagDrop", 0.9 * v, 0.1, id === "mp5" ? 1.12 : id === "m9" || id === "p08" ? 1.15 : 1); },
-  flesh(v = 1) { if (!AC) return; const t = AC.currentTime; nz(t, 0.09, "lowpass", 1100, 200, 0.5 * v, 1); tone(t, 0.07, 120, 60, 0.4 * v); },
+  flesh(v = 1) { if (SAFE) return this.thud(0.6 * v); if (!AC) return; const t = AC.currentTime; nz(t, 0.09, "lowpass", 1100, 200, 0.5 * v, 1); tone(t, 0.07, 120, 60, 0.4 * v); },
   thud(v) { if (!AC) return; const t = AC.currentTime; nz(t, 0.18, "lowpass", 380, 90, 0.5 * v, 1); tone(t, 0.12, 90, 45, 0.35 * v); },
   ping(v) { if (!AC) return; const t = AC.currentTime; nz(t, 0.05, "highpass", 3000, 3000, 0.2 * v, 1); tone(t, 0.18, rr(2000, 2800), 1500, 0.05 * v, "triangle"); },
   place() { if (!AC) return; const t = AC.currentTime; tone(t, 0.08, 660, 660, 0.08); tone(t + 0.07, 0.1, 990, 990, 0.07); },
@@ -1732,7 +1735,19 @@ const GORE = (() => {
 })();
 const _gjd = new THREE.Vector3();
 // the round goes in along d: the big jet leaves across the line of fire, where it can be seen, a second follows the round out of the back
+let SAFE = false;
+function setSafe(on, first) {
+  SAFE = !!on; document.body.classList.toggle("safe", SAFE);
+  for (const id of ["safeBtn", "safeBtn2"]) $(id).textContent = "SAFE MODE: " + (SAFE ? "ON" : "OFF");
+  if (!first) try { localStorage.setItem("llSafe", SAFE ? "1" : "0"); } catch (e) {}
+  if (!SAFE) return;
+  bloodPools.clear(); bloodSplats.clear(); wallBlood.clear(); stopFountains(); GORE.m.visible = false;   // and whatever is already there goes
+  for (const s of splashes) s.m.visible = false;
+  for (const P of [bloodDrops, bloodMist]) for (const it of P.items) { it.alive = false; it.s.visible = false; }
+  for (const n of npcs) { disposeWounds(n); n.fountainDue = false; if (!n.alive) n.safeDead = true; }
+}
 function goreHit(p, d, part, weak) {
+  if (SAFE) return;
   const s = Math.random() < 0.5 ? -1 : 1, k = weak ? 0.5 : 1;
   GORE.jet(p, _gjd.set(-d.z * s * rr(0.7, 1) + d.x * 0.35, part === "head" ? rr(0.35, 0.75) : rr(0.08, 0.45), d.x * s * rr(0.7, 1) + d.z * 0.35), rr(1, 1.2) * k);
   GORE.jet(p, _gjd.set(d.x, d.y + rr(0.05, 0.3), d.z), rr(0.6, 0.8) * k, 0.12);
@@ -8291,12 +8306,13 @@ class NPC {
     }
     this.place(); this.placeGuns();
     // one pool, only once someone has died and bled out: it gathers under their worst wound
+    if (SAFE && !this.alive) this.safeDead = true;   // stays clean even if safe mode is switched off later
     // shot in the face or neck: once he's down, the blood fountains up from the neck
-    if (!this.alive && this.fountainDue && !this.fountain && this.deadT > 0.8 && this.p[P.N * 3 + 1] < 0.45 * this.s) {
+    if (!this.safeDead && !this.alive && this.fountainDue && !this.fountain && this.deadT > 0.8 && this.p[P.N * 3 + 1] < 0.45 * this.s) {
       this.get(P.N, _sv); this.fountain = spawnFountain(_sv.x, supportAt(_sv.x, _sv.z, 0, _sv.y + 0.05), _sv.z, 0.2 * this.s); this.fountain.who = this;   // from the neck, on the floor he lies on: about 50 cm at its strongest
     }
     if (this.fountain && this.fountain.who === this) { this.get(P.N, _sv); const fy = supportAt(_sv.x, _sv.z, 0, _sv.y + 0.05); this.fountain.m.position.set(_sv.x, fy, _sv.z); this.fountain.lift.value = (clamp(_sv.y - fy, 0, 0.3) + 0.05) / this.fountain.m.scale.y; }   // it stays with the body, and leaves it at the height of the neck
-    if (!this.alive && !this.pool && this.deadT > 1.5) {
+    if (!this.safeDead && !this.alive && !this.pool && this.deadT > 1.5) {
       this.frame(); let px = this.origin.x + this.by.x * 0.2, pz = this.origin.z + this.by.z * 0.2;
       const ws = this.woundList || []; if (ws.length) { const w = ws.reduce((a, b) => b.R > a.R ? b : a); woundWorld(w, _sv); px = _sv.x; pz = _sv.z; }
       this.pool = bloodPools.spawn(px, pz, rr(0.85, 1.15), 0.1);
@@ -9586,6 +9602,11 @@ function shootNPC(h, o, d, weak) {
     for (let i = 0; i < 4; i++) dust.spawn(sh.point, _w.set(rr(-0.5, 0.5), rr(0.2, 0.9), rr(-0.5, 0.5)).addScaledVector(d, -0.8), 0.02, rr(0.15, 0.3), rr(0.4, 0.8), 0.3, 0.1, 2);
     SFX.thud(clamp(5 / (h.distance + 2), 0.2, 0.8)); updateNpcCount(); return;
   }
+  if (SAFE) {
+    npc.fountainDue = false; SFX.thud(clamp(6 / (h.distance + 2), 0.2, 0.9));
+    for (let i = 0; i < 5; i++) dust.spawn(h.point, _w.set(rr(-0.5, 0.5), rr(0.2, 0.9), rr(-0.5, 0.5)).addScaledVector(d, -0.8), 0.02, rr(0.15, 0.3), rr(0.4, 0.8), 0.35, 0.1, 2);
+    updateNpcCount(); return;
+  }
   if (sh && sh.face && npc.wounds < 12) { npc.wounds++; addBodyWound(npc, sh, weak ? rr(0.013, 0.017) : (part === "head" ? rr(0.02, 0.025) : rr(0.03, 0.04))); }   // blood soaks out where the round went in
   SFX.flesh(clamp(8 / (h.distance + 2), 0.3, 1) * (weak ? 0.6 : 1));
   updateNpcCount();
@@ -9852,6 +9873,7 @@ tbtn("tSwap", () => switchWeapon());
 tbtn("tHol", () => toggleHolster());
 tbtn("tTac", () => attTacToggle());
 tbtn("snzIn", () => snzSet(1)); tbtn("snzOut", () => snzSet(-1));
+$("snz").addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); });   // a near miss must not start the walk stick underneath
 
 tbtn("tAim", () => { W.aimToggle = !W.aimToggle; $("tAim").classList.toggle("on", W.aimToggle); });
 tbtn("tReload", () => startReload());
@@ -12093,6 +12115,8 @@ function gfxLevelTick() {   // every frame, before anything is drawn
   if (GFX.vegN !== VEG.all.length + VEG.leaf.length) { GFX.vegN = VEG.all.length + VEG.leaf.length; gfxShade(!!GFX.L.flat, !!GFX.L.dim); for (const im of VEG.all) im.count = Math.ceil(im.userData.full * GFX.L.veg); }   // (.visible belongs to the distance culling)
 }
 for (const id of ["gfxBtn", "gfxBtn2"]) $(id).addEventListener("click", () => { const o = ["auto", "low", "medium", "high"]; setGfx(o[(o.indexOf(GFX.lvl) + 1) % o.length]); });
+for (const id of ["safeBtn", "safeBtn2"]) $(id).addEventListener("click", () => setSafe(!SAFE));
+{ let k = null; try { k = localStorage.getItem("llSafe"); } catch (e) {} setSafe(k === "1", true); }
 { let k = null; try { k = localStorage.getItem("llGfx"); } catch (e) {} setGfx(k || "auto", true); }
 function gfxApply(pr) { pixelRatio = Math.round(clamp(pr, GFX.minPR, GFX.maxPR) * 100) / 100; resize(); GFX.skip = 1; GFX.good = 0; }
 function gfxTick(now) {
