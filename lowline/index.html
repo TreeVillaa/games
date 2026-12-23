@@ -5967,7 +5967,7 @@ function pvSpawnBot(E, sp) {
   E.n = n; E.alive = true;
   n.pv = { E, hp: 100, tgt: null, vis: false, seenT: -99, lkp: new V3(), perT: rr(0, 0.2), reactT: 0, fireT: 0, burst: 0, mag: 30, reloadT: 0, strafe: 0, strafeT: 0,
     path: null, pi: 0, goal: null, goalT: 0, repath: 0, stuckT: 0, sx: n.pos.x, sz: n.pos.z, nudge: 0, nudgeA: 0, hurtT: -99, lastBy: null, alertE: null, alertT: -99, heardT: -99, pullT: 0, look: 0, zone: null, skill: rr(0.85, 1.15),
-    nades: { frag: 1, flash: Math.random() < 0.7 ? 1 : 0, smoke: Math.random() < 0.5 ? 1 : 0 }, nadeT: timeNow + rr(5, 12), nchk: 0, thr: null };
+    nades: { frag: 1, flash: Math.random() < 0.7 ? 1 : 0, smoke: Math.random() < 0.5 ? 1 : 0 }, nadeT: timeNow + rr(5, 12), nchk: 0, thr: null, drone: 1, droneT: timeNow + rr(6, 24) };   // one drone a life
   n.brain = pvBrain; n.acc = 2.6; n.turnR = 6.5; n.y0 = sp[3] || 0; if (n.writeTP) n.writeTP();
   pvSetGun(n, E.gun || (E.gun = Object.keys(PV_GUNS)[(Math.random() * 6) | 0]));
   n._pvM = []; n.root.traverse(x => { if (x.isMesh && x.userData.npc && !x.userData.decal) n._pvM.push(x); });
@@ -6123,13 +6123,14 @@ function pvBrain(n, dt) {
     const k = clamp((ai.blind - timeNow) / 3, 0.3, 1) * 0.9; out.mx = Math.sin(ai.blindDir || 0) * k; out.mz = Math.cos(ai.blindDir || 0) * k;
     ai.tgt.set(n.pos.x + Math.sin(n.yaw) * 3, y + 0.6, n.pos.z + Math.cos(n.yaw) * 3); P.wantMove = false; return out; }
   if (P.thr) return pvThrowing(n, dt, out);
+  if (n.fly) { P.perT -= dt; if (P.perT <= 0) { P.perT = 0.25; pvPerceive(n); } if (BD.pilot(n, dt, out)) return out; }
   { const f = pvFragNear(n); if (f) {   // a live frag close by: get away from it
     const dx = n.pos.x - f.p.x, dz = n.pos.z - f.p.z, d = Math.hypot(dx, dz) || 1; let ax = dx / d, az = dz / d;
     if (!nvLine(n.pos.x, n.pos.z, y, n.pos.x + ax * 2, n.pos.z + az * 2, y)) { const sgn = Math.random() < 0.5 ? 1 : -1; const bx = -az * sgn, bz = ax * sgn; ax = bx; az = bz; }
     out.mx = ax * 5.4; out.mz = az * 5.4; out.yaw = Math.atan2(ax, az); P.wantMove = true; P.path = null; P.goal = null;
     ai.tgt.set(n.pos.x + ax * 6, y + 1.3, n.pos.z + az * 6); return out; } }
   P.perT -= dt; if (P.perT <= 0) { P.perT = rr(0.14, 0.24); pvPerceive(n); }
-  P.nchk -= dt; if (P.nchk <= 0) { P.nchk = rr(0.4, 0.7); if (pvNadeThink(n)) return pvThrowing(n, dt, out); }
+  P.nchk -= dt; if (P.nchk <= 0) { P.nchk = rr(0.4, 0.7); if (pvNadeThink(n)) return pvThrowing(n, dt, out); if (BD.think(n) && BD.pilot(n, dt, out)) return out; }
   if (P.tgt && !pvAlive(P.tgt)) { P.tgt = null; P.vis = false; }
   // unstick: not getting anywhere while trying to move -> new path and a shove sideways
   P.stuckT += dt;
@@ -9698,6 +9699,7 @@ class NPC {
       if (su.drop) { su.k = Math.min(1, su.k + dt / 0.8); ai.drawT = -1; ai.aimK = 0;   // a man with his hands up never goes for his pistol
         if (this.gState === "hand") this.dropGun("glock", new V3(dx / (dist || 1) * 0.35, 0, dz / (dist || 1) * 0.35)); }
     } else if (this.brain) { const o = this.brain(this, dt); mx = o.mx; mz = o.mz; wantYaw = o.yaw; aimGoal = o.aim;
+    } else if (this.fly) { ai.strafe = 0; ai.dest = null; ai.tgt.set(this.fly.p.x, 1.2, this.fly.p.z); wantYaw = Math.atan2(this.fly.p.x - this.pos.x, this.fly.p.z - this.pos.z); aimGoal = 0;   // both hands on the controls
     } else if (fight && ai.seeing) {   // contact: aim, fire, sidestep, and shout where you are to the others
       ai.alert += dt; ai.dest = null; ai.search = null; ai.curious = null; ai.holdT = rr(1.5, 3.2);
       ai.tgt.set(player.pos.x, player.pos.y + 1.35, player.pos.z);
@@ -10387,6 +10389,7 @@ function fire(auto) {
   ray.set(_o, _d); ray.far = 300;
   let o = _o, hits = ray.intersectObjects(meshes.concat(propMeshes), false), weak = false;
   let tg = _d.y < -1e-4 ? -o.y / _d.y : Infinity;
+  if (BD.live.length) { const q = BD.ray(_o, _d); if (q && q.d < Math.min(tg, hits.length ? hits[0].distance : Infinity)) { if (BD.live.includes(q.o)) BD.hit(q.o); continue; } }
   for (let pass = 0; pass < 2; pass++) {
     const h = hits.length && hits[0].distance < tg ? hits[0] : null;
     if (h && h.object.userData.prop) {   // wall / stairs / crate: chips, dust, a hole
@@ -10829,7 +10832,7 @@ function startGame() {
   if (!isTouch) canvas.requestPointerLock?.();
 }
 function pauseGame() {
-  if (state !== "play") return; DRN.quiet();
+  if (state !== "play") return; DRN.quiet(); BD.hush();
   state = "pause"; document.body.classList.remove("playing"); W.trigHeld = W.padTrig = false; $("pause").classList.remove("hidden"); setFocus(0);
   if (document.pointerLockElement) document.exitPointerLock?.();
 }
@@ -12107,7 +12110,7 @@ function step(dt) {
   camera.rotation.z -= lth * 0.45;
   if (state === "dead") life.deadT += dt;   // no fall: the feed has gone (see camLostTick)
   { const sc = !!cur.scope && W.aim > 0.93 && !W.reloading && state === "play"; if (sc !== !!W.scoped) { W.scoped = sc; $("scopeOv").style.display = sc ? "block" : "none"; if (sc) { const pr = cur.scope === "prism"; SCP.kind = pr ? "prism" : "mil"; SCP.R = pr ? 0.4 : 0.46; SCP.out = pr ? 0.62 : 0.28; scopeDraw(); SCP.fade = 1; } } }
-  DRN.tick(dt);
+  DRN.tick(dt); BD.tick(dt);
   vm.visible = state !== "dead" && !W.scoped;
   updatePlayerBody(dt, lth);
   if (life.down) life.downT += dt;   // shot in the leg: you limp on it (no bleeding out)
@@ -15424,11 +15427,12 @@ DRN.seen = on => {
   else { for (const [m, k] of DRN.vis) { m.material = k; m.receiveShadow = false; } DRN.vis = null; }
 };
 // ---- four motors: a buzz that rises with the throttle (made up, no recording)
-DRN.sound = () => {
-  if (!AC || DRN.snd) return; const S = DRN.snd = { g: AC.createGain(), lp: AC.createBiquadFilter(), o: [] }; S.g.gain.value = 0; S.lp.type = "lowpass"; S.lp.frequency.value = 2200; S.lp.connect(S.g); S.g.connect(master);
+DRN.voice = pan => {
+  const S = { g: AC.createGain(), lp: AC.createBiquadFilter(), o: [] }; S.g.gain.value = 0; S.lp.type = "lowpass"; S.lp.frequency.value = 2200; S.lp.connect(S.g); S.pan = pan && AC.createStereoPanner ? AC.createStereoPanner() : null; if (S.pan) { S.g.connect(S.pan); S.pan.connect(master); } else S.g.connect(master);
   for (const [f, v, t] of [[142, 0.1, "sawtooth"], [146.5, 0.1, "sawtooth"], [151, 0.08, "sawtooth"], [155.8, 0.08, "sawtooth"], [437, 0.04, "sawtooth"], [446, 0.04, "square"], [1330, 0.012, "sine"], [1371, 0.012, "sine"]]) { const o = AC.createOscillator(), g = AC.createGain(); o.type = t; o.frequency.value = f; g.gain.value = v; o.connect(g); g.connect(S.lp); o.start(); S.o.push([o, f]); }
-  const n = AC.createBufferSource(), b = AC.createBiquadFilter(), g = AC.createGain(); n.buffer = noiseBuf; n.loop = true; b.type = "bandpass"; b.frequency.value = 2600; b.Q.value = 0.6; g.gain.value = 0.16; n.connect(b); b.connect(g); g.connect(S.lp); n.start();
+  const n = AC.createBufferSource(), b = AC.createBiquadFilter(), g = AC.createGain(); n.buffer = noiseBuf; n.loop = true; b.type = "bandpass"; b.frequency.value = 2600; b.Q.value = 0.6; g.gain.value = 0.16; n.connect(b); b.connect(g); g.connect(S.lp); n.start(); return S;
 };
+DRN.sound = () => { if (AC && !DRN.snd) DRN.snd = DRN.voice(); };
 DRN.mix = (v, k) => { const S = DRN.snd; if (!S) return; const t = AC.currentTime; S.g.gain.setTargetAtTime(v, t, 0.05); S.lp.frequency.setTargetAtTime(1500 + 2600 * k, t, 0.06); for (const [o, f] of S.o) o.frequency.setTargetAtTime(f * (0.72 + 0.62 * k), t, 0.06); };
 DRN.quiet = () => { if (DRN.snd) DRN.snd.g.gain.setTargetAtTime(0, AC.currentTime, 0.012); };
 DRN.hiss = (at, dur, v) => { if (!AC) return; const t = AC.currentTime + at, s = AC.createBufferSource(), b = AC.createBiquadFilter(), g = AC.createGain(); s.buffer = noiseBuf; s.loop = true; b.type = "bandpass"; b.frequency.value = 2700; b.Q.value = 0.5; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + 0.012); for (let i = 1; i < 7; i++) g.gain.setValueAtTime(v * (0.25 + Math.random() * 0.75), t + dur * i / 8); g.gain.linearRampToValueAtTime(0.0001, t + dur); s.connect(b); b.connect(g); g.connect(master); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05); };
@@ -15438,13 +15442,15 @@ DRN.crash = () => {
   if (DRN.phase !== "fly") return; DRN.phase = "lost"; DRN.t = 0; DRN.w.visible = false; DRN.quiet(); document.body.classList.add("drnend"); DRN.shown = false;
   const P = DRN.p.clone(), alive = npcs.filter(n => n.alive), sp = DRN.v.length(); DRN.back = DRN.v.clone().normalize(); if (sp < 0.5) DRN.back.set(-Math.sin(DRN.yaw), 0, -Math.cos(DRN.yaw));
   try { grFragBoom({ p: P.clone().setY(P.y - 0.1), type: "frag", kr: 4.4, by: PVP.on ? PVP.me : null }); } catch (e) { console.warn("frame error drone boom", e); }
-  boomFlash(P, 0xffa860, 3200, 0.26); for (let i = 0; i < 9; i++) grFire.spawn(P, _dT.set(rr(-1, 1), rr(-0.1, 1.2), rr(-1, 1)).normalize().multiplyScalar(rr(4, 10)), rr(0.5, 0.9), rr(2.4, 4), rr(0.2, 0.42), 1, 0, 5);
+  DRN.bang(P);
   DRN.hits = alive.filter(n => !n.alive).length; DRN.why = DRN.why || ""; DRN.gl = 1; DRN.hiss(0.1, 0.75, 0.5); DRN.beep(0.95, 1000, 0.12, 0.05); DRN.beep(1.2, 1000, 0.12, 0.05); DRN.cd = 6;
 };
+DRN.bang = P => { boomFlash(P, 0xffa860, 3200, 0.26); for (let i = 0; i < 9; i++) grFire.spawn(P, _dT.set(rr(-1, 1), rr(-0.1, 1.2), rr(-1, 1)).normalize().multiplyScalar(rr(4, 10)), rr(0.5, 0.9), rr(2.4, 4), rr(0.2, 0.42), 1, 0, 5); };
 DRN.tick = dt => {
   if (DRN.cd > 0) DRN.cd -= dt; DRN.gl = Math.max(0, DRN.gl - dt * 1.9); postMat.uniforms.uGl.value = DRN.gl; DRN.btn(dt);
+  if (DRN.phase || BD.live.length) DRN.m.userData.M.armed.emissiveIntensity = (timeNow * 2.6) % 1 < 0.4 ? 2.4 : 0.06;
   if (!DRN.phase) return; if (state === "pause") return; if (state !== "play") { DRN.stop(); postMat.uniforms.uGl.value = DRN.gl = 0; return; }
-  DRN.t += dt; const U = DRN.m.userData, blink = (timeNow * 2.6) % 1 < 0.4; U.M.armed.emissiveIntensity = blink ? 2.4 : 0.06;
+  DRN.t += dt;
   if (DRN.phase === "up") {   // it lifts off in front of you, turning so you see the bomb, then the picture switches to its camera
     const T = 2.1, k = clamp(DRN.t / T, 0, 1), s = smooth(clamp((k - 0.22) / 0.7, 0, 1)), y0 = Math.max(supportAt(DRN.p.x, DRN.p.z, 0.1, player.pos.y + 0.6), DRN.ground(DRN.p.x, DRN.p.z)) + 0.29; DRN.p.y = lerp(y0, DRN.y1, s); const g = clamp(DRN.t / 0.7, 0, 1); DRN.spin(dt, g); DRN.mix(0.5 * g, g * (0.5 + 0.35 * Math.sin(k * Math.PI)));
     DRN.w.position.copy(DRN.p); DRN.w.rotation.set(Math.sin(timeNow * 5) * 0.012 * g, DRN.yaw + (1 - smooth(k)) * 2.5, Math.sin(timeNow * 6.3) * 0.016 * g); DRN.pp = lerp(DRN.pp, k < 0.4 ? -0.7 : -0.16, 1 - Math.exp(-dt * 6)); player.pitch = DRN.pp;
@@ -15527,6 +15533,98 @@ DRN.card = t => {
   const S = $("drnS"); S.style.opacity = t > 0.45 && R() > 0.06 ? 1 : 0; S.style.color = DRN.hits ? "#ff5a4c" : "#d8d8d8"; S.textContent = DRN.hits ? (DRN.hits > 1 ? DRN.hits + " TARGETS DESTROYED" : "TARGET DESTROYED") : "DRONE DESTROYED";
 };
 DRN.build(); DRN.ui(); if (DRN.free()) DRN.n = 1;
+// ================================================================ THE OTHER SIDE'S BOMB DRONES: every bot carries one, and only gets another when it respawns
+const BD = { live: [], pool: [], next: 0, max: 2, snd: null, H: 7.5 };
+const _bA = new V3(), _bB = new V3(), _bC = new V3(), _bD = new V3();
+BD.ok = () => !MISSION && !ROY.on;
+BD.model = () => {
+  const f = BD.pool.find(m => !m.used); if (f) { f.used = true; return f; }
+  if (!BD.dm) { BD.dm = DRN.dm.clone(); BD.dm.opacity = 0.8; BD.gm = new THREE.SpriteMaterial({ map: canvasTex(64, (g, N) => { const q = g.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2); q.addColorStop(0, "rgba(255,90,60,1)"); q.addColorStop(0.25, "rgba(255,40,20,.55)"); q.addColorStop(1, "rgba(255,20,0,0)"); g.clearRect(0, 0, N, N); g.fillStyle = q; g.fillRect(0, 0, N, N); }), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }); }
+  const src = []; DRN.m.traverse(o => src.push(o)); const G = royClone(DRN.m), W0 = new THREE.Group(), M = { g: W0, used: true, props: [], small: [] }; let i = 0;
+  G.traverse(o => { const s = src[i++]; if (s.isMesh) { o.castShadow = s.castShadow; o.receiveShadow = false; if (s.material === DRN.dm) o.material = BD.dm; o.visible = !DRN.blades.includes(s); } else o.visible = true; if (DRN.m.userData.props.includes(s)) M.props.push([o, s.userData.dir]); if (DRN.m.userData.gimbals.includes(s)) M.small.push(o); });
+  M.glow = new THREE.Sprite(BD.gm); M.glow.position.set(0, -0.2, 0.18); M.glow.scale.setScalar(0.42); W0.add(G, M.glow); W0.rotation.order = "YXZ"; W0.visible = false; scene.add(W0); BD.pool.push(M); return M;
+};
+BD.at = (T, out) => T.me ? out.set(player.pos.x, player.pos.y + 1.15 - plStanceDrop * 0.7, player.pos.z) : out.set(T.n.pos.x, (T.n.y0 || 0) + 1.1, T.n.pos.z);
+const BD_ME = { me: true };   // you, on the open range
+BD.up = T => T.me ? state === "play" && (!PVP.on || PVP.me.alive) : !!(T.alive && T.n && T.n.alive);
+BD.foes = o => PVP.on ? PVP.ents.filter(E => pvEnemy(E, o.E) && BD.up(E)) : BD.up(BD_ME) ? [BD_ME] : [];
+BD.launch = (n, T) => {
+  const y = n.y0 || 0, a0 = Math.atan2(BD.at(T, _bA).x - n.pos.x, _bA.z - n.pos.z); _bB.set(n.pos.x, y + 1.2, n.pos.z);
+  for (const da of [0, 0.7, -0.7, 1.5, -1.5, 2.6]) {   // room in front, and open sky over it
+    const a = a0 + da, p = _bC.set(n.pos.x + Math.sin(a) * 1.1, y + 0.9, n.pos.z + Math.cos(a) * 1.1); if (segBlocked(_bB, p) || segBlocked(p, _bD.copy(p).setY(y + BD.H + 1))) continue;
+    let ok = true; for (const [x, z] of [[0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]]) if (segBlocked(_bA.set(p.x + x, p.y, p.z + z), _bD.set(p.x + x, y + BD.H + 1, p.z + z))) { ok = false; break; } if (!ok) continue;
+    const m = BD.model(), o = { m, n, E: n.pv ? n.pv.E : null, T, p: p.clone().setY(y + 0.3), v: new V3(), y0: y, t: 0, hp: 2.5, vis: false, scan: 0, lk: BD.at(T, new V3()), a: rr(0, TAU), yaw: a, seenT: -9, dive: 0 };
+    m.g.visible = true; m.g.position.copy(o.p); m.g.rotation.set(0, a + Math.PI, 0); BD.live.push(o); n.fly = o; BD.next = timeNow + rr(7, 13);
+    if (o.E && PVP.M.teams && o.E.team === PVP.me.team) pvFeedMsg(`<b style="color:#3f9dff">${o.E.name}</b> BOMB DRONE UP`); return o;
+  }
+  return null;
+};
+// a bot in a match: worth sending? someone it has seen or heard, or nothing going on and someone about to scout for
+BD.think = n => {
+  const P = n.pv; if (!P.drone || timeNow < P.droneT || timeNow < BD.next || BD.live.length >= BD.max || P.rl || n.down || !BD.ok()) return false;
+  if (P.vis) { pvPos(P.tgt, _qc); if (Math.hypot(_qc.x - n.pos.x, _qc.z - n.pos.z) < 24) return false; }   // too close: use the gun
+  let T = P.tgt && pvAlive(P.tgt) && timeNow - P.seenT < 8 ? P.tgt : null, bd = 60;
+  if (!T) for (const E of PVP.ents) { if (!pvEnemy(E, P.E) || !pvAlive(E)) continue; pvPos(E, _qc); const d = Math.hypot(_qc.x - n.pos.x, _qc.z - n.pos.z); if (d < bd && d > 14) { bd = d; T = E; } }
+  if (!T) return false; if (!BD.launch(n, T)) { P.droneT = timeNow + 2; return false; } P.drone--; return true;
+};
+BD.pilot = (n, dt, out) => {   // kneeling with the controls: can't fight. Someone right on top of them: they drop it and pick the gun up
+  const P = n.pv, o = n.fly, y = n.y0 || 0; if (P.vis && P.tgt && pvAlive(P.tgt)) { pvPos(P.tgt, _qc); if (Math.hypot(_qc.x - n.pos.x, _qc.z - n.pos.z) < 11) { o.lost = true; n.fly = null; return null; } }
+  out.yaw = Math.atan2(o.p.x - n.pos.x, o.p.z - n.pos.z); out.aim = 0; n.crT = 0.85; n.ai.tgt.set(o.p.x, y + 1.1, o.p.z); P.wantMove = false; P.path = null; P.goal = null; return out;
+};
+BD.boom = (o, by) => {
+  BD.drop(o); const p = o.p.clone(); try { grFragBoom({ p: p.clone().setY(p.y - 0.1), type: "frag", kr: 3.4, by: by || o.E }); } catch (e) { console.warn("frame error bot drone", e); }
+  DRN.bang(p);
+};
+BD.drop = o => { const i = BD.live.indexOf(o); if (i >= 0) BD.live.splice(i, 1); o.m.g.visible = false; o.m.used = false; if (o.n.fly === o) o.n.fly = null; };
+BD.clear = () => { for (const o of BD.live.slice()) BD.drop(o); };
+// your rounds: two or three hits bring one down, bomb and all
+BD.ray = (o, d) => { let best = null, bt = 200; for (const q of BD.live) { const t = _bA.subVectors(q.p, o).dot(d); if (t < 0.4 || t > bt) continue; const r = 0.36 + t * 0.003; if (_bB.copy(o).addScaledVector(d, t).distanceToSquared(_bC.copy(q.p).setY(q.p.y - 0.08)) < r * r) { bt = t; best = q; } } return best ? { o: best, d: bt } : null; };
+BD.hit = o => { o.hp -= cur.pellets ? 0.6 : cur.id === "msr" ? 3 : 1; spawnSparks(o.p, 14, _bA.set(0, 0.5, 0), 5); SFX.click && SFX.click(3200, 0.3); o.v.add(_bA.set(rr(-1.5, 1.5), rr(-0.5, 1), rr(-1.5, 1.5))); if (o.hp <= 0) { BD.boom(o, PVP.on ? PVP.me : null); if (PVP.on) pvFeedMsg("DRONE SHOT DOWN"); else toast("DRONE SHOT DOWN"); } };
+BD.fly = (o, dt) => {
+  o.t += dt; const n = o.n; if (!n.alive || n.fly !== o || n.ai && n.ai.blind > timeNow || o.t > 34) o.lost = true;   // its pilot is down (or flat battery): it drops out of the sky
+  if (o.lost) { if (n.fly === o) n.fly = null; o.v.y -= 9 * dt; o.v.x *= 1 - dt * 0.4; o.v.z *= 1 - dt * 0.4; o.sp = (o.sp || 0) + dt * 7; }
+  else {
+    o.scan -= dt; if (o.scan <= 0) { o.scan = 0.2; let bs = 48, b = null; for (const T of BD.foes(o)) { BD.at(T, _bA); const d = _bA.distanceTo(o.p) * (T === o.T ? 0.6 : 1); if (d < bs && !segBlocked(o.p, _bA) && !smokeBlocks(o.p, _bA)) { bs = d; b = T; } } o.vis = !!b; if (b) { o.T = b; o.seenT = timeNow; BD.at(b, o.lk); } else if (!BD.up(o.T)) { const F = BD.foes(o); if (F.length) { o.T = F[Math.random() * F.length | 0]; BD.at(o.T, o.lk); } } else if (timeNow - o.seenT > 5) BD.at(o.T, o.lk); }
+    const tp = o.vis && BD.up(o.T) ? BD.at(o.T, _bB) : _bB.copy(o.lk), dx = tp.x - o.p.x, dz = tp.z - o.p.z, h = Math.hypot(dx, dz) || 1, D = _bC; let k = 2.2;
+    if (o.t < 1.3) D.set(0, 1.4 * clamp((o.t - 0.5) * 2, 0, 1), 0);
+    else if (o.commit) { D.copy(o.commit).multiplyScalar(12); k = 6; }   // the last few metres: too late to steer, so a quick sidestep beats it
+    else if (h < 24 && (o.vis || o.dive > 0 && timeNow - o.seenT < 0.7)) { o.dive += dt; const tv = o.T.me ? player.vel : o.T.n.walkV; D.set(dx + tv.x * 0.25, tp.y - o.p.y, dz + tv.z * 0.25).normalize().multiplyScalar(Math.min(11.5, 5 + o.dive * 3.5)); k = 1.45; if (o.dive > 0.7 && Math.hypot(dx, tp.y - o.p.y, dz) < 8) o.commit = new V3(dx, tp.y - o.p.y - 0.3, dz).normalize(); }   // the run in: fast, but it turns wide, so you can jump out of its way
+    else { o.dive = 0; const top = Math.max(o.y0, tp.y - 1.1) + BD.H; let gx = tp.x, gz = tp.z; if (h < 13) { o.a += dt * 0.9; gx += Math.sin(o.a) * 9; gz += Math.cos(o.a) * 9; }   // no line to them yet: circle until there is
+      const ex = gx - o.p.x, ez = gz - o.p.z, e = Math.hypot(ex, ez) || 1, sp = Math.min(8, e * 1.5) * clamp((o.p.y - o.y0 - 2) / 3, 0, 1); D.set(ex / e * sp, clamp((top - o.p.y) * 1.2, -2.5, 4.5), ez / e * sp);
+      const L = 1.2 + Math.hypot(o.v.x, o.v.z) * 0.8; if (segBlocked(_bA.set(o.p.x, o.p.y - 0.4, o.p.z), _bD.set(o.p.x + ex / e * L, o.p.y - 0.4, o.p.z + ez / e * L))) { D.x = -ex / e * 0.6; D.z = -ez / e * 0.6; D.y = o.p.y < o.y0 + 30 ? 4.5 : 0; k = 4.5; } }
+    o.v.lerp(D, 1 - Math.exp(-dt * k));
+  }
+  const a = _bA.copy(o.p), b = _bB.copy(a).addScaledVector(o.v, dt), sp = o.v.length(), gy = 0.22; let hit = o.t > 1.3 || o.lost ? b.y < gy : false;
+  if (!hit && (o.t > 1.3 || o.lost) && segBlocked(a, _bD.copy(b).addScaledVector(o.v, sp > 0.1 ? 0.22 / sp : 0))) hit = true;
+  if (!hit) { o.p.copy(b); for (const T of BD.foes(o)) { const c = BD.at(T, _bC); if (Math.hypot(c.x - b.x, c.z - b.z) < 0.7 && Math.abs(c.y - b.y) < 1.2) { hit = true; break; } } }
+  if (!hit && DRN.phase === "fly" && (!o.E || pvEnemy(o.E, PVP.me)) && DRN.p.distanceTo(o.p) < 0.8) { DRN.crash(); hit = true; }   // the two of them meet
+  if (hit) { BD.boom(o); return; }
+  const fw = Math.hypot(o.v.x, o.v.z), want = o.dive || fw > 1 ? Math.atan2(o.v.x, o.v.z) : o.yaw; o.yaw += clamp(wrapA(want - o.yaw), -dt * 4, dt * 4); const g = o.m.g; g.position.copy(o.p); g.rotation.set(-clamp(fw * 0.03, 0, 0.4) - (o.dive ? 0.12 : 0), o.yaw + Math.PI + (o.sp || 0), o.lost ? Math.sin(o.t * 9) * 0.5 : Math.sin(o.t * 3.1) * 0.03);
+  for (const [q, d] of o.m.props) q.rotation.y += dt * 60 * d; const dc = camera.position.distanceTo(o.p); for (const s of o.m.small) s.visible = dc < 20; o.m.glow.visible = (timeNow * 2.6) % 1 < 0.4 || o.dive > 0;
+};
+BD.tick = dt => {
+  if (!BD.ok()) return; if (state === "pause") return;
+  if (BD.live.length && (PVP.on ? PVP.phase !== "live" : state !== "play" && state !== "dead")) BD.clear();
+  // the open range: whoever is after you may send his one drone
+  if (DRN.free() && state === "play" && BD.live.length < BD.max && timeNow > BD.next) { BD.sT = (BD.sT || 0) - dt; if (BD.sT <= 0) { BD.sT = 0.6; for (const n of npcs) { if (!n.alive || n.pv || n.droned || n.down || n.surr || n.arrest || n.ally || !n.ai || !n.ai.threat || n.ai.threatT > 20 || n.ai.blind > timeNow || !armedNpc(n)) { n.thrT0 = 0; continue; } if (!n.thrT0) { n.thrT0 = timeNow + rr(4, 9); continue; } const d = Math.hypot(n.pos.x - player.pos.x, n.pos.z - player.pos.z); if (timeNow < n.thrT0 || d < 9 || d > 70) continue; if (BD.launch(n, BD_ME)) { n.droned = true; break; } } } }
+  for (const o of BD.live.slice()) BD.fly(o, dt);
+  if (!PVP.on) for (const o of BD.live) if (o.n.fly === o && Math.hypot(o.n.pos.x - player.pos.x, o.n.pos.z - player.pos.z) < 7 && o.n.ai.seeing) o.n.fly = null;
+  BD.sound(); BD.warn();
+};
+BD.sound = () => {   // the nearest one's buzz: this is how you know
+  let best = null, bd = 70; for (const o of BD.live) { const d = o.p.distanceTo(camera.position); if (d < bd) { bd = d; best = o; } }
+  if (!best) { if (BD.snd && BD.on) { BD.on = false; BD.snd.g.gain.setTargetAtTime(0, AC.currentTime, 0.02); } return; } if (!AC) return;
+  if (!BD.snd) BD.snd = DRN.voice(true); BD.on = true; const t = AC.currentTime, k = clamp(0.45 + best.v.length() / 22 + (best.lost ? 0.35 : 0), 0, 1), S = BD.snd, r = _bA.subVectors(best.p, camera.position).normalize(), dop = 1 - clamp(best.v.dot(r) / 340, -0.05, 0.05);
+  S.g.gain.setTargetAtTime(0.75 * clamp(5 / (bd + 3) - 0.055, 0, 1) * (segBlocked(best.p, camera.position) ? 0.5 : 1), t, 0.06); S.lp.frequency.setTargetAtTime(700 + 3600 * clamp(1 - bd / 45, 0, 1), t, 0.06); for (const [o, f] of S.o) o.frequency.setTargetAtTime(f * (0.72 + 0.62 * k) * dop, t, 0.05); if (S.pan) S.pan.pan.setTargetAtTime(clamp(r.dot(_bB.set(1, 0, 0).applyQuaternion(camera.quaternion)), -1, 1) * 0.8, t, 0.05);
+};
+BD.hush = () => { if (BD.snd) BD.snd.g.gain.setTargetAtTime(0, AC.currentTime, 0.02); };
+BD.warn = () => {
+  let w = BD.w; if (!w) { w = BD.w = document.createElement("div"); w.id = "bdWarn"; w.style.cssText = "position:fixed;left:50%;top:31%;transform:translate(-50%,-50%);z-index:9;pointer-events:none;color:#ff4a36;font:800 14px/1.25 ui-monospace,Menlo,monospace;letter-spacing:2px;text-align:center;text-shadow:0 0 6px #000,0 1px 2px #000;white-space:nowrap;display:none"; document.body.appendChild(w); }
+  let b = null, bd = 30; if (state === "play" && !DRN.view) for (const o of BD.live) if (o.T.me && !o.lost && (o.vis || o.dive)) { const d = Math.hypot(o.p.x - player.pos.x, o.p.y - player.pos.y - 1, o.p.z - player.pos.z); if (d < bd) { bd = d; b = o; } }
+  if (!b) { if (w.style.display !== "none") w.style.display = "none"; return; }
+  const a = wrapA(Math.atan2(b.p.x - player.pos.x, b.p.z - player.pos.z) - player.yaw - Math.PI); w.style.display = "block"; w.style.opacity = b.dive && (timeNow * 6) % 1 < 0.4 ? 0.45 : 1; w.innerHTML = `<div style="font-size:28px;transform:rotate(${(-a).toFixed(2)}rad)">▲</div>DRONE ${bd.toFixed(0)}m<br>${b.dive ? "RUN / SHOOT" : "IT SEES YOU"}`;
+};
+if (BD.ok() && (PVP.on || DRN.free())) { for (let i = 0; i < BD.max; i++) BD.model(); for (const m of BD.pool) m.used = false; }
 function arrestTarget() {
   let best = null, bd = 1.9;
   for (const n of npcs) { if (!n.alive || !n.surr || n.arrest || !n.surr.drop) continue; const d = Math.hypot(n.pos.x - player.pos.x, n.pos.z - player.pos.z); if (d < bd && facing(n, 0.5)) { bd = d; best = n; } }
