@@ -13375,9 +13375,10 @@ function perfIn() {   // just before the picture is drawn
     for (const [m, sc, rad] of n._lp) { if (rad < tiny) { hide(m); continue; } const g = m.geometry, q = lodGet(g, lv, sc); if (q !== g) { S.push(m, g); m.geometry = q; } }
   }
   if (plShadow.group.visible) for (const m of PERF.sh === plShadow ? PERF.shp : (PERF.sh = plShadow, PERF.shp = lodParts(plShadow.group, plShadow.rig.K, []))) {   // your own shadow: only ever drawn into the shadow map
-    if (!m[0].userData.pf) { m[0].userData.pf = 1; m[0].onBeforeRender = perfNone; m[0].onAfterRender = perfAll; } const g = m[0].geometry, q = lodGet(g, 2, m[1]); if (q !== g) { S.push(m[0], g); m[0].geometry = q; } }
+    if (!m[0].userData.pf) { m[0].userData.pf = 1; m[0].onBeforeRender = perfNone; m[0].onAfterRender = perfAll; } const g = m[0].geometry, q = DRN.view ? g : lodGet(g, 2, m[1]); if (q !== g) { S.push(m[0], g); m[0].geometry = q; } }
 }
-let _pfR = 0; function perfNone(r, s, c, g) { _pfR = g.drawRange.count; g.drawRange.count = 0; } function perfAll(r, s, c, g) { g.drawRange.count = _pfR; }
+// (seen from your drone it wears its real materials, and is drawn)
+let _pfR = 0; function perfNone(r, s, c, g, mt) { _pfR = g.drawRange.count; if (mt === plBodyShadowMat) g.drawRange.count = 0; } function perfAll(r, s, c, g) { g.drawRange.count = _pfR; }
 function perfOut() {   // and straight after: everything back as it was
   const S = PERF.sw, H = PERF.hid; for (let i = 0; i < S.length; i += 2) S[i].geometry = S[i + 1]; for (const o of H) o.visible = true; S.length = H.length = 0;
   if (PERF.np !== propMeshes.length) { PERF.np = propMeshes.length; for (const m of propMeshes) bvhWant(m); }
@@ -14733,7 +14734,7 @@ function applyLoadout(boot) {
   } else {
     const mats = swatMats(LO.swUni, LO.gear).map(m => cached("plds" + m.uuid, () => { const c = m.clone(); c.side = THREE.DoubleSide; return c; }));
     plSol = buildSoldier({ rig: Object.assign({}, SWAT_RIG, { geo: { swat: PL_GEO } }), parts: { swat: mats } }, false);
-    plShadow = buildSoldier({ rig: SWAT_RIG, parts: { swat: [plBodyShadowMat, plBodyShadowMat, plBodyShadowMat] } }, false);
+    plShadow = buildSoldier({ rig: SWAT_RIG, parts: { swat: swatMats(LO.swUni, LO.gear) } }, false);   // (its real look is kept for the drone's view; below it becomes shadow only)
   }
   plSol.group.traverse(m => { if (m.isMesh) { m.castShadow = false; m.receiveShadow = true; if (m.material === VM_MAT.vest || m.material && m.material.side !== THREE.DoubleSide) {} } });
   plShadow.group.traverse(m => { if (m.isMesh) { m.userData.vis = m.material; m.material = Array.isArray(m.material) ? m.material.map(() => plBodyShadowMat) : plBodyShadowMat; m.castShadow = true; m.receiveShadow = false; } });
