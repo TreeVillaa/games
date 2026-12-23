@@ -576,17 +576,24 @@ const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, sample
 rt.depthTexture = new THREE.DepthTexture(4, 4);
 const postMat = new THREE.ShaderMaterial({
   uniforms: { tLum: { value: null }, tBloom: { value: null }, uBloom: { value: 1 }, uDR: { value: new THREE.Matrix3() }, uTanH: { value: new THREE.Vector2(1, 1) }, uMB: { value: 0 }, uGain: { value: 1 }, uExpo: { value: 1 }, uEvMax: { value: 5.5 },
-    uBang: { value: 0 }, uGhost: { value: 0 }, tGhost: { value: null }, uAO: { value: 1 }, uCamW: { value: new THREE.Matrix4() }, uSunUV: { value: new THREE.Vector2() }, uSunK: { value: 0 }, uSunW: { value: new THREE.Vector3(0, 1, 0) }, uFogC: { value: new THREE.Color() }, uMist: { value: 0.02 }, uFL: { value: 0 }, uFLd: { value: new THREE.Vector3(0.01, -0.012, -1).normalize() },
+    uGl: { value: 0 }, uBang: { value: 0 }, uGhost: { value: 0 }, tGhost: { value: null }, uAO: { value: 1 }, uCamW: { value: new THREE.Matrix4() }, uSunUV: { value: new THREE.Vector2() }, uSunK: { value: 0 }, uSunW: { value: new THREE.Vector3(0, 1, 0) }, uFogC: { value: new THREE.Color() }, uMist: { value: 0.02 }, uFL: { value: 0 }, uFLd: { value: new THREE.Vector3(0.01, -0.012, -1).normalize() },
     tDiffuse: { value: rt.texture }, uScope: { value: 0 }, uScR: { value: 0.46 }, uScOut: { value: 0.28 }, uScOff: { value: new THREE.Vector2() }, uScFade: { value: 0 }, uTime: { value: 0 }, uFx: { value: 1 }, uAspect: { value: 1 }, uK: { value: 0.2 }, uFaces: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uFaceN: { value: 0 }, uFaceD: { value: new Array(8).fill(0) }, uFaceW: { value: new Array(8).fill(0) }, tDepth: { value: rt.depthTexture }, uNear: { value: 0.02 }, uFar: { value: 1600 }, uFlash: { value: 0 }, uTexel: { value: new THREE.Vector2(1e-3, 1e-3) } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
   fragmentShader: `
-    uniform sampler2D tGhost; uniform float uBang, uGhost, uAO, uSunK, uMist, uFL; uniform mat4 uCamW; uniform vec2 uSunUV; uniform vec3 uSunW, uFogC, uFLd;
+    uniform sampler2D tGhost; uniform float uGl, uBang, uGhost, uAO, uSunK, uMist, uFL; uniform mat4 uCamW; uniform vec2 uSunUV; uniform vec3 uSunW, uFogC, uFLd;
     uniform sampler2D tLum, tBloom; uniform float uBloom, uMB, uGain, uExpo, uEvMax; uniform mat3 uDR; uniform vec2 uTanH;
     uniform float uScope, uScR, uScFade, uScOut; uniform vec2 uScOff;
     uniform sampler2D tDiffuse; uniform float uTime, uFx, uAspect, uK; uniform vec4 uFaces[8]; uniform int uFaceN; uniform float uFaceD[8]; uniform float uFaceW[8]; uniform sampler2D tDepth; uniform float uNear, uFar, uFlash; uniform vec2 uTexel; varying vec2 vUv;
     float rand(vec2 co){ vec3 p3 = fract(vec3(co.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }   // sin-free hash: no moire rings
     void main(){
-      vec2 c = vUv - 0.5;
+      // a video link breaking up: rows slip sideways, blocks go coarse, the picture rolls
+      vec2 gv = vUv;
+      if (uGl > 0.0) { float tb = mod(floor(uTime * 22.0), 997.0), row = floor(gv.y * mix(9.0, 46.0, rand(vec2(tb, 1.0))));
+        if (rand(vec2(row, tb)) < uGl * 0.6) gv.x += (rand(vec2(row, tb + 3.0)) - 0.5) * 0.42 * uGl;
+        if (rand(vec2(tb, 7.0)) < uGl * 0.22) gv.y += (rand(vec2(tb, 9.0)) - 0.5) * 0.5 * uGl;
+        if (rand(floor(gv * vec2(14.0, 8.0)) + tb * 0.37) < uGl * uGl * 0.4) gv = (floor(gv * vec2(56.0, 30.0)) + 0.5) / vec2(56.0, 30.0);
+        gv = fract(gv); }
+      vec2 c = gv - 0.5;
       float k = uK * uFx * (1.0 - uScope);   // no bodycam fisheye through the glass
       vec2 cc = vec2(c.x * uAspect, c.y);
       float r2 = dot(cc, cc);
@@ -597,6 +604,7 @@ const postMat = new THREE.ShaderMaterial({
       // the scope's lens: a touch of barrel distortion and colour fringing toward its rim
       vec2 scq = vec2(c.x * uAspect, c.y); float scr = length(scq) / uScR;
       if (uScope > 0.0 && scr < 1.0) { d *= 1.0 + 0.06 * scr * scr; ca = 0.007 * smoothstep(0.55, 1.0, scr); }
+      ca += uGl * uGl * 0.05;
       // bodycam face censor: a blurred band over the eyes and nose only (helmet, mouth, chin stay visible).
       // x,y = band centre uv; z,w = half-axis from the nose up to the eyes (aspect-corrected, y units); uFaceW = half width
       vec2 suv = 0.5 + d;
@@ -730,6 +738,8 @@ const postMat = new THREE.ShaderMaterial({
       gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114))), 0.14 * uFx);
       { vec3 g3 = clamp(gl_FragColor.rgb, 0.0, 1.0); gl_FragColor.rgb = mix(gl_FragColor.rgb, g3 * g3 * (3.0 - 2.0 * g3), 0.2); }   // a little more contrast, blacks a touch deeper
       // flashbang: the sensor (and your eyes) white out, then the last thing you saw stays burnt in, fading
+      if (uGl > 0.0) { float gt = mod(floor(uTime * 30.0), 991.0), gs = rand(floor(vUv * vec2(420.0, 240.0)) + gt); gl_FragColor.rgb *= 1.0 - (0.05 + 0.18 * uGl) * step(0.5, fract(vUv.y * 150.0)) * min(1.0, uGl * 12.0);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(gs), clamp(uGl * uGl * 0.55 + step(rand(vec2(floor(vUv.y * 70.0), gt)), uGl * 0.09) * 0.5, 0.0, 0.9)); }
       if (uGhost > 0.0) { vec3 gh = texture2D(tGhost, vUv).rgb; gl_FragColor.rgb = mix(gl_FragColor.rgb, min(vec3(1.0), gh * 1.5 + 0.12), uGhost); }
       gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), uBang);
     }`,
@@ -1009,6 +1019,7 @@ const bloodTex = bloodTexL(BLOOD_TEX.col, true), bloodAlpha = bloodTexL(BLOOD_TE
 const MAPS = ["sandbox", "house", "apartment", "school", "village", "house3", "mall", "docks", "city", "outpost", "rail", "island"], MAP_NAMES = { island: "THE ISLAND", sandbox: "SANDBOX", house: "HOUSE", apartment: "APARTMENT", school: "SCHOOL", village: "VILLAGE", house3: "BIG HOUSE", mall: "MALL", docks: "DOCKS", city: "DOWNTOWN", outpost: "OUTPOST", rail: "RAIL YARD" };
 const MAP = (() => { let m = null; try { m = new URLSearchParams(location.search).get("map") || localStorage.getItem("bcMap"); } catch (e) {} return MAPS.includes(m) ? m : "sandbox"; })();
 const PVMAP = ["village", "house3", "mall", "docks", "city", "outpost", "rail", "island"].includes(MAP);
+const DRN = { n: 0, cd: 0, gl: 0, phase: null, view: false, life: 45, mx: 0, my: 0, up: 0, bst: 0, p: new THREE.Vector3(), v: new THREE.Vector3() };   // the bomb drone
 const ROY = { on: MAP === "island", air: false };   // Warfare Royale (isle)
 // the weather: overcast and foggy - a low grey sky, soft shadowless light, haze that swallows the distance
 const WXP = { cloud: 1, dark: 0.15, night: 0, fog: 0.0062, fogC: [0.6, 0.63, 0.67], sun: 0.75, sunC: 0xe8ecf2, hemi: 1.05, env: 0.95 };
@@ -6274,6 +6285,7 @@ function pvpBoot() {
 }
 function pvPlacePlayer(sp) {
   if (state === "dead") { PVP.rev = true; respawn(); PVP.rev = false; }
+  DRN.stop(); DRN.n = 1; DRN.cd = 0;
   player.pos.set(sp[0], sp[3] || 0, sp[1]); player.yaw = sp[2] + Math.PI; player.pitch = 0; if (player.vel) player.vel.set(0, 0, 0); player.vy = 0;
   life.hp = 100; life.down = 0; life.safeUntil = 0; updateHP(); W.mag = W.cap; updateAmmo();
   if (W.holstered && state === "play") toggleHolster();
@@ -6952,9 +6964,9 @@ function royChest(x, y, z, yaw) {
   G.position.set(x, y, z); G.rotation.y = yaw; G.visible = false; scene.add(G); const c = Math.abs(Math.cos(yaw)) > 0.7; STATIC_PROPS.push({ x0: x - (c ? 0.62 : 0.35), x1: x + (c ? 0.62 : 0.35), z0: z - (c ? 0.35 : 0.62), z1: z + (c ? 0.35 : 0.62), top: y + 0.5, bot: y });
   const C = { x, y, z, G, L, st, gl, t: -1, taken: false, id: royPick(true) }; ROY.chests.push(C); return C;
 }
-const royLabel = id => (WEAPONS.find(w => w.id === id) || {}).label.split(" · ")[0];
+const royLabel = id => id === "drone" ? "BOMB DRONE" : (WEAPONS.find(w => w.id === id) || {}).label.split(" · ")[0];
 const royClone = o => { const kept = []; o.traverse(x => { kept.push([x, x.userData]); x.userData = {}; }); const c = o.clone(); for (const [x, u] of kept) x.userData = u; return c; };
-function royGunMesh(id) {   // a gun you can put anywhere: middle at the origin, muzzle -z
+function royGunMesh(id) { if (id === "drone") return DRN.clone();   // a gun you can put anywhere: middle at the origin, muzzle -z
   const G = new THREE.Group(), c = royClone(loGunModel(id)), b = new THREE.Box3(), q = new THREE.Box3(); c.position.set(0, 0, 0); c.updateMatrixWorld(true);
   c.traverse(o => { if (o.isMesh && o.visible) { o.geometry.computeBoundingBox(); b.union(q.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld)); } }); b.getCenter(c.position).negate(); G.add(c); G.userData.th = (b.max.x - b.min.x) / 2; G.userData.len = b.max.z - b.min.z; return G;
 }
@@ -6971,6 +6983,8 @@ function royScatter() {
   // chests: one for every second building or so, a handful through the hospital, a few out in the open
   const far = (x, z, d) => ROY.chests.every(c => Math.hypot(c.x - x, c.z - z) > d); for (const [b] of pvShuffle(put).slice(0, 34)) { const p = inB(b, 0.75); if (p && far(p[0], p[2], 7)) royChest(p[0], p[1], p[2], ((Math.random() * 4) | 0) * Math.PI / 2); }
   const outs = [[118, 46], [-62, 33], [-158, -146], [92, 150], [-226, 40], [170, 168], [-28, -92], [240, 60], [40, -190], [326, 61], [-138, 140], [22, 208], [-264, 128]]; for (const [ox, oz] of outs) for (let i = 0; i < 30; i++) { const x = ox + rr(-6, 6), z = oz + rr(-6, 6), y = supportAt(x, z, 0.1, 40); if (y < 26 && spot(x, z, y, 0.8)) { royChest(x, y - 0.03, z, Math.random() * TAU); break; } }
+  for (const [b] of pvShuffle(put.slice()).slice(0, 9)) { const p = inB(b, 0.6); if (p) royDrop("drone", p[0], p[1], p[2]); }
+  for (let i = 0, n = 0; i < 3000 && n < 9; i++) { const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * 300, x = Math.cos(a) * r, z = Math.sin(a) * r; if (!ISL.land(x, z, 14) || ISL.at(x, z) === 2) continue; const y = supportAt(x, z, 0.1, 40); if (y < 0.05 && spot(x, z, y, 0.7)) { royDrop("drone", x, y, z); n++; } }
   // guns lying about: indoors, and by the roads and paths
   for (const [b] of pvShuffle(put.concat(put))) { if (ROY.loot.length >= 74) break; const p = inB(b, 0.35); if (p) royDrop(royPick(), p[0], p[1], p[2]); }
   for (let i = 0; i < 4000 && ROY.loot.length < 104; i++) { const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * 320, x = Math.cos(a) * r, z = Math.sin(a) * r; if (!ISL.land(x, z, 14) || ISL.at(x, z) === 2) continue; if (!(ISL.at(x + 3, z) === 1 || ISL.at(x - 3, z) === 1 || ISL.at(x, z + 3) === 1 || Math.random() < 0.02)) continue; const y = supportAt(x, z, 0.1, 40); if (y < 0.05 && spot(x, z, y, 0.4)) royDrop(royPick(), x, y, z); }
@@ -6987,12 +7001,13 @@ function royGive(id, ammo) {
 ROY.ctx = () => {   // what's in reach: a chest to open, a gun to take
   ROY.near = null; if (state !== "play" || ROY.phase !== "ground") return null; let bd = 1e9, k = null; const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), see = (x, y, z, r) => { const dx = x - player.pos.x, dz = z - player.pos.z, d = Math.hypot(dx, dz); if (d > r || Math.abs(y - player.pos.y) > 1.2) return 1e9; const f = d < 0.4 ? 1 : (dx * fx + dz * fz) / d; return f < 0.2 ? 1e9 : d + (1 - f); };
   for (const c of ROY.chests) { if (c.taken) continue; const d = see(c.x, c.y, c.z, 2.1); if (d < bd) { if (c.t >= 0 && c.t < 1.5) continue; bd = d; ROY.near = c; k = c.t < 0 ? "roy:OPEN CHEST" : "roy:TAKE " + royLabel(c.id); } }
-  for (const g of ROY.loot) { const d = see(g.x, g.y, g.z, 1.9); if (d < bd) { bd = d; ROY.near = g; const w = WEAPONS.find(q => q.id === g.id); k = ROY.inv.includes(w) ? "roy:AMMO · " + royLabel(g.id) : (ROY.inv.length > 1 ? "roy:SWAP FOR " : "roy:PICK UP ") + royLabel(g.id); } }
+  for (const g of ROY.loot) { const d = see(g.x, g.y, g.z, 1.9); if (d < bd) { bd = d; ROY.near = g; const w = WEAPONS.find(q => q.id === g.id); k = g.id === "drone" ? "roy:PICK UP BOMB DRONE" : ROY.inv.includes(w) ? "roy:AMMO · " + royLabel(g.id) : (ROY.inv.length > 1 ? "roy:SWAP FOR " : "roy:PICK UP ") + royLabel(g.id); } }
   return k;
 };
 ROY.act = () => {
   const n = ROY.near; if (!n || state !== "play") return;
-  if (n.G) { if (n.t < 0) { n.t = 0; n.st.visible = n.gl.visible = true; royCreak(); return; } if (n.t < 1.5 || n.taken) return; if (royGive(n.id)) { n.taken = true; if (n.gun) n.gun.visible = false; const b = ["frag", "smoke", "flash"].filter(t => GR.count[t] !== undefined), t = b[(Math.random() * b.length) | 0]; if (t) { GR.count[t]++; GR.sel = t; grHud(); setTimeout(() => toast("+1 " + GR_T[t].label.toUpperCase()), 900); } life.hp = Math.min(100, life.hp + 25); updateHP(); } }
+  if (n.G) { if (n.t < 0) { n.t = 0; n.st.visible = n.gl.visible = true; royCreak(); return; } if (n.t < 1.5 || n.taken) return; if (royGive(n.id)) { n.taken = true; if (n.gun) n.gun.visible = false; const b = ["frag", "smoke", "flash"].filter(t => GR.count[t] !== undefined), t = b[(Math.random() * b.length) | 0]; if (t) { GR.count[t]++; GR.sel = t; grHud(); setTimeout(() => toast("+1 " + GR_T[t].label.toUpperCase()), 900); } life.hp = Math.min(100, life.hp + 25); updateHP(); if (Math.random() < 0.34) { DRN.n++; setTimeout(() => toast("+1 BOMB DRONE"), 2500); } } }
+  else if (n.id === "drone") { DRN.n++; ROY.loot.splice(ROY.loot.indexOf(n), 1); if (n.m) scene.remove(n.m); SFX.place && SFX.place(); toast("BOMB DRONE ×" + DRN.n); }
   else { const same = ROY.inv.some(w => w.id === n.id); if (royGive(n.id, n.ammo)) { ROY.loot.splice(ROY.loot.indexOf(n), 1); if (n.m) scene.remove(n.m); } }
 };
 // ---- sound: four big fans and the air tearing past. (If a recording named "c17" is among the sound clips, that plays instead.)
@@ -7136,9 +7151,9 @@ ROY.airTick = dt => {
 };
 function pvBan(t, s, d, c) { if (!$("pvBan")) { pvUI(); } pvBanner(t, s, d, c); }
 function royLootTick(dt) {
-  const px = player.pos.x, pz = player.pos.z, py = player.pos.y; ROY.lk = ((ROY.lk || 0) + 1) % 6; let made = 0;
+  const PF = DRN.view ? DRN.p : player.pos, px = PF.x, pz = PF.z, py = PF.y; ROY.lk = ((ROY.lk || 0) + 1) % 6; let made = 0;
   if (ROY.lk === 1) { const k = ROY.phase === "ground" ? 0 : 1; if (ISL.offK !== k) { ISL.offK = k; for (const [m, n] of ISL.offM) { m.polygonOffsetFactor = k ? -n : n > 2 ? -1 : 0; m.polygonOffsetUnits = k ? -8 * n : n > 2 ? -8 : 0; } } }   // the pull that stops far roads flickering from the air would hide things lying on them up close
-  if (ROY.lk === 0 && !ROY.air) { for (const g of ROY.loot.slice().sort((a, b) => Math.hypot(a.x - px, a.z - pz) - Math.hypot(b.x - px, b.z - pz))) { const near = Math.hypot(g.x - px, g.z - pz) < 34; if (near && !g.m && !made) { made = 1; g.m = royGunMesh(g.id); g.m.position.set(g.x, g.y + 0.03 + Math.min(0.06, g.m.userData.th), g.z); g.m.rotation.set(0, g.yaw, Math.PI / 2, "YXZ"); const gw = royGlow(g.m.userData.len), W0 = new THREE.Group(); gw.position.set(g.x, g.y + 0.034, g.z); gw.rotation.y = g.yaw; W0.add(gw, g.m); scene.add(W0); W0.userData = g.m.userData; g.m = W0; } if (_rgM) _rgM.opacity = 0.62 + 0.18 * Math.sin(timeNow * 2.6); if (g.m) g.m.visible = near; } }
+  if (ROY.lk === 0 && !ROY.air) { for (const g of ROY.loot.slice().sort((a, b) => Math.hypot(a.x - px, a.z - pz) - Math.hypot(b.x - px, b.z - pz))) { const near = Math.hypot(g.x - px, g.z - pz) < 34; if (near && !g.m && !made) { made = 1; g.m = royGunMesh(g.id); g.m.position.set(g.x, g.y + 0.03 + Math.min(0.06, g.m.userData.th), g.z); g.m.rotation.set(0, g.yaw, g.id === "drone" ? 0 : Math.PI / 2, "YXZ"); const gw = royGlow(g.m.userData.len), W0 = new THREE.Group(); gw.position.set(g.x, g.y + 0.034, g.z); gw.rotation.y = g.yaw; W0.add(gw, g.m); scene.add(W0); W0.userData = g.m.userData; g.m = W0; } if (_rgM) _rgM.opacity = 0.62 + 0.18 * Math.sin(timeNow * 2.6); if (g.m) g.m.visible = near; } }
   if (ROY.lk === 3) for (const c of ROY.chests) c.G.visible = Math.hypot(c.x - px, c.z - pz) < 75 && py < 90;
   for (const c of ROY.chests) { if (c.t < 0) { continue; } if (c.t < 60) c.t += dt; const k = clamp((c.t - 0.25) / 0.85, 0, 1), e = k < 1 ? 1 - (1 - k) ** 3 : 1; c.L.rotation.x = -1.95 * e + (k >= 1 ? 0.05 * Math.exp(-(c.t - 1.1) * 6) * Math.sin((c.t - 1.1) * 26) : 0); c.st.material.emissiveIntensity = (c.taken ? 0.12 : 0.75) * e; c.gl.material.opacity = c.taken ? Math.max(0, c.gl.material.opacity - dt * 2) : 0.62 * e * (0.9 + 0.1 * Math.sin(timeNow * 5));
     if (c.t > 0.3 && !c.gun) { c.gun = royGunMesh(c.id); c.G.add(c.gun); c.gun.traverse(o => { o.frustumCulled = false; }); } if (c.gun && !c.taken) { const u = clamp((c.t - 0.7) / 0.9, 0, 1), s = u * u * (3 - 2 * u); c.gun.position.set(0, 0.3 + 0.52 * s + 0.02 * Math.sin(timeNow * 2) * s, 0); c.gun.rotation.set(0, Math.PI / 2 + s * (timeNow * 0.9 % TAU), (1 - s) * Math.PI / 2, "YXZ"); } }
@@ -7147,6 +7162,7 @@ function royHudTick(dt) {
   ROY.hudT -= dt; if (ROY.hudT > 0) return; ROY.hudT = 0.1; const m = Math.max(0, Math.ceil(ROY.left)), h = $("royHud"); if (h) h.innerHTML = `<div class="a"><span><b>${ROY.ents.filter(e => e.alive).length}</b> ALIVE</span><span>${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}</span><span>KILLS <b>${ROY.kills}</b></span></div><div class="b">WARFARE ROYALE · TEST MODE</div>`;
   const c = $("royMap"), M = ISL.mapCanvas; if (!c || !M) return; const g = c.getContext("2d"), z = ROY.air ? 512 : 190, s = 512 / 800, x = (player.pos.x + 400) * s, y = (player.pos.z + 400) * s; g.fillStyle = "#16323d"; g.fillRect(0, 0, 300, 300); const ox = ROY.air ? 0 : x - z / 2, oy = ROY.air ? 0 : y - z / 2, k = 300 / z; g.imageSmoothingEnabled = true; g.drawImage(M, ox, oy, z, z, 0, 0, 300, 300);
   if (ROY.mark.visible) { g.strokeStyle = "#ffd23f"; g.lineWidth = 4; g.beginPath(); g.arc(((ROY.mark.position.x + 400) * s - ox) * k, ((ROY.mark.position.z + 400) * s - oy) * k, 9, 0, TAU); g.stroke(); }
+  if (DRN.view) { g.fillStyle = "#ff3b30"; g.beginPath(); g.arc(clamp(((DRN.p.x + 400) * s - ox) * k, 12, 288), clamp(((DRN.p.z + 400) * s - oy) * k, 12, 288), 11, 0, TAU); g.fill(); }
   g.save(); g.translate((x - ox) * k, (y - oy) * k); g.rotate(-player.yaw); g.fillStyle = "#3f9dff"; g.strokeStyle = "#fff"; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -15); g.lineTo(10, 11); g.lineTo(0, 5); g.lineTo(-10, 11); g.closePath(); g.fill(); g.stroke(); g.restore(); g.fillStyle = "#fff"; g.font = "900 26px Arial"; g.fillText("N", 140, 26);
 }
 ROY.end = win => { state = "royend"; document.body.classList.remove("playing", "roy-air"); W.trigHeld = W.padTrig = false; if (document.pointerLockElement) document.exitPointerLock?.(); $("deadScr").classList.add("hidden"); camLostStop(); royMix(0, 500, 0, 0); $("royEt").textContent = win ? "VICTORY" : "ELIMINATED"; $("royEt").style.color = win ? "#59d36b" : "#ff4b4b"; $("royEs").innerHTML = win ? "LAST ONE STANDING ON THE ISLAND" : "YOU DIDN'T MAKE IT THIS TIME"; $("royend").classList.remove("hidden"); setFocus(0); };
@@ -10089,11 +10105,11 @@ const PL_LEGS = 0.4, PL_BACK = 0.06, PL_BACK_DOWN = 0.32;   // the body sits thi
 let plStanceDrop = 0, plCrouch = 0, crouchOn = false, jumpReq = 0, fireDragId = null, fireLast = { x: 0, y: 0 };
 let autoAim = (() => { try { return localStorage.getItem("bcAutoAim") === "1"; } catch (e) { return false; } })();
 function setAutoAim(on) { autoAim = on; try { localStorage.setItem("bcAutoAim", on ? "1" : "0"); } catch (e) {} for (const id of ["autoBtn", "autoBtn2"]) { const b = $(id); if (b) b.textContent = "AUTO AIM: " + (on ? "ON" : "OFF"); } }
-function setCrouch(on) { if (on && (life.down || W.sprinting)) return; if (on !== crouchOn) { SFX.cloth(0.7); SFX.step && SFX.step(0.25); } crouchOn = on; const b = $("tCrouch"); if (b) b.classList.toggle("on", on); }
-function doJump() { jumpReq = timeNow; }
+function setCrouch(on) { if (DRN.phase) return; if (on && (life.down || W.sprinting)) return; if (on !== crouchOn) { SFX.cloth(0.7); SFX.step && SFX.step(0.25); } crouchOn = on; const b = $("tCrouch"); if (b) b.classList.toggle("on", on); }
+function doJump() { if (DRN.phase) return; jumpReq = timeNow; }
 function updatePlayerBody(dt, lth) {
   const B = plBody, show = state !== "dead" && state !== "menu" && state !== "loadout";
-  plSol.group.visible = plShadow.group.visible = show; if (!show) { if (plHol) plHol.visible = plPis.visible = false; if (shBack) shBack.visible = false; if (shHeld) shHeld.visible = shHeldPis.visible = false; return; }
+  plSol.group.visible = plShadow.group.visible = show; if (DRN.view) plSol.group.visible = false; if (!show) { if (plHol) plHol.visible = plPis.visible = false; if (shBack) shBack.visible = false; if (shHeld) shHeld.visible = shHeldPis.visible = false; return; }
   // the body turns with the view, the hips lag a little behind fast turns
   let dy = player.yaw + Math.PI - B.byaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
   B.byaw += Math.abs(dy) > 0.6 ? dy - Math.sign(dy) * 0.6 : dy * Math.min(1, dt * 10);
@@ -10118,6 +10134,7 @@ function updatePlayerBody(dt, lth) {
     ik2(L[P.RS], SHD.k > 0.5 ? _pw.set(-0.21, gy + 0.03, gz + 0.12) : _pw.set(gx - 0.02, gy, gz), BLEN.ua, BLEN.fa, _pole.set(-0.6, -0.8, -0.2), L[P.RE], L[P.RH]);
     ik2(L[P.LS], SHD.k > 0.5 ? _pw.set(0.15, lerp(1.12, 1.43, a) - B.bobY - plCrouch * 0.5, 0.27) : _pw.set(gx + (cur.rifle ? 0.02 : 0.04), gy + (cur.rifle ? 0.02 : -0.02), gz + (cur.rifle ? 0.22 : 0.0)), BLEN.ua, BLEN.fa, _pole.set(0.6, -0.8, -0.2), L[P.LE], L[P.LH]);
   }
+  if (DRN.view) for (const [s, e, h, x] of [[P.RS, P.RE, P.RH, -0.1], [P.LS, P.LE, P.LH, 0.1]]) ik2(L[s], _pw.set(x, 1.14 - B.bobY - plCrouch * 0.5, 0.33), BLEN.ua, BLEN.fa, _pole.set(Math.sign(x) * 0.6, -0.8, -0.3), L[e], L[h]);
   // lean: the upper body tips over at the waist with the camera
   if (Math.abs(lth) > 1e-3) {
     const cs = Math.cos(lth), sl = Math.sin(lth);
@@ -10126,7 +10143,7 @@ function updatePlayerBody(dt, lth) {
   // looking down: the chest bends forward a touch
 
   for (let i = 0; i < NP; i++) { const x = L[i].x, y = L[i].y, z = L[i].z; B.p[i * 3] = B.pos.x + x * c + z * sn; B.p[i * 3 + 1] = B.pos.y + y; B.p[i * 3 + 2] = B.pos.z - x * sn + z * c; }
-  B.sol = plShadow; B.place();
+  B.sol = plShadow; B.place(); DRN.hands(B);
   shBackPlace(shBack, B, SHD.k < 0.05); shHeldPlace(B, SHD.k >= 0.05);
   // what you see yourself: looking down, the legs reach a little forward so they show past the chest (the shadow keeps the true stance)
   const ld = clamp(-player.pitch - 0.25, 0, 1) * PL_LEGS;
@@ -10309,6 +10326,7 @@ function toggleHolster() {
   toast(W.holstered ? "Gun holstered" : "Gun drawn");
 }
 function fire(auto) {
+  if (DRN.phase) { if (!auto) DRN.crash(); return; }
   if (state !== "play" || GR.act || KN.act) return;
   if (placing) { if (!auto) placeNPC(); return; }
   if (W.holstered) { if (!auto) toggleHolster(); return; }
@@ -10593,6 +10611,8 @@ window.addEventListener("keydown", e => {
   if (state === "play" && e.code === "Space") { e.preventDefault(); doJump(); }
   if (state === "play" && !e.repeat && (e.code === "ControlLeft" || e.code === "ControlRight" || e.code === "KeyZ")) setCrouch(!crouchOn);
   if (state !== "play") return;
+  if (DRN.phase) { DRN.key(e); return; }
+  if (e.code === "KeyN") DRN.launch();
   if (e.code === "KeyR") startReload();
   if (e.code === "KeyH") toggleHolster();
   if (e.code === "Digit1") switchWeapon(0);
@@ -10745,7 +10765,9 @@ function pollPad(dt) {
     if (out.lx) { loSpin += out.lx * 3 * dt; loSpinV = 0; }   // right stick turns the character
     if (pressed(4)) loStepTab(-1); if (pressed(5)) loStepTab(1); if (pressed(6)) loStepSec(-1); if (pressed(7)) loStepSec(1);
     if (pressed(0) || pressed(9)) loDeploy(); else if (pressed(1)) loBack();
+  } else if (state === "play" && DRN.phase) { DRN.pad(b, pressed); if (pressed(9)) pauseGame();
   } else if (state === "play") {
+    if (b(4) && b(5) && (pressed(4) || pressed(5))) DRN.launch();
     if (pressed(0) || pressed(7)) { initAudio(); fire(); }
     W.padTrig = b(0) || b(7);
     if (pressed(2)) { if (placing) cycleSpawnType(); else if (document.body.classList.contains("hastac")) pollPad.xT = performance.now(); else startReload(); }
@@ -10807,7 +10829,7 @@ function startGame() {
   if (!isTouch) canvas.requestPointerLock?.();
 }
 function pauseGame() {
-  if (state !== "play") return;
+  if (state !== "play") return; DRN.quiet();
   state = "pause"; document.body.classList.remove("playing"); W.trigHeld = W.padTrig = false; $("pause").classList.remove("hidden"); setFocus(0);
   if (document.pointerLockElement) document.exitPointerLock?.();
 }
@@ -11929,6 +11951,7 @@ function equip(wp) {
   updateAmmo(); $("tSwap").textContent = (typeof LW !== "undefined" && LW.includes(cur) ? LW[(LW.indexOf(cur) + 1) % LW.length] : WEAPONS[1]).short;
 }
 function switchWeapon(i) {
+  if (DRN.phase) return;
   if (SHD.up && state === "play") { const t = LW[i === undefined ? (LW.indexOf(cur) + 1) % LW.length : i]; if (t && t.rifle) { toast("SHIELD UP · SECONDARY ONLY · HOLD MELEE TO SLING IT"); return; } }
   if (state !== "play" || placing || W.reloading || W.sw || GR.act || KN.act) return;
   if (i === undefined) i = (LW.indexOf(cur) + 1) % LW.length;
@@ -11967,12 +11990,14 @@ function step(dt) {
     const aimMul = lerp(1, 0.8, W.aim) * scopeSens();
     player.yaw -= Math.sign(gp.lx) * Math.pow(Math.abs(gp.lx), 1.4) * 5.2 * aimMul * dt;
     player.pitch -= Math.sign(gp.ly) * Math.pow(Math.abs(gp.ly), 1.4) * 3.4 * aimMul * dt;
+    if (DRN.phase) DRN.look();
     player.pitch = clamp(player.pitch, -1.45, 1.45);
     // move
     let mx = input.mx + gp.mx, my = input.my + gp.my;
     if (keys.KeyW || keys.ArrowUp) my -= 1; if (keys.KeyS || keys.ArrowDown) my += 1;
     if (keys.KeyA || keys.ArrowLeft) mx -= 1; if (keys.KeyD || keys.ArrowRight) mx += 1;
     const ml = Math.hypot(mx, my); if (ml > 1) { mx /= ml; my /= ml; }
+    if (DRN.phase) { DRN.mx = mx; DRN.my = my; mx = my = 0; }
     if (sprintLatch) {   // latch stays until you've run and then stop (or never start within 3 s)
       sprintArmed += dt;
       if (my > -0.3 || ml < 0.3) { sprintIdle += dt; if ((W.sprinting || sprintRan) && sprintIdle > 0.3 || sprintArmed > 3 && !sprintRan) setSprintLatch(false); }
@@ -12020,7 +12045,7 @@ function step(dt) {
     // aim
     W.holK = clamp(W.holK + (W.holstered ? dt / (cur.holT || 0.38) : -dt / (cur.drawT || 0.38)), 0, 1);
     GR.aimIn = !!(W.aimHeld || W.aimToggle || gp.aim);
-    const wantAim = (W.aimHeld || W.aimToggle || gp.aim || (autoAim && (W.trigHeld || W.padTrig || timeNow - lastPlayerShot < 0.35))) && !W.reloading && !placing && !W.sprinting && !W.holstered && !GR.act && !KN.act && (vmS.wall || 0) < 0.5;   // can't aim on the run
+    const wantAim = !DRN.phase && (W.aimHeld || W.aimToggle || gp.aim || (autoAim && (W.trigHeld || W.padTrig || timeNow - lastPlayerShot < 0.35))) && !W.reloading && !placing && !W.sprinting && !W.holstered && !GR.act && !KN.act && (vmS.wall || 0) < 0.5;   // can't aim on the run
     W.aim = clamp(W.aim + (wantAim && !W.sw ? 1 : -1) * dt * 4.8, 0, 1);
     if (cur.auto && (W.trigHeld || W.padTrig)) fire(true);
     if (W.boltT >= 0) { const t0 = W.boltT; W.boltT += dt;   // work the bolt: lift and pull, then push and lock
@@ -12045,7 +12070,7 @@ function step(dt) {
   if (rec.climb) { const b = rec.climb * Math.min(1, dt * ((W.trigHeld || W.padTrig) && cur.auto ? 1.6 : 7)); player.pitch -= b * 0.7; rec.climb -= b; const by = rec.climbY * Math.min(1, dt * 5); player.yaw -= by * 0.5; rec.climbY -= by; }
   // lean (Q/E, LB/RB, touch toggles): body tips at the waist, weighty spring with a little overshoot
   let leanIn = 0;
-  if (state === "play" && !W.sprinting) leanIn = clamp((keys.KeyE ? 1 : 0) - (keys.KeyQ ? 1 : 0) + gp.lean + touchLean, -1, 1);
+  if (state === "play" && !W.sprinting && !DRN.phase) leanIn = clamp((keys.KeyE ? 1 : 0) - (keys.KeyQ ? 1 : 0) + gp.lean + touchLean, -1, 1);
   const lv0 = lean.v;
   lean.v += ((leanIn - lean.x) * 52 - lean.v * 11) * dt; lean.x += lean.v * dt;
   if (leanIn !== lean.last) { if (leanIn !== 0 || Math.abs(lean.x) > 0.3) { SFX.step(0.3); SFX.cloth(0.6); } lean.last = leanIn; }
@@ -12082,6 +12107,7 @@ function step(dt) {
   camera.rotation.z -= lth * 0.45;
   if (state === "dead") life.deadT += dt;   // no fall: the feed has gone (see camLostTick)
   { const sc = !!cur.scope && W.aim > 0.93 && !W.reloading && state === "play"; if (sc !== !!W.scoped) { W.scoped = sc; $("scopeOv").style.display = sc ? "block" : "none"; if (sc) { const pr = cur.scope === "prism"; SCP.kind = pr ? "prism" : "mil"; SCP.R = pr ? 0.4 : 0.46; SCP.out = pr ? 0.62 : 0.28; scopeDraw(); SCP.fade = 1; } } }
+  DRN.tick(dt);
   vm.visible = state !== "dead" && !W.scoped;
   updatePlayerBody(dt, lth);
   if (life.down) life.downT += dt;   // shot in the leg: you limp on it (no bleeding out)
@@ -12095,7 +12121,7 @@ function step(dt) {
   const vHip = (fx ? 104 : 88) + fovAdd, vAds = ((fx ? 84 : 74) + fovAdd * 0.85) * cur.zoom;
   const hHip = (fx ? 118 : 104) + fovAdd * 1.2, hAds = ((fx ? 96 : 86) + fovAdd) * cur.zoom;
   const hToV = h => 2 * Math.atan(Math.tan(Math.min(h, 170) * Math.PI / 360) / asp) * 180 / Math.PI;
-  const fov = window.__bcFov || Math.min(150, Math.max(lerp(vHip, vAds, fk), hToV(lerp(hHip, hAds, fk))));
+  const fov = DRN.view ? DRN.fov() : window.__bcFov || DRN.zoom() * Math.min(150, Math.max(lerp(vHip, vAds, fk), hToV(lerp(hHip, hAds, fk))));
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
 
   // viewmodel
@@ -12216,7 +12242,7 @@ function step(dt) {
   bloodPools.update(dt); bloodSplats.update(dt); updateSplashes(dt); GORE.update(dt); updateFountains(dt); updateBodyWounds(dt);
 
   // sun + shadows follow the player
-  const SF = ROY.on && ROY.focus ? ROY.focus : player.pos, sx = Math.round(SF.x), sz = Math.round(SF.z), sy = ROY.on ? Math.round(SF.y) : 0;
+  const SF = DRN.view ? DRN.p : ROY.on && ROY.focus ? ROY.focus : player.pos, sx = Math.round(SF.x), sz = Math.round(SF.z), sy = ROY.on ? Math.round(SF.y) : 0;
   sun.target.position.set(sx, sy, sz); sun.position.set(sx + sunDir.x * 70, sy + sunDir.y * 70, sz + sunDir.z * 70);
   sky.position.copy(camera.position);
   skyMat.uniforms.uTime.value = timeNow; VEG_T.value = timeNow; if (VEG.grass && (VEG.gT = (VEG.gT || 0) + 1) % 10 === 0) for (const m of VEG.grass) m.visible = m.boundingSphere.center.distanceToSquared(player.pos) < 2600; if (APT.tick) APT.tick(timeNow);
@@ -12852,11 +12878,12 @@ function render() { gunBusTick();
   if (state === "loadout" && loScene) { postMat.uniforms.uTime.value = timeNow; postMat.uniforms.uFx.value = fx ? 1 : 0; loRender(); return; }
   updateFaceCensor();
   postMat.uniforms.uTime.value = timeNow; postMat.uniforms.uFx.value = fx ? 1 : 0;
-  gfxFrame(); skyOccTick(); attTick(); snzTick();
+  gfxFrame(); skyOccTick(); attTick(); snzTick(); DRN.clean(true);
   renderer.setRenderTarget(rt); renderer.render(scene, camera);
   const now = performance.now(), dtR = render.last ? Math.min(0.1, (now - render.last) / 1000) : 0; render.last = now;
   postPasses(dtR); postMat.uniforms.uEvMax.value = 5.5; scopeTick(dtR);
   renderer.setRenderTarget(null); renderer.render(postScene, postCam); attOverlay();
+  DRN.clean(false);
   grCapture();
 }
 
@@ -14056,7 +14083,7 @@ function loMove(d) {
   if (!list.length) return; let i = list.indexOf(loSel); i = i < 0 ? 0 : (i + d + list.length) % list.length; loSel = list[i]; loDraw();
 }
 function openLoadout(from) {
-  if (state !== "menu" && state !== "pause") return;
+  if (state !== "menu" && state !== "pause") return; DRN.stop();
   initAudio(); loFrom = state; state = "loadout"; document.body.classList.remove("playing");
   $("menu").classList.add("hidden"); $("pause").classList.add("hidden"); $("loadout").classList.remove("hidden");
   loFocusFirst(); loStripKey = "";
@@ -14943,7 +14970,7 @@ function grShake(p, power) {
   const d = p.distanceTo(camera.getWorldPosition(_grA)), k = clamp(power / (d + 1.5), 0, 1);
   rec.trauma = Math.min(1, rec.trauma + k); rec.vKick += k * 3 * (Math.random() < 0.5 ? -1 : 1); rec.vRoll += k * 4 * (Math.random() < 0.5 ? -1 : 1); rec.vCamY -= k * 1.5;
 }
-function grPlayerEye() { return camera.getWorldPosition(new V3()); }
+function grPlayerEye() { return DRN.view ? new V3(player.pos.x, player.pos.y + EYE, player.pos.z) : camera.getWorldPosition(new V3()); }
 function grNpcEye(n) { return new V3(n.p[0], n.p[1], n.p[2]); }
 
 // ---- M67: a 4-5 s fuse, then 180 g of Comp B: a fireball, a blast that throws people, fragments out to ~15 m
@@ -14968,9 +14995,9 @@ function grFragBoom(o) {
     if (n.pv) { n.pv.lastBy = _gby; n.pv.lastPart = "torso"; }
     if (!grLOS(up, c) && !grLOS(up, n.get(P.H, new V3()))) continue;
     const dir = new V3().subVectors(c, p).setY(0).normalize(); if (!isFinite(dir.x)) dir.set(1, 0, 0);
-    if (d < 2.4 && (n.alive || n.hurt)) {   // inside the blast: down and dead, thrown back
+    if (d < (o.kr || 2.4) && (n.alive || n.hurt)) {   // inside the blast: down and dead, thrown back
       n.kill(c, dir, "torso", true);
-      const k = clamp(2.6 - d, 0.4, 2) * 2.4;
+      const k = o.kr ? clamp(o.kr + 0.6 - d, 0.8, 3.6) * 2.2 : clamp(2.6 - d, 0.4, 2) * 2.4;
       for (const b of n.rag.bodies) { b.wakeUp(); b.applyImpulse(new CANNON.Vec3(dir.x * k * b.mass, (0.8 + k * 0.35) * b.mass, dir.z * k * b.mass)); }
     } else if (d < 6 && n.alive) n.shove(dir, clamp((6 - d) * 22, 0, 90));
     else if (!n.alive && d < 4) for (const b of n.rag.bodies) { b.wakeUp(); const k = (4 - d) * 0.8; b.applyImpulse(new CANNON.Vec3(dir.x * k * b.mass, k * 0.4 * b.mass, dir.z * k * b.mass)); }
@@ -15139,6 +15166,7 @@ function grHud() {
 }
 // boot warm-up: everything visible once so the shaders compile with the rest
 function grWarm(on) {
+  DRN.w.visible = DRN.rc.visible = on; if (on) { DRN.w.position.set(player.pos.x, 1.4, player.pos.z - 2); DRN.dm.opacity = 0.5; } else DRN.dm.opacity = 0;
   grVM.visible = on; for (const t of GR_ORDER) { grHeld[t].g.visible = on; grPool[t][0].g.visible = on; }
   boomLight.position.set(0, on ? 2 : -50, 0); scorches[0].visible = on;
   grFire.items[0].s.visible = on; grSmokeP.items[0].s.visible = on; grDirt.items[0].s.visible = on; CLOUD[0].s.visible = on;
@@ -15221,6 +15249,284 @@ function shoutTarget() {
   return null;
 }
 // a suspect who has given up, close by and in front of you, not yet restrained
+// The quadcopter at real size (metres). Nose at -z, right = +x, up = +y, body centre at 0, feet at y = -0.275. All made from numbers
+function makeDrone(THREE, Q = 1) {
+  const nq = n => Math.max(6, Math.round(n * Q));
+  const V = (x, y, z) => new THREE.Vector3(x, y, z), G = new THREE.Group(), PI = Math.PI, S = THREE.MeshStandardMaterial;
+  let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const cvs = (n, f, srgb = true) => { const c = document.createElement("canvas"); c.width = c.height = n; f(c.getContext("2d"), n); const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; };
+  // carbon weave: 2x2 twill, and fine grain for the moulded plastic
+  const weave = cvs(128, (g, n) => { const k = 16, c = n / k; for (let y = 0; y < k; y++) for (let x = 0; x < k; x++) { const over = ((x + y) & 3) < 2, q = over ? g.createLinearGradient(x * c, 0, x * c + c, 0) : g.createLinearGradient(0, y * c, 0, y * c + c); const a = over ? 58 : 24, b = over ? 38 : 13; q.addColorStop(0, `rgb(${b},${b},${b + 2})`); q.addColorStop(0.5, `rgb(${a},${a},${a + 3})`); q.addColorStop(1, `rgb(${b},${b},${b + 2})`); g.fillStyle = q; g.fillRect(x * c, y * c, c, c); } });
+  const grain = cvs(256, (g, n) => { const d = g.createImageData(n, n); for (let i = 0; i < n * n; i++) { const v = 118 + rnd() * 20; d.data.set([v, v, v, 255], i * 4); } g.putImageData(d, 0, 0); }, false);
+  const plas = (c, r = 0.5, o = {}) => new S(Object.assign({ color: c, roughness: r, metalness: 0.08, bumpMap: grain, bumpScale: 0.25 }, o));
+  const M = { shell: plas(0x4b4e54, 0.47), mid: plas(0x3d4045, 0.5), dark: plas(0x26282b, 0.52), black: new S({ color: 0x0b0b0d, roughness: 0.42, metalness: 0.1 }), carbon: new S({ map: weave, roughness: 0.34, metalness: 0.25 }), rubber: new S({ color: 0x17181a, roughness: 0.9 }), metal: new S({ color: 0x8d9197, roughness: 0.32, metalness: 0.85 }), prop: new S({ color: 0x5a5d61, roughness: 0.42, metalness: 0.05, side: THREE.DoubleSide }), white: new S({ color: 0xe6e7ea, roughness: 0.45, side: THREE.DoubleSide }), led: new S({ color: 0x9dffa0, emissive: 0x4dff5c, emissiveIntensity: 0.85, roughness: 0.4 }), lens: new (Q < 1 ? S : THREE.MeshPhysicalMaterial)({ color: 0x0a0814, roughness: 0.05, metalness: 0.3, ...(Q < 1 ? {} : { clearcoat: 1, clearcoatRoughness: 0.02 }) }), iris: new S({ color: 0x4a3f96, emissive: 0x241c66, emissiveIntensity: 0.4, roughness: 0.15, metalness: 0.4 }) };
+  let P = G; const add = (g, m, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); P.add(o); return o; };
+  const grp = (x, y, z, ry = 0, f) => { const g = new THREE.Group(), q = P; g.position.set(x, y, z); g.rotation.y = ry; q.add(g); P = g; f(g); P = q; return g; };
+  // flat where faces meet at an edge, smooth where they roll round
+  const crease = (g, deg = 32) => { g = g.index ? g.toNonIndexed() : g; const p = g.attributes.position, n = p.count, F = [], map = new Map(), a = V(), b = V(), c = V(), N = new Float32Array(n * 3), cos = Math.cos(deg * PI / 180); for (let i = 0; i < n; i += 3) { a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1).sub(a); c.fromBufferAttribute(p, i + 2).sub(a); F.push(b.clone().cross(c)); }
+    const key = i => `${Math.round(p.getX(i) * 2e5)},${Math.round(p.getY(i) * 2e5)},${Math.round(p.getZ(i) * 2e5)}`; for (let i = 0; i < n; i++) { const k = key(i); (map.get(k) || map.set(k, []).get(k)).push((i / 3) | 0); }
+    const U = F.map(f => f.clone().normalize()); for (let i = 0; i < n; i++) { const f = (i / 3) | 0, s = V(); for (const o of map.get(key(i))) if (U[o].dot(U[f]) >= cos) s.add(F[o]); s.normalize(); N.set([s.x, s.y, s.z], i * 3); } g.setAttribute("normal", new THREE.BufferAttribute(N, 3)); return g; };
+  const box = (w, h, d, r = 0.002) => { r = Math.min(r, w / 2.2, h / 2.2, d / 2.2); const s = new THREE.Shape(), x = w / 2 - r, y = h / 2 - r, q = 0.0001; s.moveTo(-x + q, -y); s.lineTo(x - q, -y); s.lineTo(x, y); s.lineTo(-x, y); s.closePath(); return crease(new THREE.ExtrudeGeometry(s, { depth: d - 2 * r, bevelEnabled: true, bevelSize: r, bevelThickness: r, bevelSegments: Q < 1 ? 1 : 2, curveSegments: 1 }).translate(0, 0, -d / 2 + r), 40); };
+  const cyl = (r0, r1, h, n = 28) => new THREE.CylinderGeometry(r1, r0, h, nq(n));
+  const lathe = (pts, n = 32) => crease((pts = pts[0][1] > pts[pts.length - 1][1] ? pts.slice().reverse() : pts) && new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(p[0], p[1])), nq(n)), 35);
+  const bar = (a, b, r0, r1, m, n = 18, uv = 0) => { const d = b.clone().sub(a), L = d.length(), g = cyl(r0, r1, L, n); if (uv) { const t = g.attributes.uv; for (let i = 0; i < t.count; i++) t.setXY(i, t.getX(i) * Math.max(1, Math.round(2 * PI * r0 / uv)), t.getY(i) * L / uv); } const o = add(g, m); o.position.copy(a).addScaledVector(d, 0.5); o.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize()); return o; };
+  const strip = (a, b, w, h, m) => { const d = b.clone().sub(a), g = box(w, h, d.length() + w * 0.6, 0.0008), o = add(g, m); o.position.copy(a).addScaledVector(d, 0.5); o.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(d, V(0, 0, 0), Math.abs(d.x) + Math.abs(d.z) < 1e-5 ? V(0, 0, 1) : V(0, 1, 0))); return o; };
+  // round the corners of an outline, always the same number of points so that layers can be joined
+  const outline = (pts, r, k = 5) => { const O = [], n = pts.length; for (let i = 0; i < n; i++) { const p = pts[i], a = pts[(i + n - 1) % n], b = pts[(i + 1) % n], da = Math.hypot(a[0] - p[0], a[1] - p[1]), db = Math.hypot(b[0] - p[0], b[1] - p[1]), q = Math.min(r, da * 0.48, db * 0.48), s = [p[0] + (a[0] - p[0]) / da * q, p[1] + (a[1] - p[1]) / da * q], e = [p[0] + (b[0] - p[0]) / db * q, p[1] + (b[1] - p[1]) / db * q]; for (let j = 0; j <= k; j++) { const t = j / k, u = 1 - t; O.push([u * u * s[0] + 2 * u * t * p[0] + t * t * e[0], u * u * s[1] + 2 * u * t * p[1] + t * t * e[1]]); } } return O; };
+  const loft = (L, m, deg = 30, caps = true) => { const n = L[0].p.length, A = [], T = (a, b, c) => A.push(...a, ...b, ...c), at = (l, i) => { const q = l.p[(i + n) % n]; return [q[0], typeof l.y === "function" ? l.y(q[0], q[1]) : l.y, q[1]]; }; for (let j = 0; j + 1 < L.length; j++) for (let i = 0; i < n; i++) { const a = at(L[j], i), b = at(L[j], i + 1), c = at(L[j + 1], i), d = at(L[j + 1], i + 1); T(a, c, b); T(b, c, d); }
+    if (caps) for (const [l, up] of [[L[0], 0], [L[L.length - 1], 1]]) { const tri = THREE.ShapeUtils.triangulateShape(l.p.map(q => new THREE.Vector2(q[0], q[1])), []); for (const [a, b, c] of tri) { const A1 = at(l, a), B1 = at(l, b), C1 = at(l, c), ny = (B1[2] - A1[2]) * (C1[0] - A1[0]) - (B1[0] - A1[0]) * (C1[2] - A1[2]); if ((ny > 0) === !!up) T(A1, B1, C1); else T(A1, C1, B1); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(A, 3)); { const v = V(), w = V(), u = V(); v.fromArray(A, 0); w.fromArray(A, 3).sub(v); u.fromArray(A, 6).sub(v); const c = w.cross(u), mid = v; if (c.x * mid.x + c.z * mid.z < 0) for (let i = 0; i < n * (L.length - 1) * 2; i++) for (let k = 0; k < 3; k++) { const x = A[i * 9 + 3 + k]; A[i * 9 + 3 + k] = A[i * 9 + 6 + k]; A[i * 9 + 6 + k] = x; } g.setAttribute("position", new THREE.Float32BufferAttribute(A, 3)); }
+    const uv = []; for (let i = 0; i < A.length; i += 3) uv.push(A[i] * 9 + A[i + 1] * 5, A[i + 2] * 9 + A[i + 1] * 5); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); return add(crease(g, deg), m); };
+  const mir = h => [...h, ...h.slice().reverse().map(([x, z]) => [-x, z])];
+  const inset = (h, d, dz = d) => mir(h.map(([x, z]) => [Math.max(0.002, x - d), z - Math.sign(z) * dz]));
+
+  // ---- the hull: a shoulder over every arm, pinched at the waist where the legs fold in
+  const H = [[0.05, -0.138], [0.068, -0.122], [0.092, -0.098], [0.092, -0.066], [0.074, -0.042], [0.074, 0.042], [0.092, 0.066], [0.092, 0.1], [0.07, 0.128], [0.058, 0.138]];
+  const C = [[0.044, -0.124], [0.056, -0.108], [0.058, -0.09], [0.058, -0.06], [0.0575, -0.035], [0.0575, 0.035], [0.058, 0.06], [0.058, 0.09], [0.055, 0.112], [0.046, 0.126]];
+  const O = (h, d, r = 0.011) => outline(inset(h, d), r);
+  loft([{ p: O(H, 0.012), y: -0.044 }, { p: O(H, 0.003), y: -0.037 }, { p: O(H, 0), y: -0.03 }, { p: O(H, 0), y: -0.0105 }, { p: O(H, 0.0014), y: -0.0098 }, { p: O(H, 0.0014), y: -0.0088 }, { p: O(H, 0), y: -0.0081 }, { p: O(H, 0.0008), y: 0.004 }, { p: O(H, 0.007), y: 0.0135 }, { p: O(H, 0.014), y: 0.0165 }], M.shell, 34);
+  loft([{ p: O(C, -0.007), y: 0.013 }, { p: O(C, -0.002), y: 0.019 }, { p: O(C, 0.002), y: 0.026 }, { p: O(C, 0.007), y: 0.0315 }, { p: O(C, 0.014), y: 0.0345 }, { p: O(C, 0.024), y: 0.036 }], M.shell, 50);
+  add(box(0.026, 0.0015, 0.022, 0.0006), M.dark, 0, 0.0362, 0.088); for (const s of [-1, 1]) { add(box(0.0022, 0.002, 0.02, 0.0006), M.dark, s * 0.0565, 0.0236, 0, 0, 0, s * -0.9); for (const z of [-0.081, 0.083]) { add(new THREE.TorusGeometry(0.0034, 0.0011, Q < 1 ? 4 : 8, nq(20)), M.black, s * 0.0745, 0.0163, z, PI / 2); add(cyl(0.0032, 0.0032, 0.001, 16), M.metal, s * 0.0745, 0.0158, z); }
+    { const g = add(box(0.02, 0.0016, 0.0045, 0.0005), M.white, s * 0.0655, 0.0125, 0.1195, 0.55, s * 0.72, 0); g.rotation.order = "YXZ"; add(box(0.0045, 0.0016, 0.013, 0.0005), M.white, s * 0.0755, 0.0148, 0.1115, 0, 0, s * -0.4); } }
+  // the nose: a black cooling mouth with five ribs
+  loft([{ p: outline(mir([[0.047, -0.1465], [0.05, -0.12]]), 0.004), y: -0.04 }, { p: outline(mir([[0.05, -0.1475], [0.05, -0.115]]), 0.004), y: -0.035 }, { p: outline(mir([[0.05, -0.1475], [0.05, -0.115]]), 0.004), y: 0.0125 }, { p: outline(mir([[0.044, -0.142], [0.044, -0.115]]), 0.004), y: 0.0205 }], M.black, 30);
+  add(box(0.066, 0.041, 0.004, 0.0015), M.rubber, 0, -0.012, -0.1467); for (let i = -2; i <= 2; i++) { add(box(0.0062, 0.04, 0.011, 0.0028), M.black, i * 0.0132, -0.012, -0.1495); } for (const y of [0.0095, -0.0335]) add(box(0.074, 0.004, 0.009, 0.0015), M.black, 0, y, -0.149); for (const s of [-1, 1]) add(box(0.004, 0.046, 0.009, 0.0015), M.black, s * 0.036, -0.012, -0.149);
+  // the back: an open bay with rails, a glossy lid over it
+  add(box(0.092, 0.042, 0.004, 0.0015), M.black, 0, -0.02, 0.1372); add(box(0.1, 0.004, 0.012, 0.0015), M.shell, 0, 0.003, 0.139); for (const s of [-1, 1]) { add(box(0.005, 0.046, 0.012, 0.0018), M.shell, s * 0.049, -0.021, 0.139); add(box(0.003, 0.034, 0.008, 0.001), M.mid, s * 0.012, -0.018, 0.14); } add(box(0.088, 0.013, 0.006, 0.0025), M.black, 0, 0.0118, 0.1335, -0.5); for (let i = 0; i < 4; i++) add(box(0.028, 0.0018, 0.008, 0.0006), M.dark, 0, -0.03 - i * 0.0036, 0.1405);
+
+  // ---- the two batteries under the back half
+  const BZ = 0.052; for (const s of [-1, 1]) { add(box(0.052, 0.098, 0.128, 0.006), M.mid, s * 0.0275, -0.092, BZ);
+    grp(s * 0.0538, -0.09, BZ, s * PI / 2, () => { const m = M.shell; for (const [w, h, x, y] of [[0.112, 0.004, 0, 0.041], [0.112, 0.004, 0, -0.041], [0.004, 0.084, 0.055, 0], [0.004, 0.084, -0.055, 0]]) add(box(w, h, 0.0026, 0.001), m, x, y, 0); const k = s; strip(V(k * -0.03, 0.04, 0.0002), V(k * 0.028, -0.04, 0.0002), 0.0028, 0.0024, m); strip(V(k * -0.02, 0.04, 0.0002), V(k * 0.038, -0.04, 0.0002), 0.0028, 0.0024, m); add(new THREE.TorusGeometry(0.0038, 0.0007, Q < 1 ? 4 : 8, nq(20)), M.dark, k * 0.046, 0.03, 0.0008); for (let i = 0; i < 4; i++) add(new THREE.SphereGeometry(0.0009, nq(8), nq(6)), M.white, k * 0.046, 0.012 - i * 0.007, 0.0008); });
+    add(box(0.05, 0.088, 0.006, 0.0025), M.shell, s * 0.0275, -0.092, 0.1165); }
+  add(box(0.022, 0.082, 0.01, 0.003), M.black, 0, -0.088, 0.1185); for (let i = 0; i < 4; i++) add(box(0.0072, 0.0026, 0.0016, 0.0008), M.led, 0, -0.064 - i * 0.009, 0.124); add(box(0.0085, 0.014, 0.0016, 0.0007), M.white, 0, -0.112, 0.124);
+  // the tray under them, tapering to the front, with the downward eyes
+  loft([{ p: outline(mir([[0.03, -0.05], [0.05, -0.012], [0.05, 0.112], [0.045, 0.118]]), 0.006), y: -0.156 }, { p: outline(mir([[0.036, -0.056], [0.057, -0.016], [0.057, 0.12], [0.052, 0.126]]), 0.006), y: -0.15 }, { p: outline(mir([[0.036, -0.056], [0.057, -0.016], [0.057, 0.12], [0.052, 0.126]]), 0.006), y: -0.14 }], M.mid, 30);
+  loft([{ p: outline(mir([[0.034, -0.054], [0.055, -0.014], [0.055, -0.006], [0.05, -0.004]]), 0.005), y: -0.142 }, { p: outline(mir([[0.03, -0.058], [0.05, -0.022], [0.05, -0.006], [0.046, -0.004]]), 0.005), y: -0.04 }], M.dark, 30);
+  add(box(0.05, 0.014, 0.07, 0.004), M.dark, 0, -0.16, 0.055); for (const z of [0.035, 0.058]) { add(cyl(0.009, 0.0095, 0.006, 24), M.black, 0, -0.168, z); add(cyl(0.0062, 0.0062, 0.0015, 20), M.lens, 0, -0.1712, z); } for (const s of [-1, 1]) add(cyl(0.0045, 0.0045, 0.004, 16), M.metal, s * 0.015, -0.1675, 0.08);
+
+  // ---- arms, motors and propellers
+  const props = []; const YM = 0.02;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const a = V(sx * 0.082, -0.013, sz * 0.092), b = V(sx * 0.252, YM, sz * 0.212), d = b.clone().sub(a).normalize(), at = t => a.clone().addScaledVector(d, t), L = b.distanceTo(a);
+    add(new THREE.SphereGeometry(0.02, nq(24), nq(16)), M.dark).position.copy(at(0.006)); bar(at(0), at(0.02), 0.0195, 0.0195, M.shell, 28); bar(at(0.018), at(0.022), 0.0215, 0.0215, M.dark, 28); bar(at(0.022), at(0.058), 0.0205, 0.0198, M.shell, 28);
+    { const g = new THREE.Group(); g.position.copy(at(0.04)); g.quaternion.setFromUnitVectors(V(0, 1, 0), d); P.add(g); const q = P; P = g; for (let i = 0; i < 24; i++) { const t = i / 24 * 2 * PI; add(box(0.0022, 0.03, 0.0024, 0.0007), M.shell, Math.cos(t) * 0.0206, 0, Math.sin(t) * 0.0206, 0, -t); } P = q; } bar(at(0.057), at(0.062), 0.0192, 0.016, M.mid, 28);
+    { const h = at(0.012), o = V(d.z, 0, -d.x).multiplyScalar(sx * sz * 0.019); add(cyl(0.0065, 0.0065, 0.036, 18), M.mid).position.copy(h).add(o); for (const y of [-0.0195, 0.0195]) add(cyl(0.0045, 0.0045, 0.004, 12), M.black).position.copy(h).add(o).add(V(0, y, 0)); }
+    bar(at(0.05), at(L - 0.03), 0.0125, 0.0125, M.carbon, 24, 0.03); bar(at(L - 0.058), at(L - 0.02), 0.0146, 0.0165, M.shell, 24); bar(at(L - 0.06), at(L - 0.056), 0.0152, 0.0152, M.mid, 24);
+    grp(b.x, b.y, b.z, 0, () => {   // the pod: cup, vented motor, spoked cap
+      add(lathe([[0.0001, -0.024], [0.0165, -0.024], [0.0205, -0.019], [0.0215, 0.004], [0.0225, 0.008], [0.0225, 0.0115], [0.0001, 0.0115]]), M.shell); add(lathe([[0.02, 0.0115], [0.0215, 0.0135], [0.0215, 0.0155], [0.0185, 0.016], [0.0185, 0.018], [0.0222, 0.0185], [0.0226, 0.0205], [0.0226, 0.0345], [0.021, 0.0385], [0.0165, 0.04], [0.0001, 0.04]]), M.mid);
+      for (const y of [0.0215, 0.0255, 0.0295]) add(new THREE.TorusGeometry(0.0225, 0.0008, Q < 1 ? 4 : 6, nq(36)), M.black, 0, y, 0, PI / 2); add(cyl(0.013, 0.012, 0.005, 24), M.black, 0, 0.0425, 0);
+      const out = Math.atan2(d.x, d.z); grp(0, 0, 0, out, () => { add(box(0.0075, 0.018, 0.003, 0.001), M.led, 0, -0.003, 0.0212); add(box(0.02, 0.012, 0.03, 0.003), M.mid, 0, -0.022, -0.012);   // light on the outside, cable cover below
+        for (const s of [-1, 1]) add(box(0.0095, 0.066, 0.0055, 0.002), M.mid, s * 0.0052, -0.056, 0.0145, -0.05); add(box(0.0215, 0.014, 0.009, 0.002), M.shell, 0, -0.026, 0.0135); });
+    });
+    const PR = new THREE.Group(); PR.position.set(b.x, b.y + 0.0475, b.z); G.add(PR); PR.userData.dir = sx * sz; props.push(PR); { const q = P; P = PR;
+      add(new THREE.TorusGeometry(0.0125, 0.0018, Q < 1 ? 4 : 8, nq(32)), M.dark, 0, 0.004, 0, PI / 2); add(cyl(0.0135, 0.0135, 0.005, 28), M.dark, 0, 0, 0); add(cyl(0.004, 0.0035, 0.007, 16), M.mid, 0, 0.0035, 0); for (let i = 0; i < 6; i++) { const t = i / 6 * 2 * PI; add(box(0.0095, 0.002, 0.0018, 0.0006), M.dark, Math.cos(t) * 0.0078, 0.0044, Math.sin(t) * 0.0078, 0, -t); }
+      for (const k of [0, 1]) for (const [t0, t1, m, n] of [[0, 0.875, M.prop, 22], [0.875, 0.915, M.white, 2], [0.915, 0.93, M.black, 1], [0.93, 1, M.white, 4]]) { const A = [], U = [], I = [], w = 10, R0 = 0.009, R1 = 0.216, dir = sx * sz;   // a real blade: wide by the root, thin and flat at the tip, twisted
+        for (let i = 0; i <= n; i++) { const t = t0 + (t1 - t0) * i / n, r = R0 + (R1 - R0) * t, ch = t < 0.22 ? 0.014 + 0.02 * Math.sin(t / 0.22 * PI / 2) : 0.034 - 0.019 * Math.pow((t - 0.22) / 0.78, 0.9), tw = (0.42 - 0.3 * Math.pow(t, 0.7)) * dir, th = 0.0034 * (1 - 0.78 * t) + 0.0004, bend = 0.004 * t * t; for (let j = 0; j < w; j++) { const u = j / w * 2 * PI, x = Math.cos(u) * ch / 2 + dir * ch * 0.12 * (t > 0.1 ? 1 : t * 10), y = Math.sin(u) * th / 2 + th * 0.6 * (1 - (2 * x / ch) ** 2) * 0.6; A.push(r, y * Math.cos(tw) + x * Math.sin(tw) + bend, x * Math.cos(tw) - y * Math.sin(tw)); U.push(t, j / w); } }
+        for (let i = 0; i < n; i++) for (let j = 0; j < w; j++) { const a0 = i * w + j, b0 = i * w + (j + 1) % w; I.push(a0, b0, a0 + w, b0, b0 + w, a0 + w); } if (t1 === 1) for (let j = 1; j + 1 < w; j++) I.push(n * w, n * w + j, n * w + j + 1); const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(A, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); add(g, m, 0, 0.0005, 0, 0, k * PI); }
+      P = q; PR.rotation.y = [0.35, -0.9, 2.2, 1.1][props.length - 1]; }
+  }
+
+  // ---- legs: one carbon post a side from a hinge on the waist, a carbon skid across the bottom
+  for (const s of [-1, 1]) { const a = V(s * 0.084, -0.022, 0.004), b = V(s * 0.168, -0.262, 0.004), d = b.clone().sub(a).normalize(), at = t => a.clone().addScaledVector(d, t), L = a.distanceTo(b);
+    add(box(0.008, 0.019, 0.032, 0.002), M.dark, s * 0.0755, -0.004, 0.004); for (const z of [-0.0105, 0.0185]) add(new THREE.SphereGeometry(0.0022, nq(10), nq(8)), M.metal, s * 0.0798, 0.0005, z); { const o = add(new THREE.CapsuleGeometry(0.0095, 0.012, 8, 20), M.shell, s * 0.086, -0.006, 0.004, 0, 0, s * 1.0); o.scale.z = 1.05; } bar(at(-0.004), at(0.026), 0.0118, 0.0118, M.mid, 22);
+    for (const z of [-1, 1]) { const o = add(box(0.006, 0.026, 0.0045, 0.001), M.black); o.position.copy(at(0.024)).add(V(s * 0.007, 0, z * 0.0125)); o.rotation.z = s * 0.34; const e = add(box(0.0095, 0.0045, 0.0045, 0.001), M.black); e.position.copy(at(0.035)).add(V(s * 0.012, 0, z * 0.0125)); } add(box(0.0045, 0.005, 0.029, 0.001), M.black).position.copy(at(0.014)).add(V(s * 0.0105, 0, 0));
+    bar(at(0.02), at(L - 0.02), 0.0088, 0.0088, M.carbon, 22, 0.026); bar(at(L - 0.034), at(L - 0.004), 0.0112, 0.0124, M.shell, 22); const y = b.y, x = b.x; bar(V(x, y, -0.028), V(x, y, 0.036), 0.0118, 0.0118, M.shell, 22); bar(V(x, y, -0.14), V(x, y, 0.148), 0.0083, 0.0083, M.carbon, 22, 0.026);
+    for (const [z, k] of [[-0.142, 1], [0.15, -1]]) { const o = add(lathe([[0.0001, 0.018], [0.0095, 0.018], [0.0125, 0.0155], [0.0128, 0.007], [0.0108, 0.005], [0.0108, 0.0015], [0.0128, -0.0005], [0.0122, -0.008], [0.0098, -0.013], [0.0086, -0.017], [0.0001, -0.017]], 26), M.rubber, x, y, z, -k * PI / 2); o.name = "foot"; } }
+
+  // ---- the damper frame hung off the nose: two cranked struts, a beam with three eyes, sprung plates
+  for (const s of [-1, 1]) { const p = [V(s * 0.0415, -0.006, -0.148), V(s * 0.0415, -0.03, -0.158), V(s * 0.03, -0.054, -0.186), V(s * 0.034, -0.062, -0.205)]; add(box(0.012, 0.018, 0.012, 0.002), M.black, s * 0.0415, -0.008, -0.148); add(cyl(0.0035, 0.0035, 0.014, 14), M.metal, s * 0.0415, -0.006, -0.15, 0, 0, PI / 2); for (let i = 0; i < 3; i++) strip(p[i], p[i + 1], 0.0075, 0.008, M.dark); strip(V(s * 0.03, -0.046, -0.12), V(s * 0.034, -0.064, -0.2), 0.006, 0.005, M.dark); }
+  strip(V(-0.056, -0.062, -0.206), V(0.056, -0.062, -0.206), 0.011, 0.008, M.dark); add(box(0.05, 0.003, 0.018, 0.001), M.mid, 0, -0.052, -0.204); { const o = add(cyl(0.0105, 0.0105, 0.038, 26), M.mid, 0, -0.06, -0.209, 0, 0, PI / 2); o.name = "eye"; } for (const s of [-1, 1]) add(cyl(0.0112, 0.0112, 0.004, 26), M.black, s * 0.0195, -0.06, -0.209, 0, 0, PI / 2);
+  const eye = (x, y, z, r) => { add(cyl(r, r, 0.012, 24), M.dark, x, y, z, PI / 2); add(new THREE.TorusGeometry(r * 0.86, r * 0.13, Q < 1 ? 4 : 8, nq(24)), M.black, x, y, z - 0.006); add(new THREE.SphereGeometry(r * 0.72, nq(20), nq(10), 0, 2 * PI, 0, PI / 2), M.lens, x, y, z - 0.0052, -PI / 2).scale.y = 0.4; add(new THREE.CircleGeometry(r * 0.3, 16), M.iris, x, y, z - 0.0052 - r * 0.3, 0, PI); };
+  eye(0, -0.06, -0.216, 0.0062); for (const s of [-1, 1]) { eye(s * 0.056, -0.066, -0.211, 0.0086); }
+  for (const s of [-1, 1]) { const cx = s * 0.079, cz = -0.16; for (const [y, m] of [[-0.062, M.dark], [-0.078, M.mid]]) { const c = V(cx, y, cz), T = [[0.036, -0.03], [0.034, 0.03], [-0.034, -0.03], [-0.03, 0.032]]; for (const [x, z] of T) strip(c, V(cx + s * x, y, cz + z), 0.0062, 0.0028, m); add(cyl(0.0165, 0.0165, 0.0032, 28), m, cx, y, cz); if (y > -0.07) { strip(V(cx + s * 0.036, y, cz - 0.03), V(s * 0.05, y, -0.204), 0.007, 0.004, m); strip(V(cx + s * -0.034, y, cz - 0.03), V(cx + s * 0.034, y, cz + 0.03), 0.004, 0.0026, m); } else strip(V(cx + s * 0.034, y, cz + 0.03), V(cx + s * 0.036, y, cz - 0.03), 0.0035, 0.0026, m); }
+    for (const [x, z] of [[0.036, -0.03], [0.034, 0.03], [-0.034, -0.03], [-0.03, 0.032]]) { add(lathe([[0.0001, -0.0065], [0.0035, -0.0065], [0.0062, -0.002], [0.0062, 0.002], [0.0035, 0.0065], [0.0001, 0.0065]], 18), M.rubber, cx + s * x, -0.07, cz + z); add(cyl(0.0021, 0.0021, 0.032, 12), M.mid, cx + s * x, -0.066, cz + z); add(cyl(0.0034, 0.0034, 0.003, 12), M.black, cx + s * x, -0.0505, cz + z); } strip(V(s * 0.05, -0.062, cz + 0.02), V(s * 0.02, -0.05, -0.1), 0.006, 0.004, M.dark);
+    { const c = new THREE.CatmullRomCurve3([V(cx, -0.05, cz), V(cx - s * 0.012, -0.036, cz + 0.02), V(s * 0.05, -0.04, -0.122), V(s * 0.036, -0.045, -0.1)]); add(new THREE.TubeGeometry(c, 16, 0.0016, 8), M.black); } add(lathe([[0.0001, 0.012], [0.009, 0.012], [0.0135, 0.008], [0.0145, 0.002], [0.0145, 0]], 28), M.mid, cx, -0.061, cz);
+    // the turret: ribbed collar, a crooked arm down one side, the camera slung in it
+    const T = grp(cx, -0.08, cz, 0, () => { add(lathe([[0.0145, 0], [0.0158, -0.002], [0.0158, -0.009], [0.0166, -0.01], [0.0166, -0.022], [0.0155, -0.0235], [0.0155, -0.031], [0.0135, -0.034], [0.0001, -0.034]], 32), M.dark); for (let i = 0; i < 30; i++) { const t = i / 30 * 2 * PI; add(box(0.0018, 0.011, 0.0016, 0.0005), M.black, Math.cos(t) * 0.0168, -0.016, Math.sin(t) * 0.0168, 0, -t); } for (const t of [0, 0.35]) add(new THREE.CircleGeometry(0.0009, 10), M.white, Math.sin(t) * 0.0159, -0.0055, -Math.cos(t) * 0.0159, 0, PI - t); });
+    T.name = s > 0 ? "gimbalR" : "gimbalL"; T.userData.turret = true;
+    { const q = P; P = T; const big = s > 0, W = big ? 0.054 : 0.05, hh = big ? 0.05 : 0.031, D = big ? 0.074 : 0.044, y = big ? -0.076 : -0.066, side = big ? 1 : -1, ax = side * (W / 2 + 0.0085);
+      strip(V(0, -0.036, 0.004), V(0, -0.044, 0.024), 0.014, 0.008, M.dark); strip(V(0, -0.044, 0.024), V(ax * 0.9, -0.05, D * 0.42 + 0.01), 0.011, 0.009, M.dark); strip(V(ax, -0.05, D * 0.42 + 0.012), V(ax, y, D * 0.4), 0.011, 0.009, M.dark); strip(V(ax, y, D * 0.42), V(ax, y, -0.004), 0.009, 0.015, M.dark);
+      add(cyl(0.0115, 0.0115, 0.011, 26), M.mid, ax, y, 0, 0, 0, PI / 2); add(cyl(0.0085, 0.0085, 0.0135, 22), M.black, ax, y, 0, 0, 0, PI / 2); const K = grp(0, y, 0, 0, () => {
+        if (big) { const o = [[W / 2 - 0.009, -hh / 2], [W / 2, -hh / 2 + 0.009], [W / 2, hh / 2 - 0.009], [W / 2 - 0.009, hh / 2]], s2 = new THREE.Shape(); [...o, ...o.slice().reverse().map(([x, y]) => [-x, y])].forEach(([x, y], i) => i ? s2.lineTo(x, y) : s2.moveTo(x, y)); s2.closePath(); add(crease(new THREE.ExtrudeGeometry(s2, { depth: D - 0.006, bevelEnabled: true, bevelSize: 0.002, bevelThickness: 0.003, bevelSegments: 2 }).translate(0, 0, -D / 2 + 0.003), 30), M.mid); for (let i = 0; i < 9; i++) add(box(0.0018, 0.006, D * 0.72, 0.0006), M.dark, -0.016 + i * 0.004, hh / 2 + 0.003, 0.002); add(lathe([[0.0165, 0], [0.0215, 0.001], [0.0222, 0.004], [0.0222, 0.009], [0.0205, 0.011], [0.0188, 0.011], [0.0172, 0.007], [0.0118, 0.004], [0.0001, 0.004]], 40), M.black, 0, 0, -D / 2 - 0.001, -PI / 2); add(new THREE.TorusGeometry(0.0138, 0.0009, Q < 1 ? 4 : 8, nq(36)), M.mid, 0, 0, -D / 2 - 0.0062); add(new THREE.SphereGeometry(0.0118, nq(28), nq(14), 0, 2 * PI, 0, PI / 2), M.lens, 0, 0, -D / 2 - 0.0045, -PI / 2).scale.y = 0.42; add(new THREE.CircleGeometry(0.0046, 24), M.iris, 0, 0, -D / 2 - 0.0098, 0, PI); for (const [x, y2] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) add(cyl(0.0016, 0.0016, 0.002, 10), M.black, x * 0.0205, y2 * 0.0185, -D / 2 - 0.0005, PI / 2); add(box(0.034, 0.03, 0.004, 0.001), M.dark, 0, 0, D / 2 + 0.001); add(cyl(0.008, 0.008, 0.006, 20), M.dark, -W / 2 - 0.002, 0, 0, 0, 0, PI / 2); }
+        else { const o = [[W / 2 - 0.007, -hh / 2], [W / 2, -hh / 2 + 0.007], [W / 2, hh / 2 - 0.007], [W / 2 - 0.007, hh / 2]], s2 = new THREE.Shape(); [...o, ...o.slice().reverse().map(([x, y]) => [-x, y])].forEach(([x, y], i) => i ? s2.lineTo(x, y) : s2.moveTo(x, y)); s2.closePath(); add(crease(new THREE.ExtrudeGeometry(s2, { depth: D - 0.006, bevelEnabled: true, bevelSize: 0.0018, bevelThickness: 0.003, bevelSegments: 2 }).translate(0, 0, -D / 2 + 0.003), 30), M.mid); add(box(W * 0.6, 0.007, D * 0.7, 0.002), M.dark, 0, hh / 2 + 0.002, 0.002);
+          for (const [x, r] of [[0.0125, 0.0082], [-0.0105, 0.0128]]) { add(lathe([[r * 0.8, 0], [r, 0.001], [r, 0.0075], [r * 0.9, 0.009], [r * 0.78, 0.009], [r * 0.7, 0.005], [0.0001, 0.004]], 32), M.black, x, 0, -D / 2 - 0.0005, -PI / 2); add(new THREE.SphereGeometry(r * 0.64, nq(22), nq(12), 0, 2 * PI, 0, PI / 2), M.lens, x, 0, -D / 2 - 0.0045, -PI / 2).scale.y = 0.4; add(new THREE.CircleGeometry(r * 0.24, 18), M.iris, x, 0, -D / 2 - 0.0047 - r * 0.262, 0, PI); } add(cyl(0.007, 0.007, 0.005, 20), M.dark, W / 2 + 0.002, 0, 0, 0, 0, PI / 2); }
+      }); K.name = big ? "camBig" : "camDual"; P = q; } }
+
+  // ---- the bomb: a fat olive tube strapped up under the tray between the skids, a crush switch on the nose, wires to a taped-on detonator
+  { const T = new S({ color: 0x4a5033, roughness: 0.62, metalness: 0.12, bumpMap: grain, bumpScale: 0.3 }), Y = new S({ color: 0xd2a21c, roughness: 0.6 }), TP = new S({ color: 0x9ba0a4, roughness: 0.42, metalness: 0.35 }), RD = new S({ color: 0xb3160f, roughness: 0.45 }), y = -0.2195, r = 0.043;
+    M.armed = new S({ color: 0x3a0503, emissive: 0xff1a08, emissiveIntensity: 1.6, roughness: 0.3 }); const LB = new S({ roughness: 0.6, map: cvs(256, (g, n) => { g.fillStyle = "#d2a21c"; g.fillRect(0, 0, n, n); g.fillStyle = "#141414"; g.font = "900 74px Arial"; g.textAlign = "center"; g.fillText("DANGER", n / 2, 86, n - 16); g.font = "900 40px Arial"; g.fillText("EXPLOSIVE", n / 2, 142, n - 16); for (let i = -1; i < 9; i++) { g.beginPath(); g.moveTo(i * 40, 256); g.lineTo(i * 40 + 20, 256); g.lineTo(i * 40 + 60, 176); g.lineTo(i * 40 + 40, 176); g.fill(); } }) });
+    add(lathe([[0.0001, 0.18], [0.024, 0.18], [0.03, 0.176], [r, 0.15], [r, -0.1], [0.0418, -0.104], [0.0418, -0.112], [r, -0.116], [r, -0.13], [0.04, -0.15], [0.033, -0.178], [0.022, -0.208], [0.0145, -0.226], [0.0135, -0.23], [0.0001, -0.23]], 40), T, 0, y, 0, PI / 2);
+    add(cyl(r + 0.0006, r + 0.0006, 0.013, 40), Y, 0, y, -0.088, PI / 2); add(lathe([[0.0145, 0.004], [0.0165, 0.002], [0.0165, -0.012], [0.012, -0.016], [0.0001, -0.016]], 26), M.metal, 0, y, -0.23, PI / 2); add(cyl(0.0032, 0.0032, 0.18, 12), M.metal, 0, y, -0.332, PI / 2); add(new THREE.SphereGeometry(0.0085, nq(20), nq(14)), RD, 0, y, -0.424); for (const a of [0, 1, 2, 3]) strip(V(Math.cos(a * PI / 2) * 0.013, y + Math.sin(a * PI / 2) * 0.013, -0.24), V(Math.cos(a * PI / 2) * 0.004, y + Math.sin(a * PI / 2) * 0.004, -0.27), 0.002, 0.003, M.metal);
+    for (const a of [0, 1, 2, 3]) { const t = a * PI / 2 + PI / 4, o = add(box(0.0025, 0.03, 0.05, 0.0008), M.dark, Math.sin(t) * 0.045, y + Math.cos(t) * 0.045, 0.156); o.rotation.z = -t; }   // tail fins
+    for (const [z, m, w] of [[-0.035, M.rubber, 0.024], [0.075, M.rubber, 0.024], [0.118, TP, 0.034]]) { add(cyl(r + 0.0014, r + 0.0014, w, 40), m, 0, y, z, PI / 2); if (m === TP) continue; for (const s of [-1, 1]) strip(V(s * (r + 0.0005), y + 0.004, z), V(s * 0.0575, -0.146, z), w, 0.002, M.rubber); add(box(0.026, 0.005, w + 0.006, 0.001), M.metal, 0, y - r - 0.002, z); add(box(0.016, 0.0055, w * 0.6, 0.001), M.black, 0, y - r - 0.003, z); }   // two webbing straps with buckles, and silver tape
+    for (const s of [-1, 1]) { const g = new THREE.CylinderGeometry(r + 0.0008, r + 0.0008, 0.062, nq(16), 1, true, -0.62, 1.24); add(g, LB, 0, y, 0.02).rotation.set(0, 0, 0); const o = P.children[P.children.length - 1]; o.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 0, -s), V(0, 1, 0), V(s, 0, 0))); o.geometry.dispose(); const p = [], u = [], I = [], N = 10; for (let i = 0; i <= N; i++) for (const e of [0, 1]) { const a = -0.62 + 1.24 * i / N; p.push(-(e - 0.5) * 0.066, Math.sin(a) * (r + 0.0008), Math.cos(a) * (r + 0.0008)); u.push(1 - e, i / N); } for (let i = 0; i < N; i++) { const a = i * 2; I.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } const q = new THREE.BufferGeometry(); q.setAttribute("position", new THREE.Float32BufferAttribute(p, 3)); q.setAttribute("uv", new THREE.Float32BufferAttribute(u, 2)); q.setIndex(I); q.computeVertexNormals(); o.geometry = q; LB.side = THREE.DoubleSide; }
+    add(box(0.03, 0.017, 0.046, 0.002), M.black, 0.036, y - 0.03, 0.02, 0, 0, 0.9); add(box(0.017, 0.003, 0.03, 0.0008), M.mid, 0.0435, y - 0.036, 0.022, 0, 0, 0.9); add(new THREE.SphereGeometry(0.0046, nq(14), nq(10)), M.armed, 0.0435, y - 0.0375, 0.004);   // the detonator and its light
+    add(new THREE.SphereGeometry(0.0042, nq(14), nq(10)), M.armed, 0, y + 0.0275, -0.196);
+    for (const [m, k] of [[RD, 1], [Y, -1], [M.black, 0]]) { const c = new THREE.CatmullRomCurve3([V(0.044, y - 0.028, -0.002 + k * 0.002), V(0.05 + k * 0.003, y - 0.004, -0.04), V(0.034 + k * 0.004, y + 0.03, -0.075), V(0.044, y + 0.004 + k * 0.006, -0.118), V(0.03, y + 0.014 + k * 0.004, -0.175), V(0.0145, y + 0.004 + k * 0.004, -0.232)]); add(new THREE.TubeGeometry(c, nq(40), 0.0015, Q < 1 ? 4 : 7), m); } }
+
+  // ---- join everything that never moves on its own into one mesh for each material (cheap to draw)
+  G.updateMatrixWorld(true); const movers = [G, ...props]; G.traverse(o => { if (o.userData.turret || o.name === "camBig" || o.name === "camDual") movers.push(o); });
+  let tris = 0; for (const R of movers) { const by = new Map(), kill = [], inv = R.matrixWorld.clone().invert(), walk = o => { for (const c of o.children) { if (movers.includes(c)) continue; if (c.isMesh) { (by.get(c.material) || by.set(c.material, []).get(c.material)).push(c); } walk(c); if (!movers.includes(c)) kill.push([o, c]); } }; walk(R);
+    const out = []; for (const [m, L] of by) { const p = [], n = [], u = []; for (const o of L) { let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); g.applyMatrix4(inv.clone().multiply(o.matrixWorld)); if (o.matrixWorld.determinant() < 0) throw new Error("mirrored"); p.push(g.attributes.position.array); n.push(g.attributes.normal.array); u.push(g.attributes.uv ? g.attributes.uv.array : new Float32Array(g.attributes.position.count * 2)); }
+      const cat = A => { const r = new Float32Array(A.reduce((s, a) => s + a.length, 0)); let i = 0; for (const a of A) { r.set(a, i); i += a.length; } return r; }, g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(cat(p), 3)); g.setAttribute("normal", new THREE.BufferAttribute(cat(n), 3)); g.setAttribute("uv", new THREE.BufferAttribute(cat(u), 2)); tris += g.attributes.position.count / 3; const o = new THREE.Mesh(g, m); o.castShadow = o.receiveShadow = true; out.push(o); }
+    for (const [par, c] of kill) { const keep = []; c.traverse(x => { if (movers.includes(x)) keep.push(x); }); for (const k of keep) R.attach(k); par.remove(c); } R.add(...out); }
+  const cams = movers.filter(o => o.name.startsWith("cam")); const gim = movers.filter(o => o.userData.turret);
+  Object.assign(G.userData, { M, props, tris, cams, gimbals: gim, spin(a) { for (const p of props) p.rotation.y += a * p.userData.dir; }, look(yaw, pitch) { for (const g of gim) g.rotation.y = yaw; for (const c of cams) c.rotation.x = pitch; } });
+  return G;
+}
+// ================================================================ THE BOMB DRONE: launch it, fly it through its own camera, crash it into something
+DRN.build = () => {
+  const G = DRN.m = makeDrone(THREE, 0.4), U = G.userData, W0 = DRN.w = new THREE.Group(); W0.add(G); W0.rotation.order = "YXZ"; W0.visible = false; scene.add(W0);
+  G.traverse(o => { if (o.isMesh) { o.castShadow = o.material === U.M.shell || o.material === U.M.mid || o.material === U.M.carbon; o.receiveShadow = false; } });
+  const t = canvasTex(128, (g, N) => { g.clearRect(0, 0, N, N); const q = g.createRadialGradient(N / 2, N / 2, 4, N / 2, N / 2, N / 2); q.addColorStop(0, "rgba(20,21,24,.5)"); q.addColorStop(0.8, "rgba(28,29,32,.3)"); q.addColorStop(0.9, "rgba(150,150,150,.13)"); q.addColorStop(1, "rgba(30,30,34,0)"); g.fillStyle = q; g.fillRect(0, 0, N, N); });
+  DRN.dm = new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: 0 });
+  DRN.disc = U.props.map(p => { const d = new THREE.Mesh(new THREE.CircleGeometry(0.218, 32).rotateX(-Math.PI / 2), DRN.dm); d.position.y = 0.006; p.add(d); return d; });
+  DRN.blades = []; for (const p of U.props) for (const c of p.children) if (c.isMesh && c.material !== DRN.dm && c.material !== U.M.dark && c.material !== U.M.mid) DRN.blades.push(c);
+  // the handset you hold while you fly
+  const R = DRN.rc = new THREE.Group(), add = (g, m, x, y, z, rx = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.rotation.x = rx; o.castShadow = true; R.add(o); return o; };
+  add(new THREE.BoxGeometry(0.2, 0.045, 0.12), U.M.dark, 0, 0, 0); add(new THREE.BoxGeometry(0.21, 0.13, 0.014), U.M.mid, 0, 0.075, 0.06, 0.45); add(new THREE.PlaneGeometry(0.18, 0.1).rotateY(Math.PI), new THREE.MeshBasicMaterial({ color: 0x9cc8d8 }), 0, 0.078, 0.052, 0.45);
+  for (const s of [-1, 1]) { add(new THREE.CylinderGeometry(0.004, 0.006, 0.028, 8), U.M.metal, s * 0.07, 0.034, -0.02); add(new THREE.CylinderGeometry(0.006, 0.006, 0.16, 8), U.M.black, s * 0.06, 0.12, 0.09, 0.3); } R.visible = false; scene.add(R);
+};
+DRN.clone = () => { const L = royClone(DRN.m), G = new THREE.Group(); L.traverse(o => { if (o.material === DRN.dm) o.visible = false; }); L.position.y = 0.276; G.add(L); G.userData = { th: 0, len: 0.8 }; return G; };
+DRN.can = () => state === "play" && !MISSION && !ROY.air && !DRN.phase && (!PVP.on || PVP.phase === "live");
+DRN.free = () => !PVP.on && !ROY.on && !MISSION;   // the open range: as many as you like, one at a time
+DRN.solid = (a, b) => {   // the airframe, not just its middle: left, right and the bomb underneath
+  if (segBlocked(a, b)) return true; const rx = Math.cos(DRN.yaw) * 0.26, rz = -Math.sin(DRN.yaw) * 0.26;
+  for (const [x, y, z] of [[rx, 0, rz], [-rx, 0, -rz], [0, -0.2, 0]]) if (segBlocked(_dA.set(a.x + x, a.y + y, a.z + z), _dB.set(b.x + x, b.y + y, b.z + z))) return true;
+  return false;
+};
+const _dA = new V3(), _dB = new V3(), _dF = new V3(), _dR = new V3(), _dT = new V3(), _dP = new V3(), _dO = new V3(), DRN_CAM = new V3(0, -0.122, -0.232);
+DRN.ground = (x, z) => ROY.on ? Math.max(0, ISL.ht(x, z)) : 0;
+DRN.launch = () => {
+  if (DRN.phase) return; if (state !== "play" || MISSION || ROY.air) return;
+  if (PVP.on && PVP.phase !== "live") { toast("WAIT FOR THE ROUND TO START"); return; }
+  if (DRN.free() ? DRN.cd > 0 : DRN.n < 1) { toast(DRN.free() ? "NEXT DRONE IN " + Math.ceil(DRN.cd) + " s" : "NO DRONE · FIND ONE"); return; }
+  if (placing || GR.act || KN.act || W.reloading || W.sw) return;
+  const eye = _dO.set(player.pos.x, player.pos.y + EYE - 0.1, player.pos.z), f = _dF.set(-Math.sin(player.yaw), 0, -Math.cos(player.yaw)); DRN.yaw = player.yaw; DRN.pitch = 0;
+  let d = 0; for (const q of [1.05, 0.8]) if (!DRN.solid(eye, _dT.copy(eye).addScaledVector(f, q + 0.4)) && !DRN.solid(_dP.copy(eye).addScaledVector(f, q), _dT.copy(_dP).setY(player.pos.y + 0.7))) { d = q; break; }
+  if (!d) { toast("NO ROOM · TURN AWAY FROM THE WALL"); return; }
+  initAudio(); DRN.phase = "up"; DRN.t = 0; DRN.n = Math.max(0, DRN.n - 1); DRN.p.copy(eye).addScaledVector(f, d); DRN.y1 = eye.y - 0.06; DRN.v.set(0, 0, 0); DRN.py = player.yaw; DRN.pp = player.pitch; DRN.bat = DRN.life; DRN.thr = 0; DRN.roll = DRN.tilt = 0; DRN.up = DRN.bst = 0; DRN.weak = 0; DRN.hits = 0; DRN.lock = null; DRN.hot = false;
+  W.trigHeld = W.padTrig = false; W.aimHeld = W.aimToggle = false; $("tAim").classList.remove("on"); if (sprintLatch) setSprintLatch(false); if (touchLean) setTouchLean(touchLean); player.vel.set(0, 0, 0); DRN.w.visible = true; DRN.sound(); document.body.classList.add("drnup"); SFX.click && SFX.click(1800, 0.2);
+};
+// your own look and walk controls steer the drone instead while it's up
+DRN.look = () => { const dy = player.yaw - DRN.py, dp = player.pitch - DRN.pp; player.yaw = DRN.py; player.pitch = DRN.pp; if (DRN.phase === "fly") { DRN.yaw += dy; DRN.pitch = clamp(DRN.pitch + dp, -1.45, 1.2); } };
+DRN.pad = (b, pressed) => { DRN.pu = (b(5) ? 1 : 0) - (b(4) ? 1 : 0); DRN.pb = b(7) || b(6); if (DRN.phase !== "fly") { DRN.pu = 0; return; } if (pressed(0) || pressed(2)) DRN.crash(); else if (pressed(1)) DRN.recall(); };
+DRN.key = e => { if (e.code === "KeyP") pauseGame(); else if (DRN.phase === "fly" && !e.repeat) { if (e.code === "KeyN" || e.code === "KeyX") DRN.recall(); else if (e.code === "Enter" || e.code === "KeyF") DRN.crash(); } };
+DRN.recall = () => { if (DRN.phase !== "fly") return; DRN.n++; DRN.cd = 1.5; DRN.stop(); DRN.gl = 0.7; toast("DRONE CALLED BACK"); };
+DRN.stop = () => {   // back to your own eyes, whatever was going on
+  if (!DRN.phase) return; DRN.phase = null; DRN.view = false; DRN.w.visible = false; DRN.rc.visible = false; DRN.seen(false); DRN.quiet(); document.body.classList.remove("drn", "drnup", "drnend"); $("drnLost").classList.remove("on"); DRN.up = DRN.bst = 0; DRN.pu = 0; DRN.pb = false; for (const i of ["tDu", "tDd", "tDb"]) $(i).classList.remove("down");
+  if (!W.holstered && state === "play") W.holK = 1; player.vel.set(0, 0, 0);
+};
+// seen from the drone you're a whole person again (your own body normally has no head or arms, so that you can see past it)
+DRN.seen = on => {
+  if (on === !!DRN.vis) return;
+  if (on) { DRN.vis = []; plShadow.group.traverse(m => { if (m.isMesh) { DRN.vis.push([m, m.material]); const v = m.userData.vis || (Array.isArray(m.material) ? SWAT_MATS.black : null); if (v) { m.material = v; m.receiveShadow = true; } } }); }
+  else { for (const [m, k] of DRN.vis) { m.material = k; m.receiveShadow = false; } DRN.vis = null; }
+};
+// ---- four motors: a buzz that rises with the throttle (made up, no recording)
+DRN.sound = () => {
+  if (!AC || DRN.snd) return; const S = DRN.snd = { g: AC.createGain(), lp: AC.createBiquadFilter(), o: [] }; S.g.gain.value = 0; S.lp.type = "lowpass"; S.lp.frequency.value = 2200; S.lp.connect(S.g); S.g.connect(master);
+  for (const [f, v, t] of [[142, 0.1, "sawtooth"], [146.5, 0.1, "sawtooth"], [151, 0.08, "sawtooth"], [155.8, 0.08, "sawtooth"], [437, 0.04, "sawtooth"], [446, 0.04, "square"], [1330, 0.012, "sine"], [1371, 0.012, "sine"]]) { const o = AC.createOscillator(), g = AC.createGain(); o.type = t; o.frequency.value = f; g.gain.value = v; o.connect(g); g.connect(S.lp); o.start(); S.o.push([o, f]); }
+  const n = AC.createBufferSource(), b = AC.createBiquadFilter(), g = AC.createGain(); n.buffer = noiseBuf; n.loop = true; b.type = "bandpass"; b.frequency.value = 2600; b.Q.value = 0.6; g.gain.value = 0.16; n.connect(b); b.connect(g); g.connect(S.lp); n.start();
+};
+DRN.mix = (v, k) => { const S = DRN.snd; if (!S) return; const t = AC.currentTime; S.g.gain.setTargetAtTime(v, t, 0.05); S.lp.frequency.setTargetAtTime(1500 + 2600 * k, t, 0.06); for (const [o, f] of S.o) o.frequency.setTargetAtTime(f * (0.72 + 0.62 * k), t, 0.06); };
+DRN.quiet = () => { if (DRN.snd) DRN.snd.g.gain.setTargetAtTime(0, AC.currentTime, 0.012); };
+DRN.hiss = (at, dur, v) => { if (!AC) return; const t = AC.currentTime + at, s = AC.createBufferSource(), b = AC.createBiquadFilter(), g = AC.createGain(); s.buffer = noiseBuf; s.loop = true; b.type = "bandpass"; b.frequency.value = 2700; b.Q.value = 0.5; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + 0.012); for (let i = 1; i < 7; i++) g.gain.setValueAtTime(v * (0.25 + Math.random() * 0.75), t + dur * i / 8); g.gain.linearRampToValueAtTime(0.0001, t + dur); s.connect(b); b.connect(g); g.connect(master); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05); };
+DRN.beep = (at, f, d, v) => { if (!AC) return; const t = AC.currentTime + at, o = AC.createOscillator(), g = AC.createGain(); o.type = "square"; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + 0.006); g.gain.setValueAtTime(v, t + d); g.gain.linearRampToValueAtTime(0.0001, t + d + 0.012); o.connect(g); g.connect(master); o.start(t); o.stop(t + d + 0.03); };
+// ---- the end of it: the bomb goes, everyone close goes with it, and the picture dies
+DRN.crash = () => {
+  if (DRN.phase !== "fly") return; DRN.phase = "lost"; DRN.t = 0; DRN.w.visible = false; DRN.quiet(); document.body.classList.add("drnend"); DRN.shown = false;
+  const P = DRN.p.clone(), alive = npcs.filter(n => n.alive), sp = DRN.v.length(); DRN.back = DRN.v.clone().normalize(); if (sp < 0.5) DRN.back.set(-Math.sin(DRN.yaw), 0, -Math.cos(DRN.yaw));
+  try { grFragBoom({ p: P.clone().setY(P.y - 0.1), type: "frag", kr: 4.4, by: PVP.on ? PVP.me : null }); } catch (e) { console.warn("frame error drone boom", e); }
+  boomFlash(P, 0xffa860, 3200, 0.26); for (let i = 0; i < 9; i++) grFire.spawn(P, _dT.set(rr(-1, 1), rr(-0.1, 1.2), rr(-1, 1)).normalize().multiplyScalar(rr(4, 10)), rr(0.5, 0.9), rr(2.4, 4), rr(0.2, 0.42), 1, 0, 5);
+  DRN.hits = alive.filter(n => !n.alive).length; DRN.why = DRN.why || ""; DRN.gl = 1; DRN.hiss(0.1, 0.75, 0.5); DRN.beep(0.95, 1000, 0.12, 0.05); DRN.beep(1.2, 1000, 0.12, 0.05); DRN.cd = 6;
+};
+DRN.tick = dt => {
+  if (DRN.cd > 0) DRN.cd -= dt; DRN.gl = Math.max(0, DRN.gl - dt * 1.9); postMat.uniforms.uGl.value = DRN.gl; DRN.btn(dt);
+  if (!DRN.phase) return; if (state === "pause") return; if (state !== "play") { DRN.stop(); postMat.uniforms.uGl.value = DRN.gl = 0; return; }
+  DRN.t += dt; const U = DRN.m.userData, blink = (timeNow * 2.6) % 1 < 0.4; U.M.armed.emissiveIntensity = blink ? 2.4 : 0.06;
+  if (DRN.phase === "up") {   // it lifts off in front of you, turning so you see the bomb, then the picture switches to its camera
+    const T = 2.1, k = clamp(DRN.t / T, 0, 1), s = smooth(clamp((k - 0.22) / 0.7, 0, 1)), y0 = Math.max(supportAt(DRN.p.x, DRN.p.z, 0.1, player.pos.y + 0.6), DRN.ground(DRN.p.x, DRN.p.z)) + 0.29; DRN.p.y = lerp(y0, DRN.y1, s); const g = clamp(DRN.t / 0.7, 0, 1); DRN.spin(dt, g); DRN.mix(0.5 * g, g * (0.5 + 0.35 * Math.sin(k * Math.PI)));
+    DRN.w.position.copy(DRN.p); DRN.w.rotation.set(Math.sin(timeNow * 5) * 0.012 * g, DRN.yaw + (1 - smooth(k)) * 2.5, Math.sin(timeNow * 6.3) * 0.016 * g); DRN.pp = lerp(DRN.pp, k < 0.4 ? -0.7 : -0.16, 1 - Math.exp(-dt * 6)); player.pitch = DRN.pp;
+    if (k > 0.93) DRN.gl = Math.max(DRN.gl, 0.8); if (k >= 1) { DRN.phase = "fly"; DRN.view = true; DRN.gl = 0.9; DRN.seen(true); document.body.classList.remove("drnup"); document.body.classList.add("drn"); DRN.hiss(0, 0.16, 0.25); DRN.hudT = 0; } else return;
+  }
+  if (DRN.phase === "fly") {
+    camera.position.copy(DRN.p); camera.rotation.set(DRN.pitch, DRN.yaw, 0); camera.updateMatrixWorld();   // the blast, its sound and the target box go by where the drone is
+    const S = 9.5, bst = DRN.bst || DRN.pb || keys.ShiftLeft || keys.ShiftRight ? 1 : 0, uz = clamp(DRN.up + (DRN.pu || 0) + (keys.Space || keys.KeyE ? 1 : 0) - (keys.KeyQ || keys.KeyC ? 1 : 0), -1, 1), cp = Math.cos(DRN.pitch), sy = Math.sin(DRN.yaw), cy = Math.cos(DRN.yaw);
+    const F = _dF.set(-sy * cp, Math.sin(DRN.pitch), -cy * cp), R = _dR.set(cy, 0, -sy), my = bst ? Math.min(DRN.my, -1) : DRN.my, V = _dT.set(0, 0, 0).addScaledVector(F, -my * S * (bst ? 2.2 : 1)).addScaledVector(R, DRN.mx * S * 0.75); V.y += uz * 5.5; const ax = V.dot(R) - DRN.v.dot(R), k = 1 - Math.exp(-dt * (V.lengthSq() > 0.1 ? 2.6 : 3.4)); DRN.v.lerp(V, k); DRN.v.y += Math.sin(timeNow * 1.7) * 0.05 * dt;
+    const fs = -(DRN.v.x * sy + DRN.v.z * cy), ls = DRN.v.dot(R), e = 1 - Math.exp(-dt * 6); DRN.roll = lerp(DRN.roll, clamp(-ls * 0.028 - ax * 0.012, -0.5, 0.5), e); DRN.tilt = lerp(DRN.tilt, clamp(-fs * 0.006, -0.12, 0.08), e); DRN.thr = lerp(DRN.thr, clamp(0.35 + V.length() / 30 + uz * 0.2, 0.15, 1), e);
+    const a = _dP.copy(DRN.p), sp = DRN.v.length(), b = _dO.copy(a).addScaledVector(DRN.v, dt), dir = _dT.copy(DRN.v).multiplyScalar(sp > 0.01 ? 0.24 / sp : 0), tip = dir.add(b); let hit = false; DRN.why = "";
+    const top = (ROY.on ? 95 : 42); if (b.y > top) { b.y = top; DRN.v.y = Math.min(0, DRN.v.y); }
+    for (const n of npcs) { if (!n.alive) continue; const u = clamp(((n.pos.x - a.x) * (b.x - a.x) + (n.pos.z - a.z) * (b.z - a.z)) / Math.max(1e-6, (b.x - a.x) ** 2 + (b.z - a.z) ** 2), 0, 1), y = lerp(a.y, b.y, u), y0 = n.y0 || 0; if (Math.hypot(a.x + (b.x - a.x) * u - n.pos.x, a.z + (b.z - a.z) * u - n.pos.z) < 0.6 && y > y0 - 0.1 && y < y0 + 2.15) { hit = true; DRN.p.lerpVectors(a, b, Math.max(0, u - 0.05)); break; } }
+    if (!hit) for (const c of crates) { const q = c.b.position; if (Math.hypot(q.x - b.x, q.y - b.y, q.z - b.z) < 0.62) hit = true; }
+    if (!hit && DRN.t > 4.5 && Math.hypot(b.x - player.pos.x, b.z - player.pos.z) < 0.5 && b.y > player.pos.y && b.y < player.pos.y + 1.95) hit = true;
+    if (!hit) { const gy = DRN.ground(b.x, b.z) + 0.27, low = b.y < gy, wall = DRN.solid(a, tip); if (low || wall) { if (wall ? sp > 1.6 : (sp > 4.5 || DRN.v.y < -3)) hit = true; else if (wall) DRN.v.multiplyScalar(-0.35); else { DRN.v.y = Math.max(0.2, DRN.v.y); b.y = gy; DRN.p.copy(b); } } else DRN.p.copy(b); }   // a gentle bump is only a bump; anything harder pushes the switch in
+    const far = Math.hypot(DRN.p.x - player.pos.x, DRN.p.z - player.pos.z), RG = ROY.on ? 320 : 170; DRN.far = far; DRN.weak = smooth(clamp((far / RG - 0.68) / 0.32, 0, 1)); DRN.bat -= dt * (bst ? 1.5 : 1); if (far > RG || DRN.bat <= 0) hit = true;
+    DRN.gl = Math.max(DRN.gl, 0.07 + DRN.weak * 0.6 + (DRN.bat < 5 ? 0.2 : 0)); DRN.mix(0.3, DRN.thr); DRN.spin(dt, 1); DRN.hud(dt, sp);
+    if (hit) DRN.crash();
+  }
+  const sh = DRN.phase === "lost" ? 0.05 * Math.exp(-DRN.t * 2) : 0.0016 + DRN.thr * 0.0022, tw = timeNow;
+  if (DRN.phase === "lost") {
+    const t = DRN.t; if (t < 0.34) DRN.gl = 0.55 + 0.45 * Math.min(1, t / 0.2); else if (!DRN.shown) { DRN.shown = true; $("drnLost").classList.add("on"); } if (DRN.shown) DRN.card(t - 0.34);
+    if (t > 2.7) { DRN.shown = false; const h = DRN.hits; DRN.stop(); DRN.gl = 1; DRN.hiss(0, 0.2, 0.2); if (h) toast(h > 1 ? h + " TARGETS DESTROYED" : "TARGET DESTROYED"); return; }
+  }
+  camera.position.copy(DRN.p); if (DRN.phase === "lost") camera.position.addScaledVector(DRN.back, -0.35);
+  camera.rotation.set(DRN.pitch + DRN.tilt + (Math.sin(tw * 47) + Math.sin(tw * 71.3)) * sh, DRN.yaw + (Math.sin(tw * 53.7) + Math.sin(tw * 31)) * sh, DRN.roll + Math.sin(tw * 61) * sh);
+  DRN.w.quaternion.setFromEuler(camera.rotation); DRN.w.position.copy(camera.position).sub(_dA.copy(DRN_CAM).applyQuaternion(DRN.w.quaternion));
+};
+DRN.spin = (dt, g) => { DRN.m.userData.spin(dt * 70 * g * g); DRN.dm.opacity = clamp((g - 0.45) / 0.4, 0, 1) * 0.8; const v = g < 0.8; for (const b of DRN.blades) b.visible = v; };
+DRN.zoom = () => { DRN.zm = lerp(DRN.zm || 1, DRN.phase === "up" && DRN.t < 1.85 ? 0.58 : 1, 0.16); return DRN.zm; };
+DRN.fov = () => { const a = camera.aspect || 1; return Math.max(80, 2 * Math.atan(Math.tan(50 * Math.PI / 180) / a) * 180 / Math.PI); };
+// the handset in your hands while you fly
+DRN.hands = B => { const show = DRN.view; DRN.rc.visible = show; if (!show) return; const a = P.RH * 3, b = P.LH * 3; DRN.rc.position.set((B.p[a] + B.p[b]) / 2, (B.p[a + 1] + B.p[b + 1]) / 2 + 0.02, (B.p[a + 2] + B.p[b + 2]) / 2); DRN.rc.rotation.y = B.byaw; };
+DRN.hid = []; DRN.clean = on => { if (on) { if (DRN.view) for (const o of [vm, grVM, shVM, shArmVM, attRet]) if (o.visible) { o.visible = false; DRN.hid.push(o); } } else { for (const o of DRN.hid) o.visible = true; DRN.hid.length = 0; } };
+// ---- what you see on the glass
+DRN.ui = () => {
+  const st = document.createElement("style"); st.textContent = `
+  #drnHud, #drnLost { position: fixed; inset: 0; z-index: 4; pointer-events: none; display: none; font-family: ui-monospace, Menlo, Consolas, monospace; color: #eafff0; text-shadow: 0 0 4px rgba(0,0,0,.9), 0 1px 1px #000; } body.drn.playing #drnHud { display: block; }
+  body.drn #osd, body.drn #ammo, body.drn #ctxBtn, body.drn #scopeOv, body.drnup #ammo, body.drnup #ctxBtn, body.drn #crouchW { display: none !important; }
+  body.drn #touch .tb, body.drnup #touch .tb { display: none !important; } body.drn #touch .tb.dr { display: flex !important; } .tb.dr { display: none; } body.drnend #drnHud, body.drnend #touch .tb.dr { display: none !important; }
+  #drnHud .tl { position: absolute; left: max(18px, env(safe-area-inset-left)); top: max(12px, env(safe-area-inset-top)); font-size: 12px; line-height: 1.55; font-weight: 700; } body.roy #drnHud .tl { top: max(164px, calc(env(safe-area-inset-top) + 154px)); }
+  #drnHud .tc { position: absolute; left: 50%; top: max(24px, calc(env(safe-area-inset-top) + 14px)); transform: translateX(-50%); font-size: 13px; font-weight: 800; letter-spacing: .16em; white-space: nowrap; color: #ff5146; } body.pvp #drnHud .tc, body.roy #drnHud .tc { top: 74px; }
+  #drnHud .bc { position: absolute; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); font-size: 11px; letter-spacing: .1em; white-space: nowrap; opacity: .9; text-align: center; }
+  #drnX { position: absolute; left: 50%; top: 50%; width: 92px; height: 92px; margin: -46px; } #drnX i { position: absolute; width: 18px; height: 18px; border: 2px solid currentColor; } #drnX i:nth-child(1) { left: 0; top: 0; border-right: 0; border-bottom: 0; } #drnX i:nth-child(2) { right: 0; top: 0; border-left: 0; border-bottom: 0; } #drnX i:nth-child(3) { left: 0; bottom: 0; border-right: 0; border-top: 0; } #drnX i:nth-child(4) { right: 0; bottom: 0; border-left: 0; border-top: 0; }
+  #drnX b { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; background: currentColor; } #drnX span { position: absolute; left: 50%; top: 100%; transform: translate(-50%, 5px); font-size: 12px; font-weight: 800; letter-spacing: .12em; white-space: nowrap; } #drnX.lock { color: #ff3b30; transform: scale(.82); }
+  #drnHud .lo { color: #ff5146; } #drnHud .sig { letter-spacing: -.02em; }
+  #drnLost { z-index: 18; background: #000; overflow: hidden; } #drnLost.on { display: block; } #drnLost canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+  #drnLost .w { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-62%); text-align: center; } #drnLost .g { position: relative; font-weight: 900; font-size: clamp(38px, 11vw, 92px); line-height: 1.05; letter-spacing: .06em; color: #fff; white-space: nowrap; }
+  #drnLost .g span { position: absolute; left: 0; right: 0; top: 0; mix-blend-mode: screen; } #drnLost .r { color: #ff1f3d; } #drnLost .c { color: #14e6ff; } #drnLost .s { margin-top: 12px; font-size: clamp(12px, 2.6vw, 18px); letter-spacing: .3em; font-weight: 700; color: #d8d8d8; }
+  #tDrone { width: auto; height: 50px; padding: 0 12px; border-radius: 0; clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px); left: calc(max(16px, env(safe-area-inset-left)) + 84px); bottom: calc(max(26px, env(safe-area-inset-bottom)) + 150px); flex-direction: row; gap: 7px; white-space: nowrap; font-size: 11px; } #tDrone svg { width: 24px; height: 24px; } #tDrone.off { opacity: .45; } #tDrone.no, body.placing #tDrone, body.roy-air #tDrone { display: none !important; }
+  .tb.dr { font-size: 11px; } #tDu, #tDd { width: 66px; height: 60px; border-radius: 14px; right: calc(max(22px, env(safe-area-inset-right)) + 116px); } #tDu { bottom: calc(max(26px, env(safe-area-inset-bottom)) + 78px); } #tDd { bottom: calc(max(26px, env(safe-area-inset-bottom)) + 8px); }
+  #tDb { width: 92px; height: 92px; right: calc(max(22px, env(safe-area-inset-right)) + 6px); bottom: calc(max(26px, env(safe-area-inset-bottom)) + 14px); font-size: 13px; background: rgba(227,18,28,.34); border: 2px solid rgba(255,90,80,.75); } #tDx { width: 66px; height: 66px; right: calc(max(22px, env(safe-area-inset-right)) + 18px); bottom: calc(max(26px, env(safe-area-inset-bottom)) + 122px); } #tDr { width: auto; height: 44px; padding: 0 14px; border-radius: 8px; right: calc(max(12px, env(safe-area-inset-right)) + 58px); top: max(10px, env(safe-area-inset-top)); }
+  .drnT .tb.dr { }`; document.head.appendChild(st);
+  const h = document.createElement("div"); h.id = "drnHud"; h.innerHTML = `<div class="tl" id="drnTl"></div><div class="tc" id="drnTc"></div><div id="drnX"><i></i><i></i><i></i><i></i><b></b><span id="drnXs"></span></div><div class="bc" id="drnBc"></div>`; document.body.appendChild(h);
+  const l = document.createElement("div"); l.id = "drnLost"; l.innerHTML = `<canvas id="drnCv" width="192" height="96"></canvas><div class="w"><div class="g" id="drnG">SIGNAL LOST<span class="r">SIGNAL LOST</span><span class="c">SIGNAL LOST</span></div><div class="s" id="drnS"></div></div>`; document.body.appendChild(l);
+  const T = $("touch"); T.insertAdjacentHTML("beforeend", `<div class="tb no" id="tDrone"></div><div class="tb dr" id="tDu">&#9650;<br>UP</div><div class="tb dr" id="tDd">DOWN<br>&#9660;</div><div class="tb dr" id="tDb">BOOST</div><div class="tb dr" id="tDx">BOOM</div><div class="tb dr" id="tDr">CALL BACK</div>`);
+  tbtn("tDrone", () => DRN.launch()); tbtn("tDu", () => { DRN.up = 1; }, () => { DRN.up = 0; }); tbtn("tDd", () => { DRN.up = -1; }, () => { DRN.up = 0; }); tbtn("tDb", () => { DRN.bst = 1; }, () => { DRN.bst = 0; }); tbtn("tDx", () => DRN.crash()); tbtn("tDr", () => DRN.recall());
+  for (const s of document.querySelectorAll(".hint")) if (/left stick move/.test(s.textContent)) s.insertAdjacentHTML("beforeend", " <b>LB</b>+<b>RB</b> together: launch the bomb drone (stick fly, <b>RB</b>/<b>LB</b> up / down, <b>RT</b> boost, <b>A</b> blow it up, <b>B</b> call it back).");
+};
+const DRN_ICO = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M1.5 6h7M15.5 6h7M5 6v3l5 2M19 6v3l-5 2"/><rect x="9" y="8.5" width="6" height="4.5" rx="1"/><path d="M8 17.5h7l2.5-1.5-2.5-1.5H8z" fill="currentColor"/></svg>`;
+DRN.btn = dt => { DRN.bT = (DRN.bT || 0) - dt; if (DRN.bT > 0) return; DRN.bT = 0.15; const f = DRN.free(), no = MISSION || (ROY.on && !DRN.n), s = no ? "" : DRN_ICO + "DRONE" + (f ? (DRN.cd > 0 && !DRN.phase ? " " + Math.ceil(DRN.cd) : "") : " ×" + DRN.n), el = $("tDrone"); if (s !== DRN.bS) { DRN.bS = s; el.innerHTML = s; } el.classList.toggle("no", !!no); el.classList.toggle("off", f ? DRN.cd > 0 : DRN.n < 1); };
+DRN.hud = (dt, sp) => {
+  DRN.hudT -= dt; if (DRN.hudT > 0) return; DRN.hudT = 0.1; let L = null, bd = 90; const F = camera.getWorldDirection(_dF);
+  for (const n of npcs) { if (!n.alive || n.ally || n.pv && n.pv.E.team === PVP.me.team) continue; const c = _dB.set(n.pos.x, (n.y0 || 0) + 1.2, n.pos.z), d = c.distanceTo(DRN.p); if (d > bd) continue; const k = (F.x * (c.x - DRN.p.x) + F.y * (c.y - DRN.p.y) + F.z * (c.z - DRN.p.z)) / d; if (k < 0.965 || segBlocked(DRN.p, c)) continue; bd = d; L = n; }
+  if (L && !DRN.lock) DRN.beep(0, 1700, 0.05, 0.03); DRN.lock = L; $("drnX").classList.toggle("lock", !!L); $("drnXs").textContent = L ? "TARGET " + bd.toFixed(0) + " m" : "";
+  $("drnBc").style.opacity = clamp(DRN.bat - (DRN.life - 8), 0, 0.9);
+  const b = clamp(DRN.bat / DRN.life, 0, 1), q = Math.max(0, Math.ceil((1 - DRN.weak) * 5)), blink = (timeNow * 2) % 1 < 0.6; if (b < 0.17 || DRN.weak > 0.55) { DRN.wT = (DRN.wT || 0) - 0.1; if (DRN.wT <= 0) { DRN.wT = 0.6; DRN.beep(0, 900, 0.07, 0.03); } }
+  $("drnTl").innerHTML = `<span class="${b < 0.17 ? "lo" : ""}">BAT ${Math.round(b * 100)}%</span><br><span class="sig${DRN.weak > 0.5 ? " lo" : ""}">SIG ${"&#9608;".repeat(q)}${"&#9617;".repeat(5 - q)}</span><br>ALT ${Math.max(0, DRN.p.y - DRN.ground(DRN.p.x, DRN.p.z) - 0.25).toFixed(1)} m<br>SPD ${Math.round(sp * 3.6)} km/h<br>HOME ${DRN.far.toFixed(0)} m`;
+  $("drnTc").innerHTML = DRN.weak > 0.5 ? "WEAK SIGNAL · TURN BACK" : b < 0.17 ? "LOW BATTERY" : `<span style="opacity:${blink ? 1 : 0.25}">&#9679;</span> BOMB ARMED`;
+  $("drnBc").innerHTML = getPad() ? "LEFT STICK FLY · RIGHT STICK AIM · RB / LB UP DOWN · RT BOOST · A BOOM · B CALL BACK" : isTouch ? "FLY WHERE YOU LOOK · CRASH INTO SOMETHING TO BLOW IT UP" : "WASD FLY · MOUSE AIM · E / Q UP DOWN · SHIFT BOOST · CLICK BOOM · N CALL BACK";
+};
+// SIGNAL LOST: snow, rolling bars, blocks of junk, and the words torn apart into their colours
+DRN.card = t => {
+  const cv = $("drnCv"), g = cv.getContext("2d"), w = cv.width, h = cv.height, I = DRN.img || (DRN.img = g.createImageData(w, h)), d = I.data, R = Math.random, bar = (t * 0.7) % 1.3 - 0.15, first = clamp(1 - t / 0.3, 0, 1), pop = R() < 0.09 ? rr(0.3, 0.8) : 0, lv = 0.13 + 0.8 * first + pop;
+  for (let y = 0, i = 0; y < h; y++) { const v = y / h, b = Math.abs(v - bar) < 0.05 ? 0.35 : 0, tr = R() < 0.04 ? rr(0.3, 0.9) : 0, k = lv + b + tr, tint = R() < 0.03 ? (R() * 3 | 0) : -1; for (let x = 0; x < w; x++, i += 4) { const n = R() * 255 * k; d[i] = tint === 0 ? n * 1.8 : n; d[i + 1] = tint === 1 ? n * 1.5 : n; d[i + 2] = tint === 2 ? n * 1.9 : n * 1.06; d[i + 3] = 255; } }
+  g.putImageData(I, 0, 0); for (let i = R() < 0.5 + first ? 3 + R() * 6 | 0 : 0; i > 0; i--) { g.fillStyle = ["#ff1f4b", "#13e2ff", "#2bff6a", "#f2f2f2", "#ff24d0", "#000"][R() * 6 | 0]; g.globalAlpha = rr(0.35, 0.9); g.fillRect((R() * 24 | 0) * 8, (R() * 24 | 0) * 4, (1 + R() * 6 | 0) * 8, (1 + R() * 2 | 0) * 3); } g.globalAlpha = 1;
+  const G = $("drnG"), [r, c] = G.querySelectorAll("span"), big = R() < 0.2 ? rr(8, 30) : rr(1.5, 4.5), cut = () => { const a = rr(0, 75); return `inset(${a}% 0 ${Math.max(0, 100 - a - rr(12, 40))}% 0)`; };
+  G.style.opacity = t < 0.12 || R() < 0.05 ? 0 : 1; G.style.transform = `translate(${R() < 0.16 ? rr(-22, 22) : rr(-1, 1)}px,${R() < 0.1 ? rr(-8, 8) : 0}px) skewX(${R() < 0.09 ? rr(-18, 18) : 0}deg) scaleY(${R() < 0.05 ? rr(0.6, 1.5) : 1})`; r.style.transform = `translateX(${-big}px)`; c.style.transform = `translateX(${big}px)`; r.style.clipPath = R() < 0.35 ? cut() : "none"; c.style.clipPath = R() < 0.35 ? cut() : "none";
+  const S = $("drnS"); S.style.opacity = t > 0.45 && R() > 0.06 ? 1 : 0; S.style.color = DRN.hits ? "#ff5a4c" : "#d8d8d8"; S.textContent = DRN.hits ? (DRN.hits > 1 ? DRN.hits + " TARGETS DESTROYED" : "TARGET DESTROYED") : "DRONE DESTROYED";
+};
+DRN.build(); DRN.ui(); if (DRN.free()) DRN.n = 1;
 function arrestTarget() {
   let best = null, bd = 1.9;
   for (const n of npcs) { if (!n.alive || !n.surr || n.arrest || !n.surr.drop) continue; const d = Math.hypot(n.pos.x - player.pos.x, n.pos.z - player.pos.z); if (d < bd && facing(n, 0.5)) { bd = d; best = n; } }
@@ -15266,6 +15572,7 @@ function missionTick(dt) {
     else if (nearDoor()) kind = "door";
   }
   ctxNpc = who;
+  if (DRN.phase) kind = null;
   if (kind !== ctxKind || (kind === "door" && $("ctxBtn").dataset.o !== String(HDOOR.open))) {
     ctxKind = kind; const b = $("ctxBtn"); b.classList.toggle("on", !!kind);
     if (kind === "door") { b.dataset.o = String(HDOOR.open); b.innerHTML = `<span class="row"><i class="ico" data-ico="door"></i>${HDOOR.open ? "CLOSE DOOR" : "OPEN DOOR"}</span><small>F · <i class="ico" data-ico="pad"></i> Y</small>`; }
