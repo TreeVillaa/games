@@ -1696,30 +1696,38 @@ function fountainGeo(i) {
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(idx), 1));
   g.computeVertexNormals(); g.computeBoundingSphere(); return (FOUNT_GEOS[i] = g);
 }
-const FOUNT_MAT = new THREE.MeshPhysicalMaterial({ color: 0x4a0004, roughness: 0.18, clearcoat: 0.9, clearcoatRoughness: 0.06, side: THREE.DoubleSide });
-const fountains = Array.from({ length: 3 }, () => { const m = new THREE.Mesh(fountainGeo(0), FOUNT_MAT); m.visible = false; m.castShadow = true; scene.add(m); return { m, t: 0, on: false }; });
+const FOUNT_MAT = new THREE.MeshPhysicalMaterial({ color: 0x7a0508, roughness: 0.2, clearcoat: 0.9, clearcoatRoughness: 0.06, side: THREE.DoubleSide });
+const fountains = Array.from({ length: 5 }, () => { const m = new THREE.Mesh(fountainGeo(0), FOUNT_MAT); m.visible = false; m.castShadow = true; scene.add(m); return { m, t: 0, on: false }; });
 let fountK = 0;
 function spawnFountain(x, y, z, size = 0.55) {
   const f = fountains[fountK]; fountK = (fountK + 1) % fountains.length;
-  f.on = true; f.t = 0; f.st = 0; f.marks = 0; f.m.position.set(x, y, z); f.m.rotation.set(0, rr(0, TAU), 0); f.m.scale.setScalar(size * rr(0.9, 1.1)); f.m.visible = true;
+  f.on = true; f.t = 0; f.st = 0; f.marks = 0; f.m.position.set(x, y, z); f.m.rotation.set(0, rr(0, TAU), 0); f.size = size * rr(0.92, 1.08); f.who = null; f.m.scale.setScalar(f.size); f.m.visible = true;
   f.m.geometry = fountainGeo(0); return f;
 }
-const FOUNT_DUR = 4;   // spurts, weakens and runs out in 4 s
+const FOUNT_DUR = 10, FOUNT_FPS = 15;   // pulses with the heart, weakens from 6.5 s and has stopped by 10 s
+// which frame of the simulation to show: a short start, on to its strong part, that part again beat after beat, then its collapse
+function fountFrame(t) {
+  let k = Math.floor(t * FOUNT_FPS); const end = Math.floor(FOUNT_DUR * FOUNT_FPS) - k;
+  if (end <= 5) return 71 - Math.max(1, end);
+  if (k < 12) return k; k += 29; return k <= 65 ? k : 54 + (k - 66) % 12;
+}
+const fountPower = t => t < 6.5 ? 1 : t < 9.4 ? 1 - 0.6 * (t - 6.5) / 2.9 : Math.max(0.02, 0.4 * (FOUNT_DUR - t) / 0.6);
+function stopFountains() { for (const f of fountains) { f.on = false; f.m.visible = false; f.who = null; } }
 const _ftv = new THREE.Vector3();
 function updateFountains(dt) {
   for (const f of fountains) {
     if (!f.on) continue;
-    f.t += dt; const n = FOUNTAIN.frames.length, i = Math.floor(f.t / FOUNT_DUR * n);
-    if (i >= n) { f.on = false; f.m.visible = false; continue; }
+    f.t += dt; if (f.t >= FOUNT_DUR) { f.on = false; f.m.visible = false; f.who = null; continue; }
+    const i = fountFrame(f.t); f.m.scale.setScalar(f.size * fountPower(f.t));
     const g = fountainGeo(i); if (f.m.geometry !== g) f.m.geometry = g;
     // where it comes down it stains the ground: blood that reached the floor in this frame leaves a mark
     f.st = (f.st || 0) - dt;
     if (f.st <= 0 && f.t > 0.3 && (f.marks || 0) < 30) {
-      f.st = 0.1; const pa = g.attributes.position, nv = pa.count;
+      f.st = 0.45; const pa = g.attributes.position, nv = pa.count;
       for (let k = 0, got = 0; k < 24 && got < 2; k++) {
         const v = (Math.random() * nv) | 0; if (pa.getY(v) > 0.05) continue;
         _ftv.fromBufferAttribute(pa, v); f.m.localToWorld(_ftv);
-        if (Math.hypot(_ftv.x - f.m.position.x, _ftv.z - f.m.position.z) < 0.012) continue;   // not right on the wound
+        if (Math.hypot(_ftv.x - f.m.position.x, _ftv.z - f.m.position.z) < 0.04) continue;   // not right on the wound
         bloodSplats.spawn(_ftv.x, _ftv.z, rr(0.35, 0.8)); got++; f.marks = (f.marks || 0) + 1;
       }
     }
@@ -6187,7 +6195,7 @@ function pvPlacePlayer(sp) {
 function pvRoundSetup() {
   PVP.round++; PVP.phase = "pre"; PVP.t = 5; PVP.roundT = PVP.M.time;
   for (const E of PVP.ents) pvDespawn(E);
-  bloodPools.clear(); bloodSplats.clear(); wallBlood.clear();
+  bloodPools.clear(); bloodSplats.clear(); stopFountains(); wallBlood.clear();
   const A = pvShuffle(PVPMAP.spawnA.slice()), B = pvShuffle(PVPMAP.spawnB.slice()), F = PVP.M.teams ? [] : pvFarSpawns(PVP.ents.length);
   for (const E of PVP.ents) { E.rk = 0; E.alive = true; E.respT = 0;
     const sp = E.team === "blue" ? A.pop() : E.team === "red" ? B.pop() : F.pop();
@@ -8214,8 +8222,9 @@ class NPC {
     // one pool, only once someone has died and bled out: it gathers under their worst wound
     // shot in the face or neck: once he's down, the blood fountains up from the neck
     if (!this.alive && this.fountainDue && !this.fountain && this.deadT > 0.8 && this.p[P.N * 3 + 1] < 0.45 * this.s) {
-      this.get(P.N, _sv); this.fountain = spawnFountain(_sv.x, supportAt(_sv.x, _sv.z, 0, _sv.y + 0.05), _sv.z, rr(0.5, 0.6) / 6 * this.s);   // from the neck, on the floor he lies on
+      this.get(P.N, _sv); this.fountain = spawnFountain(_sv.x, supportAt(_sv.x, _sv.z, 0, _sv.y + 0.05), _sv.z, 0.4 * this.s); this.fountain.who = this;   // from the neck, on the floor he lies on: about 85 cm at its strongest
     }
+    if (this.fountain && this.fountain.who === this) { this.get(P.N, _sv); this.fountain.m.position.set(_sv.x, supportAt(_sv.x, _sv.z, 0, _sv.y + 0.05), _sv.z); }   // it stays with the body
     if (!this.alive && !this.pool && this.deadT > 1.5) {
       this.frame(); let px = this.origin.x + this.by.x * 0.2, pz = this.origin.z + this.by.z * 0.2;
       const ws = this.woundList || []; if (ws.length) { const w = ws.reduce((a, b) => b.R > a.R ? b : a); woundWorld(w, _sv); px = _sv.x; pz = _sv.z; }
@@ -9257,7 +9266,7 @@ function spawnNPC(x, z, yaw, type) {
   }
   const n = new NPC(x, z, yaw, type); npcs.push(n); updateNpcCount(); return n;
 }
-function clearNPCs() { if (PVP.on) return; for (const n of npcs) n.dispose(); npcs.length = 0; bloodPools.clear(); bloodSplats.clear(); wallBlood.clear(); updateNpcCount(); toast("NPCs cleared"); }
+function clearNPCs() { if (PVP.on) return; for (const n of npcs) n.dispose(); npcs.length = 0; bloodPools.clear(); bloodSplats.clear(); stopFountains(); wallBlood.clear(); updateNpcCount(); toast("NPCs cleared"); }
 function updateNpcCount() { $("osdNpc").textContent = `NPC ${npcs.filter(n => n.alive).length} ALIVE · ${npcs.filter(n => !n.alive).length} DOWN`; }
 
 // ---------------------------------------------------------------- player + weapon state
