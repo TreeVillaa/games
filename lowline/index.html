@@ -2953,7 +2953,7 @@ const GRAV = 9.81, PHYS_DT = 1 / 120;
 const DYN = CANNON.Body.DYNAMIC, KIN = CANNON.Body.KINEMATIC, SLEEPING = CANNON.Body.SLEEPING;
 const G_GROUND = 1, G_RAG = 2, G_KIN = 4, G_PLAYER = 8, G_PROP = 16;
 const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -GRAV, 0) });
-world.broadphase = new CANNON.SAPBroadphase(world);
+world.broadphase = new CANNON.SAPBroadphase(world); world.broadphase.useBoundingBoxes = true;   // tight boxes: a big wall piece only counts when something really is next to it
 world.solver.iterations = 12; world.allowSleep = true;
 world.defaultContactMaterial.friction = 0.75; world.defaultContactMaterial.restitution = 0;
 { const g = new CANNON.Body({ type: CANNON.Body.STATIC, shape: new CANNON.Plane(), collisionFilterGroup: G_GROUND, collisionFilterMask: G_RAG | G_PROP });
@@ -5977,7 +5977,10 @@ function pvPlayerKilled(E) {
 // skins: each side has its own look (dark police / black kit for blue, camo and desert for red), every bot a different mix
 const PV_SKINS = { blue: ["ghblk", "ghskl", "hvnig", "hvsno", "opblk", "opgry", "opskl", "swat", "swatc", "operator", "babrc", "basop", "bajug"], red: ["ghgrn", "ghdes", "hvfor", "hvdes", "opmul", "opari", "opwod", "soldier", "tacacu", "tacdes", "bapc", "baasl", "bahvy", "barcn", "basct", "badsa", "bamco"],
   ffa: ["ghblk", "ghgrn", "ghdes", "ghskl", "hvfor", "hvdes", "hvsno", "hvnig", "opblk", "opmul", "opgry", "opari", "opwod", "opskl", "swat", "swatc", "operator", "soldier", "tacacu", "tacdes", "robber", "bapc", "baasl", "bahvy", "babrc", "barcn", "basct", "basop", "badsa", "bamco", "bajug"] };
-function pvTypeFor(E) {
+function pvTypeFor(E) {   // everyone keeps the outfit they were dressed in: coming back costs nothing new
+  const t = pvTypeFor0(E); if (!E.kitT || E.kitT.id !== t.id) { let k = null; E.kitT = Object.assign({}, t, { kit: () => k || (k = t.kit()) }); } return E.kitT;
+}
+function pvTypeFor0(E) {
   if (E.skin) return NPC_TYPES.find(t => t.id === E.skin) || NPC_TYPES[0];
   const L = PV_SKINS[E.team === "blue" || E.team === "red" ? E.team : "ffa"], used = PVP.ents.filter(F => F.skin && F !== E && (F.team === E.team || (F.team[0] === "f" && E.team[0] === "f"))).map(F => F.skin);
   const free = L.filter(id => !used.includes(id)), pool = free.length ? free : L, id = pool[(Math.random() * pool.length) | 0];
@@ -6323,7 +6326,7 @@ function pvPlacePlayer(sp) {
   const b = $("pvSpec"); b && b.classList.add("hidden");
 }
 function pvRoundSetup() {
-  PVP.round++; PVP.phase = "pre"; PVP.t = 5; PVP.roundT = PVP.M.time;
+  perfWarmMe(); PVP.round++; PVP.phase = "pre"; PVP.t = 5; PVP.roundT = PVP.M.time;
   pvMyBodyGone(); for (const E of PVP.ents) pvDespawn(E);
   bloodPools.clear(); bloodSplats.clear(); stopFountains(); wallBlood.clear();
   const A = pvShuffle(PVPMAP.spawnA.slice()), B = pvShuffle(PVPMAP.spawnB.slice()), F = PVP.M.teams ? [] : pvFarSpawns(PVP.ents.length);
@@ -8667,7 +8670,7 @@ class Rag {
     this.balP = new Muscle(ANCHOR, this.bodies[B.PEL]); this.balC = new Muscle(ANCHOR, this.bodies[B.CH]);
     this.cons.push(...this.mus, this.balP, this.balC);
     for (const b of this.bodies) world.addBody(b);
-    for (const c of this.cons) world.addConstraint(c);
+    this.jon = false;
     this.dynamic = false; this.asleep = false; this.still = 0;
     // muscle state (filled every frame by the NPC's controller)
     this.rel = Array.from({ length: NJ }, (_, j) => this.q0[j].clone());   // target relative rotations
@@ -8691,7 +8694,7 @@ class Rag {
       if (body.sleepState === SLEEPING) body.wakeUp();
       body.aabbNeedsUpdate = true;
     }
-    this.dynamic = false; this.asleep = false;
+    this.dynamic = false; this.asleep = false; this.joints(false);
   }
   // switch to physics, carrying the animated motion (p0 -> p1 over dt)
   makeDynamic(p1, p0, dt) {
@@ -8710,8 +8713,8 @@ class Rag {
     }
     this.wake();
   }
-  wake() { this.asleep = false; this.still = 0; for (const b of this.bodies) if (b.sleepState === SLEEPING) b.wakeUp(); }
-  sleep() { this.asleep = true; for (const b of this.bodies) b.sleep(); }
+  wake() { if (this.dynamic) this.joints(true); this.asleep = false; this.still = 0; for (const b of this.bodies) if (b.sleepState === SLEEPING) b.wakeUp(); }
+  sleep() { this.joints(false); this.asleep = true; for (const b of this.bodies) b.sleep(); }
   onContact(body, e) {
     const o = e.body; if (!o || o.rag === this) return;
     const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
@@ -8766,7 +8769,8 @@ class Rag {
     const k = h / (pel.mass + ch.mass);
     for (const b of [pel, ch]) { b.velocity.x += fx * k; b.velocity.y += fy * k; b.velocity.z += fz * k; }
   }
-  dispose() { for (const c of this.cons) world.removeConstraint(c); for (const b of this.bodies) world.removeBody(b); }
+  joints(on) { if (on === this.jon) return; this.jon = on; for (const c of this.cons) if (on) world.addConstraint(c); else world.removeConstraint(c); }   // a standing or resting body has no use for them
+  dispose() { this.joints(false); for (const b of this.bodies) world.removeBody(b); }
 }
 // the support force runs every physics sub-step
 world.addEventListener("preStep", () => { for (const n of npcs) if (n.rag.dynamic && !n.rag.asleep && n.rag.sup > 0) n.rag.control(PHYS_DT); });
@@ -8845,7 +8849,7 @@ function gpFrames(n, kind, mirror, slow) {
 function updateNPCs(dt) {
   playerBody.position.set(player.pos.x, player.pos.y - (state === "dead" && PVP.on ? 60 : 0), player.pos.z); playerBody.velocity.set(player.vel.x, 0, player.vel.z);
   for (const n of npcs) n.pre(dt);
-  if (dt > 0 && (npcs.some(n => n.mode === "phys" && !n.rag.asleep) || cratesAwake() || looseAwake() || Math.hypot(player.vel.x, player.vel.z) > 0.2 && crates.some(c => c.b.position.distanceTo(playerBody.position) < 1.5))) { world.step(PHYS_DT, dt, Math.min(8, Math.ceil(dt / PHYS_DT) + 1)); syncCrates(); syncLoose(); }
+  if (dt > 0 && (npcs.some(n => n.mode === "phys" && !n.rag.asleep) || cratesAwake() || looseAwake() || Math.hypot(player.vel.x, player.vel.z) > 0.2 && crates.some(c => c.b.position.distanceTo(playerBody.position) < 1.5))) { world.step(PHYS_DT, dt, 4); syncCrates(); syncLoose(); }
   for (const n of npcs) n.post(dt);
 }
 const _c1 = new V3(), _c2 = new V3(), _c3 = new V3(), _c4 = new V3(), _cq = new THREE.Quaternion();
@@ -10715,10 +10719,26 @@ const _o = new V3(), _d = new V3(), _mz = new V3(), _ep = new V3(), _gq = new TH
 function muzzleWorld(out) { return flash.getWorldPosition(out); }
 
 const _ray2 = new THREE.Raycaster();
+const _solBig = new THREE.Sphere(new V3(), 1e9);
+// just the triangles of a model round some points (same corners, same materials)
+function solNear(g, P, r) {
+  const p = g.attributes.position, ix = g.index, N = ix ? ix.count : p.count, o = [], t = new THREE.BufferGeometry(), r2 = r * r; for (const k in g.attributes) t.setAttribute(k, g.attributes[k]);
+  for (const gr of g.groups.length ? g.groups : [{ start: 0, count: N, materialIndex: 0 }]) { const s = o.length, e = Math.min(N, gr.start + gr.count);
+    for (let i = gr.start; i < e; i += 3) { const a = ix ? ix.getX(i) : i, b = ix ? ix.getX(i + 1) : i + 1, c = ix ? ix.getX(i + 2) : i + 2, x = p.getX(a), y = p.getY(a), z = p.getZ(a); for (const q of P) if ((x - q.x) ** 2 + (y - q.y) ** 2 + (z - q.z) ** 2 < r2) { o.push(a, b, c); break; } }
+    if (g.groups.length) t.addGroup(s, o.length - s, gr.materialIndex); }
+  t.setIndex(new THREE.BufferAttribute(new Uint32Array(o), 1)); t.boundingSphere = g.boundingSphere; t.boundingBox = g.boundingBox; return t;
+}
 function solSurface(n, o, d) {
   const S = n.sol; S.group.updateMatrixWorld(true);
-  for (const m of S.meshes) { m.boundingSphere = null; m.boundingBox = null; }
-  _ray2.set(o, d); _ray2.far = 300; const h = _ray2.intersectObjects(S.extra && S.extra.length ? S.meshes.concat(S.extra) : S.meshes, false)[0] || null;
+  const all = S.extra && S.extra.length ? S.meshes.concat(S.extra) : S.meshes, gs = all.map(m => m.geometry); let h = null, L = null;
+  for (const m of all) if (m.isSkinnedMesh) { m.boundingSphere = _solBig; m.boundingBox = null; }
+  _ray2.set(o, d); _ray2.far = 300;
+  if (PERF.on) { try { for (const m of all) m.geometry = lodGet(m.geometry, 3, m.isSkinnedMesh ? S.rig.K * n.s : clamp(m.matrixWorld.getMaxScaleOnAxis(), 1e-4, 1e4)); L = _ray2.intersectObjects(all, false); for (const q of L) q.g = q.object.geometry; } finally { all.forEach((m, i) => { m.geometry = gs[i]; }); } }
+  if (L && L.length) { const near = L.filter(q => q.distance < L[0].distance + 0.06), c = []; _ray2.far = L[0].distance + 0.4;
+    for (const m of new Set(near.map(q => q.object))) { const i = all.indexOf(m), P = near.filter(q => q.object === m).map(q => { const f = q.face, a = q.g.attributes.position; return new V3().fromBufferAttribute(a, f.a).add(_v.fromBufferAttribute(a, f.b)).add(_v.fromBufferAttribute(a, f.c)).multiplyScalar(1 / 3); });
+      m.geometry = solNear(gs[i], P, 0.13 / (m.isSkinnedMesh ? S.rig.K * n.s : clamp(m.matrixWorld.getMaxScaleOnAxis(), 1e-4, 1e4))); try { m.raycast(_ray2, c); } finally { m.geometry = gs[i]; } }
+    c.sort((p, q) => p.distance - q.distance); h = c[0] || null; _ray2.far = 300; }
+  if (!h) h = _ray2.intersectObjects(all, false)[0] || null;
   if (h && solArmor(S, h)) h.armor = true;
   return h;
 }
@@ -13297,6 +13317,100 @@ function attPreview(kind, model) {
 }
 function attOverlay() { if (attDot.material.opacity <= 0 || state !== "play") return; const ac = renderer.autoClear; renderer.autoClear = false; renderer.render(attOver, camera); renderer.autoClear = ac; }
 
+// ================================================================ speed: only draw what can be seen, as finely as it can be seen
+// Soldiers and the guns they carry are modelled down to the screws. From a few metres off most of that is smaller than one dot of
+// the screen, so lighter copies stand in while the picture is drawn. Bullets, wounds and everything else still use the full model.
+const PERF = { on: true, q: [], qs: new WeakSet(), lod: new WeakMap(), bvh: new WeakMap(), n: 0, hold: 0, sw: [], hid: [], np: -1 };
+const LOD_C = [0.0018, 0.005, 0.012, 0.028];   // detail kept, in metres
+function lodMake(g, cell) {   // merge the corners that share a cell; corners on different sides / texture areas stay apart but move together, so no gaps open
+  const pa = g.attributes.position, na = g.attributes.normal, ua = g.attributes.uv, n = pa.count, ix = g.index; if (!na) return g;
+  for (const k in g.attributes) if (g.attributes[k].isInterleavedBufferAttribute) return g; if (g.morphAttributes && g.morphAttributes.position) return g;
+  g.boundingBox || g.computeBoundingBox(); const lo = g.boundingBox.min, X = new Int32Array(n), cells = new Map(), keys = new Map(), V = new Int32Array(n), rep = [], sum = [], cnt = [], vc = [];
+  for (let i = 0; i < n; i++) {
+    const x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i), k = Math.floor((x - lo.x) / cell) + 2048 * (Math.floor((y - lo.y) / cell) + 2048 * Math.floor((z - lo.z) / cell));
+    let c = cells.get(k); if (c === undefined) { c = cnt.length; cells.set(k, c); cnt.push(0); sum.push(0, 0, 0); } X[i] = c; cnt[c]++; sum[c * 3] += x; sum[c * 3 + 1] += y; sum[c * 3 + 2] += z;
+    const nx = na.getX(i), ny = na.getY(i), nz = na.getZ(i), ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz), d = ax > ay && ax > az ? (nx > 0 ? 0 : 1) : ay > az ? (ny > 0 ? 2 : 3) : nz > 0 ? 4 : 5;
+    const u = ua ? (Math.floor(ua.getX(i) * 12) & 15) * 16 + (Math.floor(ua.getY(i) * 12) & 15) : 0, k2 = (c * 6 + d) * 256 + u;
+    let v = keys.get(k2); if (v === undefined) { v = rep.length; keys.set(k2, v); rep.push(i); vc.push(c); } V[i] = v;
+  }
+  const N = ix ? ix.count : n, at = ix ? i => ix.getX(i) : i => i, out = [], grs = g.groups.length ? g.groups : [{ start: 0, count: N, materialIndex: 0 }], r = new THREE.BufferGeometry();
+  for (const gr of grs) { const st = out.length, e = Math.min(N, gr.start + gr.count); for (let t = gr.start; t < e; t += 3) { const a = at(t), b = at(t + 1), c = at(t + 2); if (X[a] !== X[b] && X[b] !== X[c] && X[a] !== X[c]) out.push(V[a], V[b], V[c]); } if (g.groups.length) r.addGroup(st, out.length - st, gr.materialIndex); }
+  if (out.length > N * 0.8) return g;
+  for (const k in g.attributes) { const s = g.attributes[k], w = s.itemSize, A = new s.array.constructor(rep.length * w); for (let i = 0; i < rep.length; i++) for (let j = 0; j < w; j++) A[i * w + j] = s.array[rep[i] * w + j]; r.setAttribute(k, new THREE.BufferAttribute(A, w, s.normalized)); }
+  if (pa.array instanceof Float32Array) { const P0 = r.attributes.position.array; for (let i = 0; i < rep.length; i++) { const c = vc[i]; for (let j = 0; j < 3; j++) P0[i * 3 + j] = sum[c * 3 + j] / cnt[c]; } }
+  r.setIndex(rep.length < 65536 ? new THREE.BufferAttribute(new Uint16Array(out), 1) : new THREE.BufferAttribute(new Uint32Array(out), 1)); r.boundingSphere = g.boundingSphere; r.boundingBox = g.boundingBox; return r;
+}
+// the copy for this detail level; until it has been made (a little at a time, between frames) the nearest finer one does
+function lodGet(g, lv, sc) {
+  let L = PERF.lod.get(g); if (!L) PERF.lod.set(g, L = { sc, g: [] });
+  if (!L.g[lv] && !PERF.qs.has(L)) { PERF.qs.add(L); PERF.q.push(() => { for (let i = 0; i < LOD_C.length; i++) { const s = i && L.g[i - 1] || g; try { L.g[i] = s.attributes.position.count < 120 ? s : lodMake(s, LOD_C[i] / L.sc); } catch (e) { L.g[i] = s; } } }); }
+  return L.g[lv] || g;
+}
+function lodParts(root, sc, out) { root.traverse(m => { if (!m.isMesh || m.isInstancedMesh || m.userData.decal || m.userData.npc || m.parent && m.parent.userData.decal) return; const s = m.isSkinnedMesh ? sc : m.matrixWorld.getMaxScaleOnAxis(); if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere(); out.push([m, clamp(s, 1e-4, 1e4), m.geometry.boundingSphere.radius * s]); }); return out; }
+const _pfF = new THREE.Frustum(), _pfM = new THREE.Matrix4(), _pfS = new THREE.Sphere(), _pfC = new V3();
+function perfIn() {   // just before the picture is drawn
+  PERF.n++; const S = PERF.sw, H = PERF.hid; S.length = H.length = 0; if (!PERF.on) return;
+  camera.updateMatrixWorld(); _pfF.setFromProjectionMatrix(_pfM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); _pfC.setFromMatrixPosition(camera.matrixWorld);
+  const px = (rt.height || 800) / (2 * Math.tan(camera.fov * Math.PI / 360)), hide = o => { if (o && o.visible) { o.visible = false; H.push(o); } };
+  for (const n of npcs) {
+    const c = _pfS.center.set((n.p[P.LP * 3] + n.p[P.RP * 3]) / 2, (n.p[P.LP * 3 + 1] + n.p[P.RP * 3 + 1]) / 2, (n.p[P.LP * 3 + 2] + n.p[P.RP * 3 + 2]) / 2), d = c.distanceTo(_pfC); _pfS.radius = 1.7;
+    if ((n._pfA = (n._pfA || 0) + 1) > 20 && d > 9 && !_pfF.intersectsSphere(_pfS)) { hide(n.sol.group); if (n.hasAK) hide(n.akM); if (n.gState !== "dropped") hide(n.gM); hide(n.hM); continue; }   // out of view, and too far for the shadow to reach into it
+    if (!n._lp || (PERF.n + n._lk) % 40 === 0) { n._lk = n._lk || (Math.random() * 40) | 0; n._lp = lodParts(n.sol.group, n.sol.rig.K * n.s, []); for (const g of [n.akM, n.gM, n.hM]) if (g) lodParts(g, 1, n._lp); }
+    const near = Math.max(0.3, d - 0.9), f = q => LOD_C[q] * px / near; let lv = n._lv || 0; while (lv < 3 && f(lv + 1) < 1.25) lv++; while (lv > 0 && f(lv) > 1.5) lv--; n._lv = lv;
+    const tiny = 1.3 * near / px;
+    for (const [m, sc, rad] of n._lp) { if (rad < tiny) { hide(m); continue; } const g = m.geometry, q = lodGet(g, lv, sc); if (q !== g) { S.push(m, g); m.geometry = q; } }
+  }
+  if (plShadow.group.visible) for (const m of PERF.sh === plShadow ? PERF.shp : (PERF.sh = plShadow, PERF.shp = lodParts(plShadow.group, plShadow.rig.K, []))) {   // your own shadow: only ever drawn into the shadow map
+    if (!m[0].userData.pf) { m[0].userData.pf = 1; m[0].onBeforeRender = perfNone; m[0].onAfterRender = perfAll; } const g = m[0].geometry, q = lodGet(g, 2, m[1]); if (q !== g) { S.push(m[0], g); m[0].geometry = q; } }
+}
+let _pfR = 0; function perfNone(r, s, c, g) { _pfR = g.drawRange.count; g.drawRange.count = 0; } function perfAll(r, s, c, g) { g.drawRange.count = _pfR; }
+function perfOut() {   // and straight after: everything back as it was
+  const S = PERF.sw, H = PERF.hid; for (let i = 0; i < S.length; i += 2) S[i].geometry = S[i + 1]; for (const o of H) o.visible = true; S.length = H.length = 0;
+  if (PERF.np !== propMeshes.length) { PERF.np = propMeshes.length; for (const m of propMeshes) bvhWant(m); }
+  if (PERF.hold > 0) { PERF.hold--; return; }
+  if (PERF.q.length && (state !== "play" || PVP.on && PVP.phase !== "live" || PERF.n % 8 === 0)) { const t = performance.now(); do PERF.q.shift()(); while (PERF.q.length && !PERF.hold && performance.now() - t < 5); }
+}
+// your own body and dropped gun, seen for the first time only when you're hit: draw them once, too small to see, during the countdown
+function perfWarmMe() {
+  PERF.q.push(() => { const g = new THREE.Group(); try { const k = loKit(LO, false), S = buildSoldier(k, false); if (k.extra) k.extra(S); for (const b of S.bones) { b.position.set(player.pos.x, player.pos.y - 30, player.pos.z); b.scale.setScalar(1e-6); } g.add(S.group);
+      if (cur) { const m = loGunModel0(cur.id), h = new THREE.Group(); h.position.set(player.pos.x, player.pos.y - 30, player.pos.z); h.scale.setScalar(1e-5); h.add(m); m.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = o.receiveShadow = true; } }); g.add(h); } scene.add(g); } catch (e) { console.warn("warm body", e); }
+    PERF.q.unshift(() => scene.remove(g)); PERF.hold = 3; });
+}
+// ---- bullets against the map: a box tree over each big mesh, so a ray looks at a handful of triangles instead of all of them
+function bvhWant(m) { const g = m.geometry; if (!g || m.isInstancedMesh || m.isSkinnedMesh || Array.isArray(m.material) || PERF.bvh.has(g)) return; const n = (g.index ? g.index.count : g.attributes.position.count) / 3; if (n < 200) return; PERF.bvh.set(g, null); PERF.q.push(() => PERF.bvh.set(g, bvhMake(g))); }
+function bvhMake(g) {
+  const p = g.attributes.position, ix = g.index, n = Math.floor((ix ? ix.count : p.count) / 3), C = new Float32Array(n * 3), Bx = new Float32Array(n * 6), T = new Uint32Array(n);
+  for (let t = 0; t < n; t++) { T[t] = t; for (let j = 0; j < 3; j++) { Bx[t * 6 + j] = Infinity; Bx[t * 6 + 3 + j] = -Infinity; }
+    for (let k = 0; k < 3; k++) { const i = ix ? ix.getX(t * 3 + k) : t * 3 + k, v = [p.getX(i), p.getY(i), p.getZ(i)]; for (let j = 0; j < 3; j++) { if (v[j] < Bx[t * 6 + j]) Bx[t * 6 + j] = v[j]; if (v[j] > Bx[t * 6 + 3 + j]) Bx[t * 6 + 3 + j] = v[j]; } }
+    for (let j = 0; j < 3; j++) C[t * 3 + j] = (Bx[t * 6 + j] + Bx[t * 6 + 3 + j]) / 2; }
+  const box = [], nd = [];   // node: [start, count] for a leaf, [-(right child), 0] for a split (left child is the next node)
+  const go = (s, e) => { const id = nd.length / 2; nd.push(s, e - s); const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; let cl = [Infinity, Infinity, Infinity], ch = [-Infinity, -Infinity, -Infinity];
+    for (let i = s; i < e; i++) { const t = T[i]; for (let j = 0; j < 3; j++) { b[j] = Math.min(b[j], Bx[t * 6 + j]); b[j + 3] = Math.max(b[j + 3], Bx[t * 6 + 3 + j]); cl[j] = Math.min(cl[j], C[t * 3 + j]); ch[j] = Math.max(ch[j], C[t * 3 + j]); } }
+    box.push(...b); if (e - s <= 8) return; let a = 0; for (let j = 1; j < 3; j++) if (ch[j] - cl[j] > ch[a] - cl[a]) a = j; if (!(ch[a] > cl[a])) return;
+    const mid = (cl[a] + ch[a]) / 2; let i = s, j = e - 1; while (i <= j) { if (C[T[i] * 3 + a] < mid) i++; else { const q = T[i]; T[i] = T[j]; T[j--] = q; } } if (i === s || i === e) return;
+    go(s, i); nd[id * 2] = -(nd.length / 2); nd[id * 2 + 1] = 0; go(i, e); };
+  go(0, n); return { nd: new Int32Array(nd), box: new Float32Array(box), T };
+}
+const _bvR = new THREE.Ray(), _bvM = new THREE.Matrix4(), _bva = new V3(), _bvb = new V3(), _bvc = new V3(), _bvp = new V3(), _bvs = [], _bvS = new THREE.Sphere();
+{ const ray0 = THREE.Mesh.prototype.raycast;
+  THREE.Mesh.prototype.raycast = function (R, hits) {
+    const g = this.geometry, V = PERF.on && PERF.bvh.get(g); if (!V || Array.isArray(this.material) || !this.material) return ray0.call(this, R, hits);
+    if (!g.boundingSphere) g.computeBoundingSphere(); if (!R.ray.intersectsSphere(_bvS.copy(g.boundingSphere).applyMatrix4(this.matrixWorld))) return;
+    _bvR.copy(R.ray).applyMatrix4(_bvM.copy(this.matrixWorld).invert()); const o = _bvR.origin, d = _bvR.direction, sc = this.matrixWorld.getMaxScaleOnAxis(), far = R.far / Math.max(1e-6, sc) * 1.001 + 1e-4;   // (the ray's own direction is unit length here)
+    const ux = this.matrixWorld.elements, uni = Math.abs(Math.hypot(ux[0], ux[1], ux[2]) - sc) < 1e-3 * sc && Math.abs(Math.hypot(ux[4], ux[5], ux[6]) - sc) < 1e-3 * sc && Math.abs(Math.hypot(ux[8], ux[9], ux[10]) - sc) < 1e-3 * sc, lim = uni ? far : Infinity;
+    const ix = 1 / d.x, iy = 1 / d.y, iz = 1 / d.z, B = V.box, N = V.nd, T = V.T, I = g.index, pa = g.attributes.position, side = this.material.side; let sp = 0; _bvs[sp++] = 0;
+    while (sp) { const id = _bvs[--sp], b = id * 6; let t0 = 0, t1 = lim, lo, hi;
+      if (d.x !== 0) { lo = (B[b] - 1e-4 - o.x) * ix; hi = (B[b + 3] + 1e-4 - o.x) * ix; if (lo > hi) { const q = lo; lo = hi; hi = q; } if (lo > t0) t0 = lo; if (hi < t1) t1 = hi; } else if (o.x < B[b] || o.x > B[b + 3]) continue;
+      if (d.y !== 0) { lo = (B[b + 1] - 1e-4 - o.y) * iy; hi = (B[b + 4] + 1e-4 - o.y) * iy; if (lo > hi) { const q = lo; lo = hi; hi = q; } if (lo > t0) t0 = lo; if (hi < t1) t1 = hi; } else if (o.y < B[b + 1] || o.y > B[b + 4]) continue;
+      if (d.z !== 0) { lo = (B[b + 2] - 1e-4 - o.z) * iz; hi = (B[b + 5] + 1e-4 - o.z) * iz; if (lo > hi) { const q = lo; lo = hi; hi = q; } if (lo > t0) t0 = lo; if (hi < t1) t1 = hi; } else if (o.z < B[b + 2] || o.z > B[b + 5]) continue;
+      if (t0 > t1) continue; const s = N[id * 2], c = N[id * 2 + 1];
+      if (!c) { _bvs[sp++] = -s; _bvs[sp++] = id + 1; continue; }
+      for (let q = s; q < s + c; q++) { const t = T[q] * 3, a = I ? I.getX(t) : t, e = I ? I.getX(t + 1) : t + 1, f = I ? I.getX(t + 2) : t + 2;
+        _bva.fromBufferAttribute(pa, a); _bvb.fromBufferAttribute(pa, e); _bvc.fromBufferAttribute(pa, f);
+        const h = side === THREE.BackSide ? _bvR.intersectTriangle(_bvc, _bvb, _bva, true, _bvp) : _bvR.intersectTriangle(_bva, _bvb, _bvc, side === THREE.FrontSide, _bvp); if (!h) continue;
+        const pt = _bvp.clone().applyMatrix4(this.matrixWorld), ds = R.ray.origin.distanceTo(pt); if (ds < R.near || ds > R.far) continue;
+        hits.push({ distance: ds, point: pt, object: this, faceIndex: T[q], face: { a, b: e, c: f, normal: new V3().subVectors(_bvc, _bvb).cross(_bva.sub(_bvb)).normalize(), materialIndex: 0 } }); } } };
+}
 function render() { gunBusTick();
   if (window.__bcRender) { window.__bcRender(renderer); return; }   // test hook: custom inspection renders
   gfxLevelTick();
@@ -13304,7 +13418,7 @@ function render() { gunBusTick();
   updateFaceCensor();
   postMat.uniforms.uTime.value = timeNow; postMat.uniforms.uFx.value = fx ? 1 : 0;
   gfxFrame(); skyOccTick(); attTick(); snzTick(); DRN.clean(true);
-  renderer.setRenderTarget(rt); renderer.render(scene, camera);
+  renderer.setRenderTarget(rt); perfIn(); try { renderer.render(scene, camera); } finally { perfOut(); }
   const now = performance.now(), dtR = render.last ? Math.min(0.1, (now - render.last) / 1000) : 0; render.last = now;
   postPasses(dtR); postMat.uniforms.uEvMax.value = 5.5; scopeTick(dtR);
   renderer.setRenderTarget(null); renderer.render(postScene, postCam); attOverlay();
@@ -13315,7 +13429,7 @@ function render() { gunBusTick();
 // ---- auto graphics: climb to the sharpest resolution (and then high-res shadows) the device can hold at its
 // full refresh rate, and step back down the moment frames start dropping. A level that stuttered is not retried
 // for a while, so it settles at "max but smooth" instead of see-sawing.
-const GFX = { maxPR: Math.min(window.devicePixelRatio || 1, 3), minPR: Math.min(window.devicePixelRatio || 1, isTouch ? 1.5 : 1), bad: 0, base: 1 / 60, last: 0, n: 0, sum: 0, slow: 0, good: 0,
+const GFX = { maxPR: Math.min(window.devicePixelRatio || 1, isTouch ? 2.5 : 3), minPR: Math.min(window.devicePixelRatio || 1, isTouch ? 1.5 : 1), bad: 0, base: 1 / 60, last: 0, n: 0, sum: 0, slow: 0, good: 0,
   skip: 2, ceil: 9, ceilT: 0, fails: 0, hiShadow: false, post: 1, canHiShadow: renderer.capabilities.maxTextureSize >= 4096 };
 function setShadowRes(hi) {
   GFX.hiShadow = hi; const S = hi ? 4096 : GFX.L ? GFX.L.sh : 2048; renderer.shadowMap.needsUpdate = true; sun.shadow.mapSize.set(S, S);
@@ -13327,16 +13441,19 @@ function setShadowRes(hi) {
 // flat: leaves and grass lit once per corner instead of per pixel, dim: no reflections off the world, no muzzle / blast lamps.
 // The picture stays sharp at every level: it is the lighting work that goes, not the resolution
 const GFX_LV = {
-  auto: { pr: [GFX.minPR, GFX.maxPR], aa: 4, sh: 2048, every: 1, post: 1, glow: 1, veg: 1, hi: true },
+  auto: { pr: [GFX.minPR, GFX.maxPR], aa: isTouch ? 2 : 4, sh: 2048, every: isTouch ? 2 : 1, post: 1, glow: 1, veg: 1, hi: !isTouch },
   low: { pr: [Math.min(1.5, GFX.maxPR), Math.min(2, GFX.maxPR)], aa: 2, sh: 1024, every: 3, post: 0, glow: 0, veg: 0, flat: 1, dim: 1 },
   medium: { pr: [Math.min(1.75, GFX.maxPR), Math.min(2.5, GFX.maxPR)], aa: 2, sh: 2048, every: 2, post: 0, glow: 1, veg: 0.5, flat: 1 },
   high: { pr: [Math.min(2, GFX.maxPR), GFX.maxPR], aa: 4, sh: 2048, every: 1, post: 1, glow: 1, veg: 1, hi: true, keep: true },
 };
 Object.assign(GFX, { lvl: "auto", L: GFX_LV.auto, vegN: -1, shN: 0 });
+const AUTO_T = [{ every: isTouch ? 2 : 1, post: 1, glow: 1, veg: 1, flat: 0, dim: 0 }, { every: 2, post: 0, glow: 1, veg: 1, flat: 0, dim: 0 }, { every: 3, post: 0, glow: 1, veg: 0.5, flat: 1, dim: 0 }, { every: 3, post: 0, glow: 0, veg: 0, flat: 1, dim: 1 }];
+function autoTier(t, quiet) { t = clamp(t | 0, 0, 3); GFX.tier = t; Object.assign(GFX_LV.auto, AUTO_T[t]); GFX.post = AUTO_T[t].post; GFX.vegN = -1; if (!quiet) try { localStorage.setItem("llAutoT", JSON.stringify([t, Date.now()])); } catch (e) {} }
 function setGfx(k, first) {
   if (!GFX_LV[k]) k = "auto"; const L = GFX_LV[k]; GFX.lvl = k; GFX.L = L;
   for (const id of ["gfxBtn", "gfxBtn2"]) { const b = $(id); if (b) b.textContent = "GRAPHICS: " + k.toUpperCase(); }
-  if (first && k === "auto") return;
+  if (k === "auto") { let t = 0; try { const v = JSON.parse(localStorage.getItem("llAutoT") || "0"); if (first && v && Date.now() - v[1] < 3 * 864e5) t = v[0]; } catch (e) {} autoTier(t, true); }
+  if (first && k === "auto") { if (rt.samples !== L.aa) { rt.samples = L.aa; rt.dispose(); } GFX.post = L.post; return; }
   try { localStorage.setItem("llGfx", k); } catch (e) {}
   GFX.minPR = L.pr[0]; GFX.maxPR = L.pr[1]; GFX.post = L.post; GFX.bad = GFX.good = GFX.fails = GFX.ceilT = 0; GFX.ceil = 9; GFX.vegN = -1;
   if (rt.samples !== L.aa) { rt.samples = L.aa; rt.dispose(); }
@@ -13387,20 +13504,23 @@ for (const id of ["safeBtn", "safeBtn2"]) $(id).addEventListener("click", () => 
 function gfxApply(pr) { pixelRatio = Math.round(clamp(pr, GFX.minPR, GFX.maxPR) * 100) / 100; resize(); GFX.skip = 1; GFX.good = 0; }
 function gfxTick(now) {
   const dtR = (now - GFX.last) / 1000; GFX.last = now;
-  if (!(dtR > 0) || dtR > 0.12 || document.hidden || state === "pause" || window.__bcFreeze || window.__bcStep) return;   // tab switches / pauses / tests
-  if (dtR < GFX.base * 0.9 && dtR > 0.004) GFX.base = Math.max(1 / 144, GFX.base * 0.9 + dtR * 0.1);   // learn the display's refresh interval
-  GFX.n++; GFX.sum += dtR; if (dtR > GFX.base * 1.5) GFX.slow++;
+  if (!(dtR > 0) || dtR > 0.6 || state !== "play" || document.hidden || state === "pause" || window.__bcFreeze || window.__bcStep) return;   // tab switches / pauses / tests
+  if (dtR < GFX.base * 0.9 && dtR > 0.004) GFX.base = Math.max(1 / 60, GFX.base * 0.9 + dtR * 0.1);   // learn the display's refresh interval
+  GFX.n++; GFX.sum += Math.min(dtR, 0.1); if (dtR > GFX.base * 1.5) GFX.slow++;
   if (GFX.sum < 1.2) return;
   const avg = GFX.sum / GFX.n, slowF = GFX.slow / GFX.n; GFX.n = GFX.sum = GFX.slow = 0;
   if (GFX.skip > 0) { GFX.skip--; return; }               // first window after a change: shader warm-up hitches
   if (avg > GFX.base * 1.25 || slowF > 0.12) {            // dropping frames: back off (one hitchy window alone is ignored)
     GFX.good = 0; if (++GFX.bad < 2 && avg < GFX.base * 1.6) return; GFX.bad = 0; GFX.ceilT = now + 40000 * 2 ** Math.min(GFX.fails++, 4);
     if (GFX.hiShadow) { setShadowRes(false); GFX.ceil = pixelRatio; GFX.skip = 1; return; }
-    if (pixelRatio <= GFX.minPR + 0.01 && GFX.post && !GFX.L.keep) { GFX.post = 0; GFX.skip = 1; return; }   // last resort: AO and light shafts off
+    if (GFX.lvl === "auto" && pixelRatio > 2.01) { GFX.ceil = 2; GFX.fails = 2; gfxApply(2); return; }
+    if (GFX.lvl === "auto" && GFX.tier < 3 && pixelRatio <= Math.max(GFX.minPR, Math.min(2, GFX.maxPR)) + 0.01) { autoTier(GFX.tier + (avg > GFX.base * 1.9 ? 2 : 1)); GFX.skip = 2; return; }
+    if (GFX.lvl !== "auto" && pixelRatio <= GFX.minPR + 0.01 && GFX.post && !GFX.L.keep) { GFX.post = 0; GFX.skip = 1; return; }   // last resort: AO and light shafts off
     if (pixelRatio <= GFX.minPR + 0.01 && GFX.lvl === "auto" && !GFX.flat) { gfxShade(true, false); GFX.skip = 2; return; }   // still not enough: the light leaf shader, never a blurrier picture
     GFX.ceil = pixelRatio - 0.05; if (pixelRatio > GFX.minPR) gfxApply(pixelRatio - (avg > GFX.base * 1.6 ? 0.25 : 0.1));
   } else if (avg < GFX.base * 1.06 && slowF < 0.025) { GFX.bad = 0;    // smooth: try a notch sharper after a smooth window
     if (++GFX.good < 1) return;
+    if (GFX.lvl === "auto" && (GFX.tier > 0 || GFX.fails > 1)) return;   // found its level: no more trying, every try is a stutter
     if (now > GFX.ceilT) GFX.ceil = 9;
     if (pixelRatio < GFX.maxPR - 0.01 && pixelRatio + 0.05 <= GFX.ceil) gfxApply(Math.min(pixelRatio + 0.15, GFX.ceil));
     else if (GFX.L.hi && !GFX.hiShadow && GFX.canHiShadow && pixelRatio >= Math.min(GFX.maxPR, GFX.ceil) - 0.11 && now > GFX.ceilT) { setShadowRes(true); GFX.skip = 1; GFX.good = 0; }
