@@ -5940,11 +5940,36 @@ function pvDamagePlayer(dmg, E) {
   life.lastHit = timeNow; life.flash = 1; life.hp -= dmg; PVP.meHurtT = timeNow; PVP.meLastBy = E;
   updateHP(); if (life.hp <= 0) pvPlayerKilled(E);
 }
+// your own body: when you're killed, a soldier in your loadout drops where you stood, with your gun, and stays there
+// (until the round ends, or until you're killed again in the modes where you come back)
+function pvMyBodyGone() { const n = PVP.myBody; if (n) { PVP.myBody = null; pvDespawn({ n }); } }
+function pvMyBody(by) {
+  pvMyBodyGone(); let n = null; const sb = SHOT_BY, ps = PVP_SHOOTER;
+  try {
+    const x = player.pos.x, z = player.pos.z, y = pvSupport(x, z, player.pos.y + 0.3);
+    n = PVP.myBody = spawnNPC(x, z, player.yaw + Math.PI, { id: "me", label: "YOU", kit: () => loKit(LO, false) });
+    n.pv = { E: PVP.me, hp: 0, tgt: null, vis: false, hurtT: -99, lastBy: null, nades: {}, gun: "ak" }; n.y0 = y;
+    n.brain = () => ({ mx: 0, mz: 0, yaw: n.yaw, aim: 1 }); n.ai.aimK = 1;
+    const put = (g, id) => { const c = loGunModel0(id); c.traverse(m => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; } }); while (g.children.length) g.remove(g.children[0]); g.add(c); };
+    try { if (cur.rifle) put(n.akM, cur.id); else { put(n.gM, cur.id); n.hasAK = false; n.akM.visible = false; n.gState = "hand"; } } catch (e) { console.warn("my gun", e); }
+    n.writeTP(); n.p.set(n.tp); n.lastP.set(n.tp);
+    n.pre(1 / 60); n.post(1 / 60); n.root.updateMatrixWorld(true); n.sol.group.updateMatrixWorld(true);
+    // the round that did it, from where he stood: the same hit the others take (vests, Safe Mode and all)
+    const to = n.get(P.N, new V3()); to.y -= 0.22; const o = by && by !== PVP.me ? pvPos(by, new V3()) : to.clone().addScaledVector(new V3(Math.sin(n.yaw), 0, Math.cos(n.yaw)), 3); o.y += by && by !== PVP.me ? 1.45 : 0;
+    const d = to.clone().sub(o); if (d.lengthSq() < 0.01) d.set(0, 0, 1); d.normalize();
+    const M = []; n.root.traverse(m => { if (m.isMesh && m.userData.npc && !m.userData.decal) M.push(m); });
+    const s0 = to.clone().addScaledVector(d, -1.2), R = new THREE.Raycaster(s0, d, 0, 3), h = R.intersectObjects(M, false)[0];
+    SHOT_BY = "npc"; PVP_SHOOTER = by || PVP.me; if (h) shootNPC(h, s0, d, false);
+    if (n.alive) n.kill(to, d, "torso");
+    n.bleedOut = 0; updateNpcCount();
+  } catch (e) { console.warn("my body", e && e.stack); if (n && n.alive) pvMyBodyGone(); }
+  finally { SHOT_BY = sb; PVP_SHOOTER = ps; }
+}
 function pvPlayerKilled(E) {
   const me = PVP.me; if (!me.alive) return;
   me.alive = false; me.deaths++; if (E && E !== me) { E.kills++; E.rk = (E.rk || 0) + 1; }
   pvFeed(E, me, false);
-  playerDie(); PVP.specAt = timeNow + 2.2; PVP.spec = null;
+  playerDie(); pvMyBody(E); PVP.specAt = timeNow + 2.2; PVP.spec = null;
   if (PVP.M.respawn) me.respT = timeNow + PVP.M.respawn;
 }
 
@@ -6299,7 +6324,7 @@ function pvPlacePlayer(sp) {
 }
 function pvRoundSetup() {
   PVP.round++; PVP.phase = "pre"; PVP.t = 5; PVP.roundT = PVP.M.time;
-  for (const E of PVP.ents) pvDespawn(E);
+  pvMyBodyGone(); for (const E of PVP.ents) pvDespawn(E);
   bloodPools.clear(); bloodSplats.clear(); stopFountains(); wallBlood.clear();
   const A = pvShuffle(PVPMAP.spawnA.slice()), B = pvShuffle(PVPMAP.spawnB.slice()), F = PVP.M.teams ? [] : pvFarSpawns(PVP.ents.length);
   for (const E of PVP.ents) { E.rk = 0; E.alive = true; E.respT = 0;
@@ -8818,7 +8843,7 @@ function gpFrames(n, kind, mirror, slow) {
   return out;
 }
 function updateNPCs(dt) {
-  playerBody.position.set(player.pos.x, player.pos.y, player.pos.z); playerBody.velocity.set(player.vel.x, 0, player.vel.z);
+  playerBody.position.set(player.pos.x, player.pos.y - (state === "dead" && PVP.on ? 60 : 0), player.pos.z); playerBody.velocity.set(player.vel.x, 0, player.vel.z);
   for (const n of npcs) n.pre(dt);
   if (dt > 0 && (npcs.some(n => n.mode === "phys" && !n.rag.asleep) || cratesAwake() || looseAwake() || Math.hypot(player.vel.x, player.vel.z) > 0.2 && crates.some(c => c.b.position.distanceTo(playerBody.position) < 1.5))) { world.step(PHYS_DT, dt, Math.min(8, Math.ceil(dt / PHYS_DT) + 1)); syncCrates(); syncLoose(); }
   for (const n of npcs) n.post(dt);
