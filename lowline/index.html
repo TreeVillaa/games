@@ -350,6 +350,8 @@ i.ico { font-style: normal; }
   #tCancel { background: rgba(4,4,5,.6); }
   #tType, body.placing #tNpc, body.placing #tFire { background: rgba(227,18,28,.45); border-color: #ff5048; }
   #stickBase { border: 1.5px solid rgba(227,18,28,.45); background: radial-gradient(circle, rgba(0,0,0,.05), rgba(0,0,0,.35)); }
+  #stickBase::before { content: "\25B2  RUN"; position: absolute; left: 50%; top: 66%; transform: translateX(-50%); font: 800 10px var(--ui); letter-spacing: .12em; white-space: nowrap; color: rgba(255,255,255,.55); }
+  #stickBase.lock { border-color: #ff5048; box-shadow: 0 0 16px rgba(227,18,28,.6); } #stickBase.lock::before { content: "RUN LOCKED"; color: #ff6a60; }
   #stickKnob { background: radial-gradient(circle, rgba(255,60,50,.55), rgba(120,8,12,.55)); border: 1.5px solid rgba(255,120,110,.6); }
   #pauseBtn { border-radius: 0; clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px); background: rgba(4,4,5,.5); border: 1.5px solid rgba(227,18,28,.45); display: none; align-items: center; justify-content: center; color: #ece6e1; font-size: 0; }
   body.playing #pauseBtn { display: flex; }
@@ -445,8 +447,8 @@ i.ico { font-style: normal; }
   <button class="btn alt" id="gfxBtn2" data-ico="lens">GRAPHICS: AUTO</button>
   <button class="btn alt" id="safeBtn2" data-ico="shield">SAFE MODE: OFF</button>
   <button class="btn alt" id="blurBtn2" data-ico="eye">FACE BLUR: ON</button><button class="btn alt" id="autoBtn2" data-ico="aim">AUTO AIM: OFF</button></div>
-  <div class="hint"><i class="ico" data-ico="touch"></i> Touch: left side moves, drag right side to look, <b>FIRE</b>, <b>AIM</b>, <b>KNIFE</b> slash, <b>R</b> reload, <b>DRAW</b>/<b>HOLSTER</b> your gun, <b><i class="ico" data-ico="swap"></i></b> switch gun, <b><i class="ico" data-ico="leanl"></i><i class="ico" data-ico="leanr"></i></b> lean, <b>SPRINT</b> (push the stick forward), <b>NPC</b> to place people</div>
-  <div class="hint"><i class="ico" data-ico="pad"></i> Controller: left stick move, right stick look, <b>A</b>/<b>RT</b> shoot, <b>LT</b> aim, <b>X</b> reload, <b>B</b> switch pistol / rifle (hold <b>B</b> to throw a grenade, <b>View</b> to change grenade type), <b>LB</b>/<b>RB</b> lean, click <b>L3</b> sprint (standing still: crouch), <b>Y</b> jump, hold <b>X</b> light / laser, <b>D-pad &uarr;&darr;</b> sniper zoom, <b>Y</b> place NPC (<b>X</b> while placing: SWAT / soldier), tap <b>R3</b> knife, hold <b>R3</b> draw / holster, hold <b>View</b> clear, <b>Start</b> pause. Press <b>A</b> to start.</div>
+  <div class="hint"><i class="ico" data-ico="touch"></i> Touch: left side moves (<b>push all the way up to run</b> until you let go), drag right side to look, <b>FIRE</b>, <b>AIM</b>, <b>KNIFE</b> slash, <b>R</b> reload, <b>DRAW</b>/<b>HOLSTER</b> your gun, <b><i class="ico" data-ico="swap"></i></b> switch gun, <b><i class="ico" data-ico="leanl"></i><i class="ico" data-ico="leanr"></i></b> lean, <b>SPRINT</b> (push the stick forward), <b>NPC</b> to place people</div>
+  <div class="hint"><i class="ico" data-ico="pad"></i> Controller: left stick move (<b>all the way up runs</b> until you let go), right stick look, <b>A</b>/<b>RT</b> shoot, <b>LT</b> aim, <b>X</b> reload, <b>B</b> switch pistol / rifle (hold <b>B</b> to throw a grenade, <b>View</b> to change grenade type), <b>LB</b>/<b>RB</b> lean, click <b>L3</b> sprint (standing still: crouch), <b>Y</b> jump, hold <b>X</b> light / laser, <b>D-pad &uarr;&darr;</b> sniper zoom, <b>Y</b> place NPC (<b>X</b> while placing: SWAT / soldier), tap <b>R3</b> knife, hold <b>R3</b> draw / holster, hold <b>View</b> clear, <b>Start</b> pause. Press <b>A</b> to start.</div>
   <div class="hint"><i class="ico" data-ico="keys"></i> Keyboard: WASD, mouse, click shoot (hold for full auto on the AK), right-click aim, R reload, H draw / holster, 1/2 or wheel switch gun, Shift sprint, Q/E lean, F place NPC, C clear, hold G grenade (aim to lob it underhand), V or 3–6 grenade type, Z knife</div>
 </div>
 
@@ -10547,7 +10549,7 @@ const PL_LEGS = 0.4, PL_BACK = 0.06, PL_BACK_DOWN = 0.32;   // the body sits thi
 let plStanceDrop = 0, plCrouch = 0, crouchOn = false, jumpReq = 0, fireDragId = null, fireLast = { x: 0, y: 0 };
 let autoAim = (() => { try { return localStorage.getItem("bcAutoAim") === "1"; } catch (e) { return false; } })();
 function setAutoAim(on) { autoAim = on; try { localStorage.setItem("bcAutoAim", on ? "1" : "0"); } catch (e) {} for (const id of ["autoBtn", "autoBtn2"]) { const b = $(id); if (b) b.textContent = "AUTO AIM: " + (on ? "ON" : "OFF"); } }
-function setCrouch(on) { if (DRN.phase) return; if (on && (life.down || W.sprinting)) return; if (on !== crouchOn) { SFX.cloth(0.7); SFX.step && SFX.step(0.25); } crouchOn = on; const b = $("tCrouch"); if (b) b.classList.toggle("on", on); }
+function setCrouch(on) { if (DRN.phase) return; if (on && life.down) return; if (on && W.sprinting) { if (!W.runLock) return; setSprintLatch(false); W.sprinting = false; } if (!on) W.runOff = false; if (on !== crouchOn) { SFX.cloth(0.7); SFX.step && SFX.step(0.25); } crouchOn = on; const b = $("tCrouch"); if (b) b.classList.toggle("on", on); }
 function doJump() { if (DRN.phase) return; jumpReq = timeNow; }
 function updatePlayerBody(dt, lth) {
   const B = plBody, show = state !== "dead" && state !== "menu" && state !== "loadout";
@@ -10634,7 +10636,7 @@ const W = { holstered: true, holK: 1, cap: 17, mag: 17, slideLocked: false, relo
 function scopeSens() { return cur && cur.scope ? lerp(1, 0.25 * clamp(cur.zoom / 0.18, 0.4, 1.6), W.aim) : cur && cur.zoom < 0.8 ? lerp(1, Math.max(0.3, cur.zoom * 1.05), W.aim) : 1; }   // slower look through a scope (or a magnified sight)   // slower look through a scope
 const lean = { x: 0, v: 0, last: 0 }; let touchLean = 0;
 let sprintLatch = false, sprintIdle = 0, sprintArmed = 0, sprintRan = false;
-function setSprintLatch(v) { sprintLatch = v; sprintArmed = 0; sprintIdle = 0; sprintRan = false; const el = document.getElementById("tSprint"); if (el) el.classList.toggle("on", v); }
+function setSprintLatch(v) { if (!v) { if (W.runLock) W.runOff = true; W.runLock = false; } stickBase.classList.toggle("lock", !!(v && W.runLock)); sprintLatch = v; sprintArmed = 0; sprintIdle = 0; sprintRan = false; const el = document.getElementById("tSprint"); if (el) el.classList.toggle("on", v); }
 const rec = { z: 0, vz: 0, y: 0, vy: 0, rx: 0, vrx: 0, rz: 0, vrz: 0, ry: 0, vry: 0, camKick: 0, vKick: 0, camRoll: 0, vRoll: 0, camYaw: 0, vYaw: 0, camY: 0, vCamY: 0, trauma: 0 };
 let state = "loading", placing = false, timeNow = 0, fx = true;
 let toastTO = 0;
@@ -11121,6 +11123,7 @@ canvas.addEventListener("pointerdown", e => {
 window.addEventListener("pointermove", e => {
   if (e.pointerId === stickId) {
     let dx = e.clientX - stickO.x, dy = e.clientY - stickO.y; const l = Math.hypot(dx, dy), R = 52;
+    input.full = l > R * 1.08 && dy < -0.8 * l;   // pushed right up past the edge of the ring
     if (l > R) { dx *= R / l; dy *= R / l; }
     input.mx = dx / R; input.my = dy / R; stickKnob.style.transform = `translate(${dx}px,${dy}px)`;
   } else if (e.pointerId === lookId || e.pointerId === fireDragId) {
@@ -11131,7 +11134,7 @@ window.addEventListener("pointermove", e => {
   }
 });
 const endPtr = e => {
-  if (e.pointerId === stickId) { stickId = null; input.mx = input.my = 0; stickBase.style.display = "none"; }
+  if (e.pointerId === stickId) { stickId = null; input.full = false; input.mx = input.my = 0; stickBase.style.display = "none"; }
   if (e.pointerId === lookId) lookId = null;
   if (e.pointerId === fireDragId) fireDragId = null;
 };
@@ -11200,7 +11203,7 @@ function pollPad(dt) {
   const gp = getPad(); if (!gp) { padPrev = []; W.padTrig = false; return { mx: 0, my: 0, lx: 0, ly: 0, aim: false, lean: 0 }; }
   const b = i => !!(gp.buttons[i] && (gp.buttons[i].pressed || gp.buttons[i].value > 0.5));
   const pressed = i => b(i) && !padPrev[i];
-  const out = { mx: dz(gp.axes[0] || 0), my: dz(gp.axes[1] || 0), lx: dz(gp.axes[2] || 0), ly: dz(gp.axes[3] || 0), aim: b(6), lean: 0 };
+  const out = { mx: dz(gp.axes[0] || 0), my: dz(gp.axes[1] || 0), lx: dz(gp.axes[2] || 0), ly: dz(gp.axes[3] || 0), aim: b(6), lean: 0, full: dz(gp.axes[1] || 0) < -0.92 };
   if (b(14)) out.mx = -1; if (b(15)) out.mx = 1; if (b(12) && !snzOn()) out.my = -1; if (b(13) && !snzOn()) out.my = 1;
   if (state === "menu" || state === "pause" || state === "dead" || state === "missions" || state === "maps" || state === "mend" || state === "online" || state === "vote" || state === "pvpEnd" || state === "royq" || state === "roylob" || state === "royend") {
     if (pressed(12)) setFocus(menuFocus - 1);
@@ -12458,15 +12461,21 @@ function step(dt) {
     if (keys.KeyA || keys.ArrowLeft) mx -= 1; if (keys.KeyD || keys.ArrowRight) mx += 1;
     const ml = Math.hypot(mx, my); if (ml > 1) { mx /= ml; my /= ml; }
     if (DRN.phase) { DRN.mx = mx; DRN.my = my; mx = my = 0; }
-    if (sprintLatch) {   // latch stays until you've run and then stop (or never start within 3 s)
+    {   // all the way up (a controller stick: held there a moment) locks the run; it stays until you let go of the stick
+      const full = !!(input.full || gp.full) && !DRN.phase; W.runT = full ? (W.runT || 0) + dt : 0; if (!full) W.runOff = false;
+      if (W.runLock && ml < 0.3) { setSprintLatch(false); W.runOff = false; }
+      else if (full && !W.runLock && !W.runOff && !crouchOn && !life.down && !(W.aimHeld || W.aimToggle || gp.aim) && W.runT > (input.full ? 0.06 : 0.22)) { W.runLock = true; setSprintLatch(true); SFX.cloth(0.4); }
+    }
+    if (sprintLatch && !W.runLock) {   // latch stays until you've run and then stop (or never start within 3 s)
       sprintArmed += dt;
       if (my > -0.3 || ml < 0.3) { sprintIdle += dt; if ((W.sprinting || sprintRan) && sprintIdle > 0.3 || sprintArmed > 3 && !sprintRan) setSprintLatch(false); }
       else { sprintIdle = 0; sprintRan = true; }
     }
     const aimNow = !!(W.aimHeld || W.aimToggle || gp.aim), aimHit = aimNow && !W.aimWas; W.aimWas = aimNow;
-    if (aimHit && W.sprinting) { setSprintLatch(false); W.noRun = true; } if (!aimNow || !(keys.ShiftLeft || keys.ShiftRight)) W.noRun = false;   // aiming breaks you out of a run
+    if (aimHit && (W.sprinting || W.runLock)) { setSprintLatch(false); W.runOff = false; W.noRun = true; } if (!aimNow || !(keys.ShiftLeft || keys.ShiftRight)) W.noRun = false;   // aiming breaks you out of a run
     const sprint = !W.noRun && (keys.ShiftLeft || keys.ShiftRight || sprintLatch) && my < -0.3 && !W.reloading && SHD.k < 0.5;
     W.sprinting = sprint && ml > 0.3;
+    if (W.sprinting && W.runLock) { const k = Math.hypot(mx, my); mx /= k; my /= k; }   // locked: full speed wherever your thumb drifts
     if (W.sprinting && crouchOn) setCrouch(false);
     plCrouch += ((crouchOn ? 1 : 0) - plCrouch) * Math.min(1, dt * 10);
     vmS.run = lerp(vmS.run || 0, W.sprinting ? 1 : 0, 1 - Math.exp(-dt * 6));
