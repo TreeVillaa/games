@@ -2953,7 +2953,7 @@ const GRAV = 9.81, PHYS_DT = 1 / 120;
 const DYN = CANNON.Body.DYNAMIC, KIN = CANNON.Body.KINEMATIC, SLEEPING = CANNON.Body.SLEEPING;
 const G_GROUND = 1, G_RAG = 2, G_KIN = 4, G_PLAYER = 8, G_PROP = 16;
 const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -GRAV, 0) });
-world.broadphase = new CANNON.SAPBroadphase(world); world.broadphase.useBoundingBoxes = true;   // tight boxes: a big wall piece only counts when something really is next to it
+world.broadphase = new CANNON.SAPBroadphase(world);
 world.solver.iterations = 12; world.allowSleep = true;
 world.defaultContactMaterial.friction = 0.75; world.defaultContactMaterial.restitution = 0;
 { const g = new CANNON.Body({ type: CANNON.Body.STATIC, shape: new CANNON.Plane(), collisionFilterGroup: G_GROUND, collisionFilterMask: G_RAG | G_PROP });
@@ -8670,7 +8670,7 @@ class Rag {
     this.balP = new Muscle(ANCHOR, this.bodies[B.PEL]); this.balC = new Muscle(ANCHOR, this.bodies[B.CH]);
     this.cons.push(...this.mus, this.balP, this.balC);
     for (const b of this.bodies) world.addBody(b);
-    this.jon = false;
+    for (const c of this.cons) world.addConstraint(c);
     this.dynamic = false; this.asleep = false; this.still = 0;
     // muscle state (filled every frame by the NPC's controller)
     this.rel = Array.from({ length: NJ }, (_, j) => this.q0[j].clone());   // target relative rotations
@@ -8694,7 +8694,7 @@ class Rag {
       if (body.sleepState === SLEEPING) body.wakeUp();
       body.aabbNeedsUpdate = true;
     }
-    this.dynamic = false; this.asleep = false; this.joints(false);
+    this.dynamic = false; this.asleep = false;
   }
   // switch to physics, carrying the animated motion (p0 -> p1 over dt)
   makeDynamic(p1, p0, dt) {
@@ -8713,8 +8713,8 @@ class Rag {
     }
     this.wake();
   }
-  wake() { if (this.dynamic) this.joints(true); this.asleep = false; this.still = 0; for (const b of this.bodies) if (b.sleepState === SLEEPING) b.wakeUp(); }
-  sleep() { this.joints(false); this.asleep = true; for (const b of this.bodies) b.sleep(); }
+  wake() { this.asleep = false; this.still = 0; for (const b of this.bodies) if (b.sleepState === SLEEPING) b.wakeUp(); }
+  sleep() { this.asleep = true; for (const b of this.bodies) b.sleep(); }
   onContact(body, e) {
     const o = e.body; if (!o || o.rag === this) return;
     const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
@@ -8769,8 +8769,7 @@ class Rag {
     const k = h / (pel.mass + ch.mass);
     for (const b of [pel, ch]) { b.velocity.x += fx * k; b.velocity.y += fy * k; b.velocity.z += fz * k; }
   }
-  joints(on) { if (on === this.jon) return; this.jon = on; for (const c of this.cons) if (on) world.addConstraint(c); else world.removeConstraint(c); }   // a standing or resting body has no use for them
-  dispose() { this.joints(false); for (const b of this.bodies) world.removeBody(b); }
+  dispose() { for (const c of this.cons) world.removeConstraint(c); for (const b of this.bodies) world.removeBody(b); }
 }
 // the support force runs every physics sub-step
 world.addEventListener("preStep", () => { for (const n of npcs) if (n.rag.dynamic && !n.rag.asleep && n.rag.sup > 0) n.rag.control(PHYS_DT); });
@@ -8849,7 +8848,7 @@ function gpFrames(n, kind, mirror, slow) {
 function updateNPCs(dt) {
   playerBody.position.set(player.pos.x, player.pos.y - (state === "dead" && PVP.on ? 60 : 0), player.pos.z); playerBody.velocity.set(player.vel.x, 0, player.vel.z);
   for (const n of npcs) n.pre(dt);
-  if (dt > 0 && (npcs.some(n => n.mode === "phys" && !n.rag.asleep) || cratesAwake() || looseAwake() || Math.hypot(player.vel.x, player.vel.z) > 0.2 && crates.some(c => c.b.position.distanceTo(playerBody.position) < 1.5))) { world.step(PHYS_DT, dt, 4); syncCrates(); syncLoose(); }
+  if (dt > 0 && (npcs.some(n => n.mode === "phys" && !n.rag.asleep) || cratesAwake() || looseAwake() || Math.hypot(player.vel.x, player.vel.z) > 0.2 && crates.some(c => c.b.position.distanceTo(playerBody.position) < 1.5))) { world.step(PHYS_DT, dt, Math.min(8, Math.ceil(dt / PHYS_DT) + 1)); syncCrates(); syncLoose(); }
   for (const n of npcs) n.post(dt);
 }
 const _c1 = new V3(), _c2 = new V3(), _c3 = new V3(), _c4 = new V3(), _cq = new THREE.Quaternion();
