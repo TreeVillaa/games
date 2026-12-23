@@ -2872,6 +2872,7 @@ const NPC_TYPES = [
   { id: "tacacu", label: "TACTICAL ACU", kit: () => tacKit("acu") },
   { id: "tacdes", label: "TACTICAL DESERT", kit: () => tacKit("des") },
   { id: "operator", label: "OPERATOR", kit: () => operatorKit() },
+  ...[["opblk", "NIGHT OPERATOR"], ["opmul", "MULTI OPERATOR"], ["opgry", "GREY GHOST"], ["opari", "ARID OPERATOR"], ["opwod", "WOODLAND OPERATOR"], ["opskl", "BLACK SKULL"]].map(([id, label], i) => ({ id, label, kit: () => OK.bot(i) })),
   { id: "robber", label: "ROBBER", kit: () => robberKit() },
   ...BA_LOADOUTS.map(L => ({ id: "ba" + L.id, label: L.label, kit: () => armorKit(L) }))
 ];
@@ -5946,8 +5947,8 @@ function pvPlayerKilled(E) {
 
 // ---------------------------------------------------------------- bots
 // skins: each side has its own look (dark police / black kit for blue, camo and desert for red), every bot a different mix
-const PV_SKINS = { blue: ["swat", "swatc", "operator", "babrc", "basop", "bajug"], red: ["soldier", "tacacu", "tacdes", "bapc", "baasl", "bahvy", "barcn", "basct", "badsa", "bamco"],
-  ffa: ["swat", "swatc", "operator", "soldier", "tacacu", "tacdes", "robber", "bapc", "baasl", "bahvy", "babrc", "barcn", "basct", "basop", "badsa", "bamco", "bajug"] };
+const PV_SKINS = { blue: ["opblk", "opgry", "opskl", "swat", "swatc", "operator", "babrc", "basop", "bajug"], red: ["opmul", "opari", "opwod", "soldier", "tacacu", "tacdes", "bapc", "baasl", "bahvy", "barcn", "basct", "badsa", "bamco"],
+  ffa: ["opblk", "opmul", "opgry", "opari", "opwod", "opskl", "swat", "swatc", "operator", "soldier", "tacacu", "tacdes", "robber", "bapc", "baasl", "bahvy", "babrc", "barcn", "basct", "basop", "badsa", "bamco", "bajug"] };
 function pvTypeFor(E) {
   if (E.skin) return NPC_TYPES.find(t => t.id === E.skin) || NPC_TYPES[0];
   const L = PV_SKINS[E.team === "blue" || E.team === "red" ? E.team : "ffa"], used = PVP.ents.filter(F => F.skin && F !== E && (F.team === E.team || (F.team[0] === "f" && E.team[0] === "f"))).map(F => F.skin);
@@ -8550,7 +8551,7 @@ function playerHit() {
   else life.hp -= playerVest() ? rr(34, 36) : Math.random() < 0.35 ? 100 : rr(55, 70);
   updateHP(); if (life.hp <= 0) playerDie();
 }
-const playerVest = () => typeof LO !== "undefined" && (LO.char === "swat" || LO.vest !== "none");
+const playerVest = () => typeof LO !== "undefined" && (LO.char === "swat" || (LO.char === "oper" ? LO.opVest : LO.vest) !== "none");
 function playerDie() {
   state = "dead"; life.deadT = 0; life.side = Math.random() < 0.5 ? -1 : 1; life.hp = 0; updateHP();
   W.trigHeld = W.padTrig = false; if (W.reloading) W.reloading = false;
@@ -10232,7 +10233,7 @@ function addBodyWound(npc, sh, R) {
   const w = { meshes: [], R: Rb, t: 0, grow: rr(5, 8), npc, centre: P.clone(), hm, vi: sh.face.a };
   for (const m of S.meshes.concat((S.extra || []).filter(e => !e.userData.armor))) {
     const g = m.geometry, ps = g.attributes.position, ns = g.attributes.normal, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, ix = g.index.array;
-    if (m.userData.armor) continue;                          // the round stopped in the plate carrier: nothing soaks through
+    if (m.userData.armor || m.userData.ok) continue;                          // the round stopped in the plate carrier: nothing soaks through
     const map = new Map(), oP = [], oN = [], oSI = [], oSW = [], oC = [], oI = [];
     const lo = [0, 0, 0], hi = [0, 0, 0];
     const near = (a, b, c) => {
@@ -10304,7 +10305,7 @@ function solSurface(n, o, d) {
 const _ab = new V3(), _ac = new V3();
 let SWAT_HELMET_Y = null;
 function solArmor(S, h) {
-  const m = h.object; if (m.userData.armor) return true;
+  const m = h.object; if (m.userData.armor) return true; if (m.userData.ok) return OK.stops(m, h);
   if (S.rig !== SWAT_RIG || !h.face) return false;
   const g = m.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, f = h.face;
   let bone = 0, bw = -1; for (let q = 0; q < 4; q++) { const w = sw.getComponent(f.a, q); if (w > bw) { bw = w; bone = si.getComponent(f.a, q); } }
@@ -13188,8 +13189,30 @@ const ATT_ROWS = [
   { k: "pLas", label: "LASER", slot: "las", opts: [["none", "NONE"], ["red", "RED LASER"], ["green", "GREEN LASER"]] },
   { k: "pLight", label: "FLASHLIGHT", slot: "light", opts: [["none", "NONE"], ["light", "WEAPON LIGHT"]] }
 ];
+// ready-made operators (a card each in the menu; the bots wear the same ones)
+const OP_CAMO = [["multi", "MULTI"], ["arid", "ARID"], ["grey", "GREY GHOST"], ["wood", "WOODLAND"], ["dot", "DOT"]];
+const OP_FLAGS = [["none", "NONE"], ["us", "USA"], ["gb", "UK"], ["ca", "CANADA"], ["mx", "MEXICO"], ["br", "BRAZIL"], ["de", "GERMANY"], ["fr", "FRANCE"], ["it", "ITALY"], ["es", "SPAIN"], ["pl", "POLAND"], ["ua", "UKRAINE"], ["au", "AUSTRALIA"], ["jp", "JAPAN"], ["kr", "SOUTH KOREA"], ["in", "INDIA"], ["ph", "PHILIPPINES"], ["co", "COLOMBIA"], ["ar", "ARGENTINA"], ["ng", "NIGERIA"], ["za", "SOUTH AFRICA"]];
+const OP_PRESETS = [
+  ["NIGHT OPERATOR", { opCamo: "black", opGear: "coyote", opMask: "black", opHelm: "black" }],
+  ["MULTI OPERATOR", { opCamo: "multi", opGear: "ranger", opMask: "ranger", opHelm: "match" }],
+  ["GREY GHOST", { opCamo: "grey", opGear: "wolf", opMask: "skullg", opHelm: "match" }],
+  ["ARID OPERATOR", { opCamo: "arid", opGear: "match", opMask: "ranger", opHelm: "match", opVest: "full" }],
+  ["WOODLAND OPERATOR", { opCamo: "wood", opGear: "ranger", opMask: "match", opHelm: "match" }],
+  ["BLACK SKULL", { opCamo: "black", opGear: "black", opMask: "skullb", opHelm: "black", opBoot: "black" }]
+];
 const LO_ROWS = [
-  { k: "char", label: "CHARACTER", opts: [["soldier", "SOLDIER"], ["swat", "SWAT"]] },
+  { k: "char", label: "CHARACTER", opts: [["oper", "OPERATOR"], ["soldier", "SOLDIER"], ["swat", "SWAT"]] },
+  { k: "opCamo", label: "UNIFORM", oper: 1, opts: [...OP_CAMO, ["black", "BLACK"], ["ranger", "RANGER GREEN"], ["coyote", "COYOTE"], ["wolf", "WOLF GREY"], ["navy", "NAVY"], ...ARMY_UNI] },
+  { k: "opMask", label: "MASK", oper: 1, opts: [["black", "BLACK"], ["skullg", "SKULL · GREY"], ["skullb", "SKULL · BLACK"], ["match", "MATCH UNIFORM"], ["ranger", "RANGER GREEN"], ["coyote", "COYOTE"], ["wolf", "WOLF GREY"], ["tan", "TAN"], ["none", "NO MASK"]] },
+  { k: "opHelm", label: "HELMET", oper: 1, opts: [["match", "MATCH UNIFORM"], ["black", "BLACK"], ["ranger", "RANGER GREEN"], ["coyote", "COYOTE"], ["tan", "TAN"], ["wolf", "WOLF GREY"], ["od", "OD GREEN"], ["none", "NO HELMET"]] },
+  { k: "opNvg", label: "NIGHT VISION", oper: 1, opts: [["up", "FLIPPED UP"], ["down", "OVER THE EYES"], ["off", "NONE"]] },
+  { k: "opVest", label: "VEST", oper: 1, opts: [["open", "FULL · MAGS SHOWING"], ["full", "FULL · CLOSED POUCHES"], ["nades", "GRENADES + RADIO"], ["slick", "PLAIN"], ["none", "NO VEST"]] },
+  { k: "opGear", label: "VEST + BELT COLOR", oper: 1, opts: [["coyote", "COYOTE"], ["ranger", "RANGER GREEN"], ["black", "BLACK"], ["wolf", "WOLF GREY"], ["tan", "TAN"], ["od", "OD GREEN"], ["match", "MATCH UNIFORM"], ...OP_CAMO] },
+  { k: "opPatch", label: "FLAG PATCH", oper: 1, opts: OP_FLAGS },
+  { k: "opBelt", label: "BELT", oper: 1, opts: [["on", "BATTLE BELT"], ["off", "NONE"]] },
+  { k: "opKnee", label: "KNEE PADS", oper: 1, opts: [["on", "ON"], ["off", "NONE"]] },
+  { k: "opBoot", label: "BOOTS", oper: 1, opts: [["brown", "BROWN"], ["black", "BLACK"], ["tan", "TAN"]] },
+  { k: "opGlove", label: "GLOVES", oper: 1, opts: [["black", "BLACK"], ["tan", "TAN"], ["green", "GREEN"]] },
   { k: "army", label: "ARMY", opts: [["custom", "CUSTOM"], ...ARMY_PRESETS.map(p => [p[0], p[1]])] },
   { k: "uniform", label: "UNIFORM", soldier: 1, opts: [["ranger", "RANGER GREEN"], ["black", "BLACK"], ["multicam", "MULTICAM"], ["woodland", "WOODLAND"], ["desert", "DESERT"], ["acu", "ACU DIGITAL"], ["desdig", "DESERT DIGITAL"], ["urban", "URBAN"], ["fleck", "FLECKTARN"], ...ARMY_UNI] },
   { k: "swUni", label: "UNIFORM", swat: 1, opts: [["black", "BLACK"], ["camo", "SWAT CAMO"], ["multicam", "MULTICAM"], ["woodland", "WOODLAND"], ["desert", "DESERT"], ["urban", "URBAN"], ["fleck", "FLECKTARN"], ["acu", "ACU DIGITAL"], ["desdig", "DESERT DIGITAL"], ["ranger", "RANGER GREEN"], ["navy", "NAVY"], ["tan", "TAN"], ...ARMY_UNI] },
@@ -13215,7 +13238,7 @@ const LO_ROWS = [
   { k: "shCol", label: "SHIELD", opts: [["police", "POLICE · BLACK"], ["sheriffTan", "SHERIFF · TAN"], ["sheriffGreen", "SHERIFF · GREEN"]] },
   ...ATT_ROWS
 ];
-const LO_DEF = { shCol: "police", char: "soldier", army: "custom", flag: "auto", uniform: "black", swUni: "black", vest: "v6", vcol: "black", helmet: "helm", hcol: "auto", gear: "black", face: "mask", skin: "0", pistol: "g17", pskin: "orig", rifle: "ak", rskin: "orig", acol: "tan", gFrag: "3", gRgo: "2", gFlash: "3", gSmoke: "3", gSel: "frag", melee: "nr43" };
+const LO_DEF = { opCamo: "black", opMask: "black", opHelm: "black", opNvg: "up", opVest: "open", opGear: "coyote", opPatch: "none", opBelt: "on", opKnee: "on", opBoot: "brown", opGlove: "black", shCol: "police", char: "soldier", army: "custom", flag: "auto", uniform: "black", swUni: "black", vest: "v6", vcol: "black", helmet: "helm", hcol: "auto", gear: "black", face: "mask", skin: "0", pistol: "g17", pskin: "orig", rifle: "ak", rskin: "orig", acol: "tan", gFrag: "3", gRgo: "2", gFlash: "3", gSmoke: "3", gSel: "frag", melee: "nr43" };
 let LO = (() => { let v = {}; try { v = JSON.parse(localStorage.getItem("llLoadout") || "{}") || {}; } catch (e) {}
   if (v.char === "swatc") { v.char = "swat"; v.swUni = "camo"; v.gear = "tan"; }       // older saves
   if (v.helmet === "helmt") { v.helmet = "helm"; v.gear = v.gear || "tan"; }
@@ -13223,7 +13246,7 @@ let LO = (() => { let v = {}; try { v = JSON.parse(localStorage.getItem("llLoado
 for (const r of ATT_ROWS) if (!r.opts.some(p => p[0] === LO[r.k])) LO[r.k] = "none";
 function saveLO() { try { localStorage.setItem("llLoadout", JSON.stringify(LO)); } catch (e) {} }
 // which rows apply to the current pick (the others are hidden)
-const loRowOn = r => !(r.k === "shCol" && !String(LO.melee).startsWith("sh")) && !(r.soldier && LO.char !== "soldier") && !(r.swat && LO.char !== "swat")
+const loRowOn = r => !(r.k === "shCol" && !String(LO.melee).startsWith("sh")) && !(r.soldier && LO.char !== "soldier" && !(r.k === "skin" && LO.char === "oper" && LO.opMask !== "x")) && !(r.oper && LO.char !== "oper") && !(r.k === "gear" && LO.char === "oper") && !(LO.char === "oper" && (r.k === "opNvg" && LO.opHelm === "none" || r.k === "opPatch" && LO.opVest === "none" || r.k === "opGear" && LO.opVest === "none" && LO.opBelt === "off")) && !(r.swat && LO.char !== "swat")
   && !(r.k === "vcol" && (LO.vest === "none" || LO.vest === "op" || LO.vest === "swat"))
   && !(r.k === "gear" && LO.char === "soldier" && LO.vest !== "swat" && LO.helmet !== "helm" && LO.helmet !== "quad") && !(r.k === "hcol" && LO.helmet !== "helm" && LO.helmet !== "quad") && !(r.k === "acol" && LO.rifle !== "msr") && attRowOn(r);
 // what each army really wears on its helmet: a cover in the uniform's camo, or the shell's own paint
@@ -13611,8 +13634,246 @@ function addFlagPatch(sol, code) {
   const mat = solMat("flagM" + code, () => new THREE.MeshStandardMaterial({ map: flagTex(code), roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
   const m = wearSkinned(sol, g, mat); m.userData.armor = false; m.castShadow = false; return m;   // skinned like the sleeve under it, so it moves with the cloth
 }
+// ================================================================ OPERATOR KIT (cm, in the soldier's own bind space)
+const OK = {};
+(() => {
+let DT = 1;   // detail: 1 = you in the menu, 0 = everybody in the field
+const V = (x, y, z) => new V3(x, y, z), cl = clamp, PI = Math.PI;
+// ---- a mesh builder: everything lands in one buffer per material
+class B { constructor() { this.P = []; this.N = []; this.U = []; this.C = []; this.I = []; }
+  grid(nu, nv, f, tone = 1, uv, flip) { const b = this.P.length / 3, pts = []; for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { const p = f(i / nu, j / nv, i, j); pts.push(p); }
+    const at = (i, j) => pts[cl(j, 0, nv) * (nu + 1) + cl(i, 0, nu)], a = V(), c = V(); for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { const p = at(i, j), wu = this.wu && 1; a.subVectors(wu && i === nu ? at(1, j) : at(i + 1, j), wu && i === 0 ? at(nu - 1, j) : at(i - 1, j)); c.subVectors(at(i, j + 1), at(i, j - 1)); a.cross(c); if (flip) a.negate(); if (a.lengthSq() < 1e-12) a.set(0, 1, 0); a.normalize();
+      this.P.push(p.x, p.y, p.z); this.N.push(a.x, a.y, a.z); const w = uv ? uv(i / nu, j / nv, p) : boxUV(p, a); this.U.push(w[0], w[1]); const t = typeof tone === "function" ? tone(i / nu, j / nv, p) : tone; Array.isArray(t) ? this.C.push(...t) : this.C.push(t, t, t); }
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const q = b + j * (nu + 1) + i, r = q + 1, s = q + nu + 1, t = s + 1; flip ? this.I.push(q, s, r, r, s, t) : this.I.push(q, r, s, r, t, s); } return this; }
+  // rounded box in local (x,y,z), centre 0, passed through a map; puff swells the outer face
+  box(w, h, d, r, map, tone = 1, o = {}) { r = Math.min(r, w / 2 - 1e-3, h / 2 - 1e-3, d / 2 - 1e-3); const H = [w / 2, h / 2, d / 2], cs = DT ? o.c ?? 2 : 1, ax = (L, n) => { const a = []; for (let i = 0; i < cs; i++) a.push(-L + r * (1 - Math.cos(i / cs * PI / 2)) * 1); for (let i = 0; i <= n; i++) a.push(-L + r + (2 * L - 2 * r) * i / n); for (let i = cs - 1; i >= 0; i--) a.push(L - r * (1 - Math.cos(i / cs * PI / 2))); return a; };
+    const n = (o.n || [cl(Math.round(w / 1.6), 1, 24), cl(Math.round(h / 3), 1, 12), 1]).slice(); if (!DT) for (let i = 0; i < 3; i++) n[i] = n[i] > 12 ? Math.ceil(n[i] * 0.45) : n[i] > 4 ? Math.ceil(n[i] * 0.4) : 1; const A = [ax(H[0], n[0]), ax(H[1], n[1]), ax(H[2], n[2])], P = V(), Q = V(), key = new Map(), pos = [], loc = [], idx = [];
+    const vert = p => { const k = p.map(v => v.toFixed(4)).join(); if (key.has(k)) return key.get(k); const i = pos.length; key.set(k, i); Q.set(...p.map((v, a) => cl(v, -H[a] + r, H[a] - r))); P.set(...p).sub(Q); if (P.lengthSq() > 1e-12) P.normalize().multiplyScalar(r); P.add(Q);
+      if (o.puff && P.z > 0) P.z += o.puff * (1 - (P.x / H[0]) ** 2) * (1 - (P.y / H[1]) ** 2); if (o.taper) P.x *= 1 + o.taper * P.y / H[1]; if (o.def) o.def(P); loc.push(P.clone()); pos.push(map(P.x, P.y, P.z)); return i; };
+    for (const [u, v, k] of [[0, 1, 2], [1, 2, 0], [2, 0, 1]]) for (const s of [-1, 1]) { if (o.noBack && k === 2 && s < 0) continue; for (let i = 0; i < A[u].length - 1; i++) for (let j = 0; j < A[v].length - 1; j++) { const p = (a, b) => { const q = [0, 0, 0]; q[u] = A[u][a]; q[v] = A[v][b]; q[k] = s * H[k]; return vert(q); }; const a = p(i, j), b = p(i + 1, j), c = p(i + 1, j + 1), e = p(i, j + 1); s > 0 ? idx.push(a, b, c, a, c, e) : idx.push(a, c, b, a, e, c); } }
+    const N = pos.map(() => V()), a = V(), c = V(); for (let t = 0; t < idx.length; t += 3) { const p = pos[idx[t]]; a.subVectors(pos[idx[t + 1]], p).cross(c.subVectors(pos[idx[t + 2]], p)); for (let q = 0; q < 3; q++) N[idx[t + q]].add(a); }
+    if (o.flip === undefined) { let s = 0; const m = V(); pos.forEach(p => m.add(p)); m.multiplyScalar(1 / pos.length); pos.forEach((p, i) => { s += a.subVectors(p, m).dot(N[i]) > 0 ? 1 : -1; }); if (s < 0) { N.forEach(q => q.negate()); for (let t = 0; t < idx.length; t += 3) [idx[t + 1], idx[t + 2]] = [idx[t + 2], idx[t + 1]]; } }
+    const b = this.P.length / 3; pos.forEach((p, i) => { const q = N[i].normalize(), l = loc[i]; this.P.push(p.x, p.y, p.z); this.N.push(q.x, q.y, q.z); this.U.push(...(o.uv ? o.uv(l) : boxUV(l, q, o.off))); const t = typeof tone === "function" ? tone(l) : tone; Array.isArray(t) ? this.C.push(...t) : this.C.push(t, t, t); }); for (const i of idx) this.I.push(b + i); return this; }
+  // a strap along 3D points: up = outward normal at each point
+  strap(pts, nor, w, th, tone = 1, o = {}) { if (!DT && pts.length > 9) { const k = pts.length > 40 ? 3 : 2, z = pts.length - 1; pts = pts.filter((_, i) => i % k === 0 && z - i >= k || i === z); nor = nor.filter((_, i) => i % k === 0 && z - i >= k || i === z); } const n = pts.length - 1, T = pts.map((p, i) => V().subVectors(pts[Math.min(n, i + 1)], pts[Math.max(0, i - 1)]).normalize()), S = T.map((t, i) => V().crossVectors(nor[i], t).normalize()), ww = i => typeof w === "function" ? w(i / n) : w, prof = [];
+    const r = Math.min(th * 0.5, 0.5), ns = DT ? o.ns || 4 : 2; for (let i = 0; i <= ns; i++) prof.push([-1 + 2 * i / ns, 1]); prof.push([1.0, 0]); for (let i = ns; i >= 0; i--) prof.push([-1 + 2 * i / ns, -1]); prof.push([-1, 0], [-1, 1]);
+    let L = [0]; for (let i = 1; i <= n; i++) L.push(L[i - 1] + pts[i].distanceTo(pts[i - 1])); this.wu = 1; const m = prof.length - 1;
+    const E = j => { if (!o.round) return 1; const e = Math.min(L[j], L[n] - L[j]) / o.round; return e < 1 ? 0.3 + 0.7 * Math.sqrt(1 - (1 - e) ** 2) : 1; };
+    const f = (u, v, i, j) => { const [a, b] = prof[i], W = ww(j) / 2, x = a * (Math.abs(a) === 1 && b !== 0 ? W - r * 0.6 : W) , y = b * th / 2 * (Math.abs(a) === 1 ? 0.6 : 1) + (o.puff && b > 0 ? o.puff * (1 - a * a) : 0); return pts[j].clone().addScaledVector(S[j], x).addScaledVector(nor[j], (y + th / 2) * E(j)); };
+    this.grid(m, n, f, tone, (u, v, p) => [prof[Math.round(u * m)][0] * ww(Math.round(v * n)) / 2 + (o.off || 0), L[Math.round(v * n)]], true); this.wu = 0;
+    for (const e of [0, n]) { const c = pts[e].clone().addScaledVector(nor[e], th / 2), b = this.P.length / 3, t = T[e].clone().multiplyScalar(e ? 1 : -1), to = typeof tone === "function" ? tone(0, e ? 1 : 0, c) : tone; this.P.push(c.x, c.y, c.z); this.N.push(t.x, t.y, t.z); this.U.push(0, L[e]); this.C.push(...(Array.isArray(to) ? to : [to, to, to])); for (let i = 0; i <= m; i++) { const p = f(0, 0, i, e); this.P.push(p.x, p.y, p.z); this.N.push(t.x, t.y, t.z); this.U.push(i, L[e]); this.C.push(...(Array.isArray(to) ? to : [to, to, to])); if (i < m) e ? this.I.push(b, b + 1 + i, b + 2 + i) : this.I.push(b, b + 2 + i, b + 1 + i); } } return this; }
+  tube(pts, r, tone = 1, ns = 8) { const c = new THREE.CatmullRomCurve3(pts), n = DT ? Math.max(4, pts.length * 5) : Math.max(3, Math.round(pts.length * 1.2)), g = new THREE.TubeGeometry(c, n, r, DT ? ns : 4, false); return this.geo(g, null, tone); }
+  geo(g, m, tone = 1) { const p = g.attributes.position, q = g.attributes.normal, b = this.P.length / 3, a = V(), c = V(), nm = m && new THREE.Matrix3().getNormalMatrix(m); for (let i = 0; i < p.count; i++) { a.fromBufferAttribute(p, i); c.fromBufferAttribute(q, i); if (m) { a.applyMatrix4(m); c.applyMatrix3(nm).normalize(); } this.P.push(a.x, a.y, a.z); this.N.push(c.x, c.y, c.z); this.U.push(...boxUV(a, c)); const t = typeof tone === "function" ? tone(a) : tone; Array.isArray(t) ? this.C.push(...t) : this.C.push(t, t, t); } const I = g.index ? g.index.array : [...Array(p.count).keys()]; for (const i of I) this.I.push(b + i); return this; }
+  lathe(pr, m, tone, ns = 28) { if (!DT) ns = Math.max(7, Math.round(ns * 0.38)); return this.geo(new THREE.LatheGeometry(pr.map(p => new THREE.Vector2(p[0], p[1])), ns), m, tone); }
+  done() { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(this.P, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(this.N, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(this.U, 2)); g.setAttribute("color", new THREE.Float32BufferAttribute(this.C, 3)); g.setIndex(this.I); return g; } }
+const boxUV = (p, n, off) => { const x = Math.abs(n.x), y = Math.abs(n.y), z = Math.abs(n.z), o = off || 0; return z >= x && z >= y ? [p.x + o, p.y + o] : x >= y ? [p.z + o, p.y + o] : [p.x + o, p.z + o]; };
+// ---- the carrier's cross-section: arc length s round the body (0 = front centre, + = the soldier's left), height y, distance out d
+const SEC = (() => { const a = 20.3, zf = 15.4, zb = -20.2, zc = (zf + zb) / 2, b = (zf - zb) / 2, n = 2.7, N = 720, P = [], S = [0]; for (let i = 0; i <= N; i++) { const t = i / N * 2 * PI, c = Math.cos(t), s = Math.sin(t); P.push([Math.sign(s) * Math.abs(s) ** (2 / n) * a, zc + Math.sign(c) * Math.abs(c) ** (2 / n) * b]); if (i) S.push(S[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); } return { P, S, L: S[N], N, zc }; })();
+const sec = s => { const L = SEC.L; s = ((s % L) + L) % L; let lo = 0, hi = SEC.N; while (hi - lo > 1) { const m = (lo + hi) >> 1; SEC.S[m] <= s ? lo = m : hi = m; } const f = (s - SEC.S[lo]) / (SEC.S[hi] - SEC.S[lo] || 1), A = SEC.P[lo], C = SEC.P[hi]; return [A[0] + (C[0] - A[0]) * f, A[1] + (C[1] - A[1]) * f]; };
+const M = (s, y, d) => { const p = sec(s), a = sec(s - 0.5), c = sec(s + 0.5), tx = c[0] - a[0], tz = c[1] - a[1], l = Math.hypot(tx, tz), nx = -tz / l, nz = tx / l, fr = smooth((p[1] - 2) / 9), up = Math.max(0, y - 133), k = up * up * 0.031, sl = Math.min(0.75, up * 0.055) * fr; return V(p[0] + nx * d, y + d * sl * 0.9, p[1] - k * fr - nz * 0 + (nz * d) * Math.sqrt(1 - sl * sl * 0.6)); };
+const on = (s, y, d = 0, rot = 0) => { const c = Math.cos(rot), q = Math.sin(rot); return (x, h, z) => M(s + x * c - h * q, y + x * q + h * c, d + z); };
+// ---- where the soldier's own surface is: rays in from outside
+const hitter = (T, inv) => { const o = V(), d = V(), a = new THREE.Ray(), h = V(); return (from, to) => { a.origin.copy(from); a.direction.subVectors(to, from).normalize(); let b = 1e9, q = null; for (const t of T) if (a.intersectTriangle(t.a, t.b, t.c, false, h)) { const e = h.distanceTo(from); if (e < b) { b = e; q = h.clone(); } } return q; }; };
+const tris = (g, ok) => { const p = g.attributes.position, I = g.index.array, T = []; for (let t = 0; t < I.length; t += 3) { const q = [0, 1, 2].map(k => V().fromBufferAttribute(p, I[t + k])); if (!ok || ok(q[0])) T.push({ a: q[0], b: q[1], c: q[2] }); } return T; };
+const weldN = g => { g.deleteAttribute("normal"); g.computeVertexNormals(); const p = g.attributes.position, n = g.attributes.normal, W = new Map(), a = V(); for (let i = 0; i < p.count; i++) { const k = [p.getX(i), p.getY(i), p.getZ(i)].map(v => v.toFixed(2)).join(); (W.get(k) || W.set(k, []).get(k)).push(i); } for (const L of W.values()) if (L.length > 1) { a.set(0, 0, 0); for (const i of L) a.add(V().fromBufferAttribute(n, i)); a.normalize(); for (const i of L) n.setXYZ(i, a.x, a.y, a.z); } return g; };
+const DK = 0.62, HW = 0.3;
+// ---- MOLLE webbing: a flat strap bar-tacked every 3.8 cm so it bows between the stitches
+function molle(b, s0, s1, y, d, tone = 0.86, P = 3.8, h = 2.4) { const n = Math.max(1, Math.round((s1 - s0) / P)), p = (s1 - s0) / n; b.box(s1 - s0, h, 0.16, 0.07, (x, q, z) => { const k = Math.sin(((x + (s1 - s0) / 2) / p) * PI) ** 2; return M((s0 + s1) / 2 + x, y + q, d + 0.08 + z + k * 0.26); }, l => { const e = ((l.x + (s1 - s0) / 2) / p) % 1; return Math.min(e, 1 - e) < 0.07 ? tone * 0.6 : Math.abs(l.y) > h / 2 - 0.2 ? tone * 0.8 : tone; }, { n: [DT ? n * 8 : Math.min(9, n) * 2, 1, 1], c: 1 }); }
+const buckle = (h, map) => { if (!DT) { h.box(2.4, 3.2, 0.5, 0.15, map, HW, { n: [1, 1, 1] }); return; } h.box(2.5, 1.5, 0.55, 0.2, (x, y, z) => map(x, y + 0.75, z), HW * 1.1, { n: [2, 1, 1] }); h.box(2.1, 1.7, 0.42, 0.16, (x, y, z) => map(x, y - 0.8, z), HW, { n: [2, 1, 1] }); for (const s of [-1, 1]) h.box(0.45, 1.2, 0.5, 0.15, (x, y, z) => map(x + s * 1.25, y - 0.2, z), HW * 1.25, { n: [1, 1, 1] }); };
+// rifle mag, ribbed, bullets showing at the top
+function mag(b, br, map, h = 6) { b.box(5.7, h, 2.0, 0.35, map, 0.36, { n: [6, 6, 1] }); if (DT) for (const x of [-1.6, 0, 1.6]) b.box(0.35, h - 1, 0.3, 0.12, (a, y, z) => map(a + x, y, z + 1.02), 0.3, { n: [1, 3, 1], c: 1 }); b.box(6.2, 0.85, 2.5, 0.25, (x, y, z) => map(x, y + h / 2 - 0.2, z), 0.42); }
+// one mag pouch: body, flap over the top, webbing, buckle, pull tab
+function magPouch(g, h, k, s, y, w, H, D, open, tilt = 0) { const m = on(s, y, 0.3, tilt), top = H / 2;
+  g.box(w, H, D, 0.75, (x, q, z) => m(x, q, z + D / 2), l => 0.9 + 0.1 * (l.z / D) , { puff: 0.55, n: [6, 6, 2], c: 3, off: s * 1.7 });
+  for (const e of [-1, 1]) g.box(0.28, H - 1, 0.5, 0.12, (x, q, z) => m(x + e * (w / 2 - 0.5), q - 0.2, D + z + 0.22), 0.72, { n: [1, 5, 1], c: 1 });
+  for (let i = 0; i < 2; i++) g.box(w - 0.7, 2.1, 0.14, 0.06, (x, q, z) => m(x, q - top * 0.32 - i * 3.0 + 0.1, D + 0.5 + z + 0.22 * Math.sin((x / w + 0.5) * PI * 2) ** 2 - (x / w * 2) ** 2 * 0.42), 0.8, { n: [8, 1, 1], c: 1 });
+  if (open) { mag(k, null, (x, q, z) => m(x, q + top - 0.9, z + 1.25), 7); mag(k, null, (x, q, z) => m(x, q + top - 1.6, z + D - 0.6), 7); g.box(w + 0.1, 1.5, D + 0.5, 0.5, (x, q, z) => m(x, q + top - 1.0, z + D / 2 + 0.1), 0.72, { n: [6, 1, 2], puff: 0.4 }); h.tube([-2.6, -1.5, 0, 1.5, 2.6].map((x, i) => m(x, top + [-0.9, 1.6, 2.6, 1.6, -0.9][i], [D + 0.6, D + 0.9, D * 0.6, D + 0.9, D + 0.6][i])), 0.17, 0.24, 6); return; }
+  const pr = [[-0.4, 0.05], [0.15, 0.5], [0.5, D * 0.35], [0.52, D * 0.7], [0.15, D + 0.45], [-0.9, D + 0.85], [-2.6, D + 0.95], [-4.3, D + 1.0], [-5.6, D + 0.92]], n = pr.length - 1;
+  g.grid(8, n, (u, v, i, j) => { const x = (u * 2 - 1), W = (w / 2 + 0.22) * (j > n - 2 ? 1 - (j - n + 2) * 0.09 : 1); return m(x * W, top + pr[j][0] - (j === n ? -0.5 * x ** 4 : 0), pr[j][1] - (j > 3 ? 0.42 : 0.05) * x ** 4 * 1.1 - (j > 3 ? 0.35 * Math.abs(x) ** 14 : 0)); }, (u, v) => Math.min(u, 1 - u) < 0.07 || v > 0.93 ? 0.7 : 1.02, null, true);
+  const pf = [[-5.7, D + 0.55], ...pr.slice(4).reverse().map(p => [p[0], p[1] - 0.28])]; g.grid(8, pf.length - 1, (u, v, i, j) => m((u * 2 - 1) * (w / 2 + 0.2) * (j < 2 ? 0.84 + j * 0.07 : 1), top + pf[j][0], pf[j][1] - 0.6 * (u * 2 - 1) ** 4), 0.4, null, false);
+  const st = [[-7.6, D + 0.78], [-5.9, D + 1.12], [-4.2, D + 1.2], [-2.5, D + 1.14], [-0.8, D + 1.0], [0.25, D + 0.5], [0.66, D * 0.6]]; g.strap(st.map(p => m(0, top + p[0], p[1])).reverse(), st.map((p, i) => M(s, y + 0, 1).sub(M(s, y, 0)).normalize().lerp(V(0, 1, 0), i > 4 ? 0.7 : 0).normalize()).reverse(), 2.35, 0.17, 0.74);
+  buckle(h, (x, q, z) => m(x, q + top - 5.9, D + 1.42 + z)); }
+// ================================================================ the pieces
+OK.vest = o => { const g = new B(), h = new B(), k = new B(), X = new B();
+  // front plate bag: straight sides, shoulders cut in, rounded top
+  const half = y => y < 135 ? 14.6 : y < 145 ? 14.6 - 5.4 * smooth((y - 135) / 10) : 9.2 - 2.6 * cl((y - 145) / 3.6, 0, 1) ** 3, y0 = 105.6, y1 = 148.4;
+  const panel = (c, dy, D, back) => { const nu = DT ? 30 : 12, nv = DT ? 30 : 12, f = (u, v, dd) => { const y = y0 + (y1 - y0) * v + (back ? dy : 0), W = half(y0 + (y1 - y0) * v), x = (u * 2 - 1) * W, e = Math.min(W - Math.abs(x), (y1 - y0) * Math.min(v, 1 - v)), r = 1.3, q = e < r ? Math.sqrt(1 - (1 - e / r) ** 2) : 1; return M(c + x, y, dd * q + 0.05); };
+    g.grid(nu, nv, (u, v) => { u = 0.5 - 0.5 * Math.cos(u * PI) * (0.7 + 0.3 * Math.abs(Math.cos(u * PI))); v = 0.5 - 0.5 * Math.cos(v * PI); return f(u, v, D); }, 0.95);
+    g.grid(nu, nv, (u, v) => { u = 0.5 - 0.5 * Math.cos(u * PI) * (0.7 + 0.3 * Math.abs(Math.cos(u * PI))); v = 0.5 - 0.5 * Math.cos(v * PI); return f(u, v, -1.1); }, 0.5, null, true);
+    // bound edge
+    const E = []; for (let i = 0; i <= 14; i++) E.push(f(0, 1 - i / 14 * 0.98 - 0.01, 0)); for (let i = 0; i <= 8; i++) E.push(f(i / 8, 0.004, 0)); for (let i = 0; i <= 14; i++) E.push(f(1, i / 14 * 0.98 + 0.01, 0)); for (let i = 8; i >= 0; i--) E.push(f(i / 8, 0.996, 0)); g.tube(E, 0.34, 0.62, 6); };
+  const F = 2.0; panel(0, 0, F, 0); panel(SEC.L / 2, 1.5, F, 1);
+  // front face: webbing rows, admin panel with velcro, the drop-in seam between bib and mag shelf
+  for (const y of [111, 115.2, 119.4]) molle(g, -13.6, 13.6, y, F); for (const [y, w] of [[126.6, 13.4], [130.7, 13.4], [134.8, 13.3], [138.9, 9.9]]) molle(g, -w, w, y, F);
+  g.box(14.4, 3.7, 0.24, 0.1, on(0, 143.9, F + 0.12), 0.56, { n: [8, 2, 1], c: 1 });
+  g.box(28.4, 0.5, 0.35, 0.15, on(0, 123.6, F + 0.05), 0.62, { n: [20, 1, 1] });
+  for (const y of [111, 115.2, 119.4, 123.6, 127.8, 132, 136.2]) molle(g, SEC.L / 2 - (y > 135 ? 11.5 : 13), SEC.L / 2 + (y > 135 ? 11.5 : 13), y, F); g.strap([V(-2.6, 146.5, -21.8), V(-2.3, 148.8, -23.5), V(0, 149.4, -23.9), V(2.3, 148.8, -23.5), V(2.6, 146.5, -21.8)], Array(5).fill(V(0, 0, -1)), 2.4, 0.3, 0.7);
+  // cummerbund, three bands of webbing each side
+  for (const s of [-1, 1]) { const a = s * 13.4, z = s * (SEC.L / 2 - 13), c = (a + z) / 2, L = Math.abs(z - a); g.box(L, 14.2, 0.95, 0.42, on(c, 113.8, 0.35), 0.86, { n: [20, 5, 1] }); for (const y of [108.9, 113.2, 117.5]) molle(g, c - L / 2 + 0.6, c + L / 2 - 0.6, y, 0.8); }
+  // shoulder straps: a ray round each shoulder finds the shirt, the pad rides 1.4 cm over it
+  const hit = hitter(FIT_BODY.T); for (const s of [-1, 1]) { const O = V(s * 11, 141, -4.5), R = []; for (let i = 0; i <= 18; i++) { const t = 0.30 + i / 18 * (PI - 0.42), d = V(0, Math.sin(t), Math.cos(t)), p = hit(O.clone().addScaledVector(d, 60), O); R.push([t, p ? p.distanceTo(O) : 14]); }
+    const Q = R.map((r, i) => [r[0], (R[Math.max(0, i - 1)][1] + r[1] * 2 + R[Math.min(18, i + 1)][1]) / 4 + 0.5]); const pts = Q.map(([t, r], i) => { const e = i / 18, x = s * (8.6 + 3.0 * Math.sin(e * PI)); const p = V(x, 141 + Math.sin(t) * r, -4.5 + Math.cos(t) * r); return p; });
+    const a = M(s * 8.0, 143.4, F + 0.1), z = M(SEC.L / 2 - s * 8.0, 143, F - 0.1); pts.splice(0, 3, a, a.clone().lerp(pts[3], 0.5).add(V(0, 0.5, 0.7))); pts.splice(-2, 2, pts[pts.length - 3].clone().lerp(z, 0.5).add(V(0, 0.4, -0.6)), z);
+    const cu = new THREE.CatmullRomCurve3(pts), n = 34, W = [], N = []; for (let i = 0; i <= n; i++) { W.push(cu.getPointAt(i / n)); } for (let i = 0; i <= n; i++) { const t = W[Math.min(n, i + 1)].clone().sub(W[Math.max(0, i - 1)]).normalize(); N.push(V().crossVectors(t, V(1, 0, 0)).normalize().multiplyScalar(1)); } if (N[17].y < 0) N.forEach(q => q.negate());
+    g.strap(W, N, 4.4, 0.45, 0.74); const w2 = [], n2 = []; for (let i = 5; i <= 27; i++) { w2.push(W[i].clone().addScaledVector(N[i], 0.2)); n2.push(N[i]); } const nn = w2.length - 1; g.strap(w2, n2, u => 7.6 - 1.7 * Math.abs(u * 2 - 1) ** 5, 1.35, (u, v) => { const q = v * 5 % 1; return q < 0.07 || q > 0.93 ? 0.72 : 1; }, { puff: 0.35, ns: 8, round: 2.2 });
+    g.strap(w2.slice(3, 20).map((p, i) => p.clone().addScaledVector(n2[i + 3], 1.65)), n2.slice(3, 20), 2.5, 0.16, 0.72); const fb = i => { const T = W[i + 1].clone().sub(W[i - 1]).normalize(), S = V().crossVectors(N[i], T).normalize(); return (x, y, z) => W[i].clone().addScaledVector(S, x).addScaledVector(T, -y).addScaledVector(N[i], z + 0.75); }; h.box(4.6, 3.3, 0.7, 0.25, fb(3), HW, { n: [3, 2, 1] }); h.box(3.3, 0.7, 0.95, 0.2, fb(3), HW * 1.5, { n: [2, 1, 1] });
+    if (s > 0 && o.side !== 0) { const T = []; for (let i = 6; i <= 30; i += 4) T.push(W[i].clone().addScaledVector(N[i], 2.2).add(V(1.1, 0, 0))); X.tube([M(12, 128, 3.2), M(12.4, 135, 3.4), M(11, 141, 3.6), ...T], 0.62, [0.2, 0.18, 0.13]); } }
+  // the drag-handle side, radio on the left with its antenna up behind the shoulder, utility pouch on the right
+  if (o.side !== 0) { g.box(9.4, 13.4, 5.4, 1.1, (x, y, z) => M(-25 + x, 113.6 + y, 1.3 + 2.7 + z), 0.97, { puff: 0.6, n: [8, 6, 3], c: 3, off: 13 }); g.grid(8, 6, (u, v) => { const t = v * 6, j = Math.min(5, t | 0), pr = [[7.0, 0.7], [7.25, 2], [7.25, 4.6], [6.6, 6.9], [4.6, 7.55], [2.6, 7.7], [1.6, 7.6]], a = pr[j], b = pr[Math.min(6, j + 1)], f = t - j, x = u * 2 - 1; return M(-25 + x * 4.95, 113.6 + a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f - 0.35 * x ** 6); }, (u, v) => Math.min(u, 1 - u) < 0.06 || v > 0.92 ? 0.68 : 1.02, null, true); for (const y of [109, 113]) molle(g, -29.2, -20.8, y, 6.9, 0.82, 2.8); buckle(h, (x, y, z) => M(-25 + x, 115.2 + y, 8.1 + z));
+    g.box(7.2, 12.6, 4, 0.7, (x, y, z) => M(24.6 + x, 112.8 + y, 3.2 + z), 0.9, { n: [6, 5, 2], off: 31 }); h.box(6.1, 5.2, 3.2, 0.5, (x, y, z) => M(24.6 + x, 121 + y, 3.2 + z), 0.27, { n: [4, 3, 2] }); for (const q of [-1.6, 1.3]) h.lathe([[0, 1.5], [0.7, 1.5], [0.75, 1.3], [0.75, 0], [0, 0]], new THREE.Matrix4().setPosition(M(24.6 + q, 123.5, 3)), 0.2, 14); const a = M(23.6, 124, 4.0); X.tube([a, V(a.x + 0.2, 133, a.z + 0.7), V(a.x - 0.2, 143, a.z + 0.9), V(a.x - 1.6, 157, a.z - 0.4)], 0.36, 0.2); g.strap([M(21.8, 118, 3.2), M(22.6, 119.6, 5.4), M(25.5, 120, 5.6), M(28.4, 119.6, 5.4), M(29.2, 118, 3.2)], [M(21, 118, 1).sub(M(21, 118, 0)), M(23, 118, 1).sub(M(23, 118, 0)), M(25.5, 118, 1).sub(M(25.5, 118, 0)), M(28, 118, 1).sub(M(28, 118, 0)), M(30, 118, 1).sub(M(30, 118, 0))].map(n => n.normalize()), 1.9, 0.16, 0.7); }
+  if (o.mags !== 0) { const w = 7.0; [[-10.95, 0], [-3.65, 0], [3.65, o.open], [10.95, o.open]].forEach(([s, op]) => magPouch(g, h, k, s, 113.2, w, 13.4, 3.7, op)); for (const s of [-10.95, -3.65, 3.65, 10.95]) ; }
+  if (o.nades !== 0) { // frag: ball, fuse, lever, ring; smoke: ribbed can. Each on its own little strap
+    const m0 = new THREE.Matrix4(), base = (s, y, d, r) => { const p = M(s, y, d), n = M(s, y, d + 1).sub(p).normalize(), up = V(Math.sin(r), Math.cos(r), 0); up.addScaledVector(n, -up.dot(n)).normalize(); return new THREE.Matrix4().makeBasis(V().crossVectors(up, n), up, n).setPosition(p); };
+    const f = base(5.0, 129.6, F + 2.9, 0.06), od = [0.17, 0.18, 0.115]; X.lathe([[0, -3.3], [1.2, -3.15], [2.4, -2.4], [3.1, -1.1], [3.25, 0], [3.1, 1.1], [2.4, 2.35], [1.35, 3.0], [1.2, 3.4], [1.2, 4.0], [0, 4.0]], f, p => od, 30); X.lathe([[0, 5.6], [0.9, 5.6], [1.0, 5.3], [1.0, 3.7], [0, 3.7]], f, 0.4, 16); X.strap([V(0.2, 5.7, 0.2), V(0.6, 5.9, 1), V(1.4, 4.6, 2.4), V(1.9, 2, 3.2), V(1.8, -0.6, 3.6)].map(p => p.applyMatrix4(f)), [V(0, 1, 0), V(0.2, 1, 0.4), V(0.4, 0.5, 0.8), V(0.4, 0.1, 1), V(0.4, 0, 1)].map(p => p.normalize().transformDirection(f)), 1.2, 0.12, [0.2, 0.2, 0.14]); X.geo(new THREE.TorusGeometry(1.35, 0.13, DT ? 6 : 3, DT ? 22 : 9), f.clone().multiply(new THREE.Matrix4().makeRotationY(0.6).setPosition(-1.9, 4.2, 1)), 0.55);
+    g.strap([V(-3.4, -1.6, -2.4), V(-3.6, -0.6, 0), V(-2.6, 0, 2.6), V(0, 0.3, 3.7), V(2.7, 0, 2.6), V(3.6, -0.6, 0), V(3.4, -1.6, -2.4)].map(p => p.applyMatrix4(f)), [V(-1, 0, -0.3), V(-1, 0, 0), V(-0.7, 0, 0.7), V(0, 0, 1), V(0.7, 0, 0.7), V(1, 0, 0), V(1, 0, -0.3)].map(p => p.normalize().transformDirection(f)), 1.9, 0.16, 0.68);
+    const c = base(12.2, 130.6, F + 2.5, -0.16), R = 2.75, pr = [[0, -6.2], [R - 0.2, -6.2], [R, -6]]; for (let i = 0; i < 3; i++) { const y = -4.6 + i * 3.6; pr.push([R, y - 0.4], [R - 0.18, y - 0.2], [R - 0.18, y + 0.2], [R, y + 0.4]); } pr.push([R, 5], [R - 0.2, 5.3], [1.3, 5.5], [1.2, 6], [0, 6]); X.lathe(pr, c, p => [0.16, 0.17, 0.13], 28); X.lathe([[0, 7.4], [0.9, 7.4], [1, 7.1], [1, 5.8], [0, 5.8]], c, 0.42, 16); X.strap([V(0, 7.5, 0.2), V(0.5, 7.6, 1), V(1.2, 6.2, 2.4), V(1.6, 3.6, 2.7), V(1.6, 0.2, 2.75)].map(p => p.applyMatrix4(c)), [V(0, 1, 0), V(0.2, 1, 0.4), V(0.4, 0.5, 0.8), V(0.5, 0.1, 1), V(0.5, 0, 1)].map(p => p.normalize().transformDirection(c)), 1.2, 0.12, 0.36); X.geo(new THREE.TorusGeometry(1.35, 0.13, DT ? 6 : 3, DT ? 22 : 9), c.clone().multiply(new THREE.Matrix4().makeRotationY(-0.5).setPosition(1.9, 6.4, 0.6)), 0.55);
+    for (const y of [-3, 2]) g.strap(Array.from({ length: 11 }, (_, i) => { const t = -2.1 + i * 0.42; return V(Math.sin(t) * (R + 0.02), y, Math.cos(t) * (R + 0.02)).applyMatrix4(c); }), Array.from({ length: 11 }, (_, i) => { const t = -2.1 + i * 0.42; return V(Math.sin(t), 0, Math.cos(t)).transformDirection(c); }), 1.9, 0.16, 0.7); }
+  return { g, h, k, X }; };
+// ---- battle belt, on the hips: covers the shirt hem
+OK.belt = o => { const g = new B(), h = new B(), k = new B(), X = new B(), a = 21.6, zf = 16.4, zb = -18.4, zc = (zf + zb) / 2, b = (zf - zb) / 2, y0 = 97, E = t => { const c = Math.cos(t), s = Math.sin(t), n = 2 / 2.35; return [Math.sign(s) * Math.abs(s) ** n * a, zc + Math.sign(c) * Math.abs(c) ** n * b]; }, Y = t => y0 - 1.4 * Math.cos(t);
+  const ring = n => { const P = [], N = []; for (let i = 0; i <= n; i++) { const t = -PI + i / n * 2 * PI, p = E(t), q = E(t + 0.01), r = E(t - 0.01), l = Math.hypot(q[0] - r[0], q[1] - r[1]); P.push(V(p[0], Y(t), p[1])); N.push(V(-(q[1] - r[1]) / l, 0, (q[0] - r[0]) / l)); } return [P, N]; }; const [P, N] = ring(64); g.strap(P, N, 7.6, 1.25, 0.9, { ns: 6, puff: 0.15 }); g.strap(P.map((p, i) => p.clone().addScaledVector(N[i], 1.35)), N, 4.4, 0.35, 0.7, { ns: 4 });
+  const mp = (t, d) => (x, y, z) => { const t2 = t + x / 19, p = E(t2), q = E(t2 + 0.01), r = E(t2 - 0.01), l = Math.hypot(q[0] - r[0], q[1] - r[1]); return V(p[0] - (q[1] - r[1]) / l * (d + z), Y(t) + y, p[1] + (q[0] - r[0]) / l * (d + z)); }; OK.beltAt = mp;
+  h.box(5.6, 4.9, 0.9, 0.3, mp(0, 2.0), 0.36, { n: [3, 2, 1] }); h.box(2.2, 2.6, 0.5, 0.2, mp(0, 2.5), 0.24, { n: [2, 1, 1] }); for (const s of [-1, 1]) h.box(1.4, 3.6, 0.6, 0.2, mp(s * 0.21, 2.1), 0.42);
+  for (const t of [0.62, -0.62]) g.box(3, 7, 0.4, 0.15, mp(t, 1.85), 0.66, { n: [2, 3, 1] });
+  // left hip: open-top rifle mag pouch with two mags; behind it a med kit; right: pistol mags and a dump pouch
+  { const m = mp(1.32, 0); g.box(7.8, 13, 5, 0.8, (x, y, z) => m(x, y - 3.6, z + 4.2), 0.95, { puff: 0.3, n: [5, 5, 3], off: 5 }); for (const q of [3.0, 5.4]) mag(k, null, (x, y, z) => m(x, y + 4.2, z + q), 8.5); for (const y of [-7, -3, 1]) g.box(8, 1.9, 0.18, 0.08, (x, q, z) => m(x, q + y, z + 6.95), 0.7, { n: [5, 1, 1], c: 1 }); X.tube([-3.2, -1.6, 0, 1.6, 3.2].map((x, i) => m(x, i % 2 ? 1.6 : -0.6, 7.3)), 0.16, 0.3, 6); }
+  { const m = mp(2.15, 0); g.box(11, 11.5, 5.5, 1.1, (x, y, z) => m(x, y - 1.5, z + 4.4), 0.98, { puff: 0.7, n: [7, 5, 3], off: 17 }); g.box(3.4, 3.4, 0.2, 0.08, (x, y, z) => m(x, y - 0.4, z + 7.9), 0.5); X.box(2.4, 0.8, 0.2, 0.08, (x, y, z) => m(x, y - 0.4, z + 8.08), [0.42, 0.07, 0.06]); X.box(0.8, 2.4, 0.2, 0.08, (x, y, z) => m(x, y - 0.4, z + 8.08), [0.42, 0.07, 0.06]); }
+  for (const i of [0, 1]) { const m = mp(-1.02 - i * 0.24, 0); g.box(3.9, 9.4, 3.2, 0.6, (x, y, z) => m(x, y - 1.6, z + 3.3), 0.93, { puff: 0.2, n: [3, 4, 2], off: 40 + i * 9 }); k.box(2.7, 4, 1.9, 0.3, (x, y, z) => m(x, y + 4.2, z + 3.3), 0.3); g.box(1.9, 8, 0.2, 0.08, (x, y, z) => m(x, y - 1.4, z + 5.1), 0.7); }
+  { const m = mp(-1.95, 0); g.box(12, 13, 4.4, 1.4, (x, y, z) => m(x, y - 4, z + 3.4), 0.9, { puff: 1.2, n: [7, 5, 3], off: 60 }); g.box(12.6, 1.8, 0.4, 0.15, (x, y, z) => m(x, y + 1.6, z + 5.9), 0.6, { n: [7, 1, 1] }); }
+  return { g, h, k, X }; };
+// ---- legs: taper the trousers to the boot, cargo pockets, knee pads. The leg's own surface comes from rays
+OK.pants = () => { if (OK._p) return OK._p; const g = SOL_GEO.pants.clone(); g.setAttribute("position", g.attributes.position.clone()); const p = g.attributes.position, CX = y => y > 53 ? 9.6 + (95 - y) * 0.095 : 13.7 + (53 - y) * 0.055, CZ = y => y > 53 ? -0.6 - (95 - y) * 0.03 : -2.2 - (53 - y) * 0.17;
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i), s = Math.sign(p.getX(i)) || 1; if (y > 86) continue; const k = y > 60 ? 1 - 0.07 * smooth((86 - y) / 20) : y > 28 ? 0.93 - 0.09 * smooth((60 - y) / 26) : 0.84 - 0.06 * smooth((28 - y) / 9), f = 1 + 0.02 * Math.sin(y * 0.8 + s) * smooth((45 - y) / 10), cx = s * CX(y), cz = CZ(y), x = p.getX(i), z = p.getZ(i), in_ = Math.abs(x) < Math.abs(cx) && y > 66 ? 1 - (y - 66) / 20 : 1; p.setX(i, cx + (x - cx) * (1 + (k * f - 1) * cl(in_, 0, 1))); p.setZ(i, cz + (z - cz) * k * f); } weldN(g); return OK._p = { g, CX, CZ }; };
+OK.legs = o => { const { g: PG, CX, CZ } = OK.pants(), g = new B(), h = new B(), k = new B(), X = new B(), c = new B();
+  for (const s of [-1, 1]) { const T = tris(PG, q => q.x * s > -1 && q.y < 96), hit = hitter(T), cache = new Map(), rr0 = (a, y) => { const K = a + "," + y; if (cache.has(K)) return cache.get(K); const t = a / 24 * 2 * PI, C = V(s * CX(y), y, CZ(y)), p = hit(C.clone().add(V(Math.sin(t) * 40, 0, Math.cos(t) * 40)), C), r = p ? p.distanceTo(C) : 9; cache.set(K, r); return r; };
+    const rad = (t, y) => { const a = ((t / (2 * PI) * 24) % 24 + 24) % 24, a0 = Math.floor(a), f = a - a0, Y = y / 4, b0 = Math.floor(Y), e = Y - b0, q = (i, j) => rr0((i + 24) % 24, j * 4); return (q(a0, b0) * (1 - f) + q(a0 + 1, b0) * f) * (1 - e) + (q(a0, b0 + 1) * (1 - f) + q(a0 + 1, b0 + 1) * f) * e; };
+    const m = (t0, y0, R = 10) => (x, y, z) => { const t = t0 + s * x / R, r = rad(t, y0 + y) + z; return V(s * CX(y0 + y) + Math.sin(t) * r, y0 + y, CZ(y0 + y) + Math.cos(t) * r); };
+    // knee pad: neoprene base, hard cap, strap round the back
+    if (o.knee !== 0) { const q = m(s * 0.1, 50.5); h.box(12.6, 16, 1.7, 0.8, (x, y, z) => q(x, y, z + 0.7), 0.42, { puff: 0.7, n: [8, 7, 1], taper: 0.06 }); h.box(9.8, 11.6, 1.6, 0.75, (x, y, z) => q(x, y + 0.4, z + 2.0), 0.6, { puff: 1.5, n: [8, 7, 1], c: 3 }); for (const y of [-2.7, 0.2, 3.1]) h.box(7.2 - Math.abs(y) * 0.5, 0.7, 0.5, 0.2, (x, e, z) => q(x, e + y + 0.4, z + 3.9 - 0.035 * x * x * 1.6 - 0.02 * y * y), 0.42, { n: [6, 1, 1] }); for (const y of [55, 45.6]) { const P = [], N = []; for (let i = 0; i <= 24; i++) { const t = s * 0.1 + 0.6 + i / 24 * (2 * PI - 1.2), r = rad(t, y) + 0.1; P.push(V(s * CX(y) + Math.sin(t) * r, y, CZ(y) + Math.cos(t) * r)); N.push(V(Math.sin(t), 0, Math.cos(t))); } h.strap(P, N, 2.8, 0.25, 0.4); } }
+    // cargo pocket on the thigh, flap and button strip, in the trouser cloth
+    { const q = m(s * 1.35, 72.5, 11); c.box(13.6, 17, 1.7, 0.6, (x, y, z) => q(x, y, z + 0.3), 0.95, { puff: 1.0, n: [8, 7, 1], uv: l => [(l.x + 20 * s) / 95, (l.y + 72) / 95] }); c.box(14.2, 5.4, 0.55, 0.22, (x, y, z) => q(x, y + 7.4 - 0.05 * Math.abs(x), z + 1.5 + 0.6 * (1 - (x / 7) ** 2)), 1.0, { n: [8, 2, 1], uv: l => [(l.x + 47 * s) / 95, (l.y + 20) / 95] }); c.box(0.5, 16, 0.5, 0.2, (x, y, z) => q(x, y - 0.8, z + 1.9), 0.8, { n: [1, 6, 1], uv: l => [l.y / 95, l.x / 95] }); const z = m(s * 0.35, 82, 11); c.box(9.5, 0.6, 0.5, 0.2, (x, y, e) => z(x, y + x * 0.35, e + 0.05), 0.7, { n: [6, 1, 1], uv: l => [l.x / 95, l.y / 95] }); const l2 = m(s * 1.45, 31, 8); c.box(9, 11, 0.9, 0.35, (x, y, e) => l2(x, y, e + 0.1), 0.96, { puff: 0.4, n: [5, 4, 1], uv: l => [(l.x + 60) / 95, l.y / 95] }); c.box(9.4, 3.4, 0.4, 0.15, (x, y, e) => l2(x, y + 4.4, e + 0.75), 1, { n: [5, 1, 1], uv: l => [(l.x + 12) / 95, l.y / 95] }); }
+  } return { g, h, k, X, c }; };
+// ---- boots: a proper sole, toe and heel caps, tongue and laces over the soldier's own boot
+OK.boots = () => { const C0 = OK['_bt' + DT]; if (C0) return C0; const z = boots0(); return OK['_bt' + DT] = z; };
+const boots0 = () => { const b = new B(), r = new B(); for (const s of [-1, 1]) { const p = SOL_GEO.boots.attributes.position, L = []; let zl = 99, zh = -99; for (let i = 0; i < p.count; i++) if (p.getX(i) * s > 0) { L.push(V().fromBufferAttribute(p, i)); if (p.getY(i) < 5) { zl = Math.min(zl, p.getZ(i)); zh = Math.max(zh, p.getZ(i)); } }
+    const lo = L.filter(q => q.y < 4.5), C = lo.reduce((a, q) => a.add(q), V()).multiplyScalar(1 / lo.length), O = []; const n = DT ? 40 : 20; for (let i = 0; i < n; i++) { const t = i / n * 2 * PI, d = V(Math.sin(t), 0, Math.cos(t)); let m = 0; for (const q of lo) m = Math.max(m, (q.x - C.x) * d.x + (q.z - C.z) * d.z); O.push(m); }
+    // support function -> outline points
+    const pt = i => { const t = i / n * 2 * PI, h = O[(i + n) % n], dh = (O[(i + 1) % n] - O[(i - 1 + n) % n]) / (4 * PI / n); return [h * Math.sin(t) + dh * Math.cos(t), h * Math.cos(t) - dh * Math.sin(t)]; };
+    const prof = [[0.2, 0], [0.55, 0.25], [0.6, 1.3], [0.35, 1.5], [0.6, 1.7], [0.62, 2.9], [0.3, 3.3], [-0.5, 3.4]]; r.wu = 1; r.grid(n, prof.length - 1, (u, v, i, j) => { const q = pt(i % n), l = Math.hypot(...q), tr = j < 3 && i % 2 ? -0.35 : 0; return V(C.x + q[0] * (1 + (prof[j][0] + tr) / l), prof[j][1], C.z + q[1] * (1 + (prof[j][0] + tr) / l)); }, 1, null, false); r.wu = 0;
+    // laces and tongue: down the front from the shaft to the instep
+    const hit = hitter(tris(SOL_GEO.boots, q => q.x * s > 0)), F = [], tx = zh; const top = V(0, 0, 0); for (let i = 0; i <= 11; i++) { const e = i / 11, y = 20 - 13.5 * e, zc = -9 + 8 * e, cx = s * (16.6 + (C.x * s - 16.6 + 1.1) * e), d = V(s * 0.12, 0.25 + 0.75 * e, 1 - 0.35 * e).normalize(), O2 = V(cx, y - 3 * e, zc - 1), h = hit(O2.clone().addScaledVector(d, 40), O2); if (h) F.push([h, d]); }
+    if (F.length > 5) { b.strap(F.map(f => f[0].clone().addScaledVector(f[1], -0.15)), F.map(f => f[1]), 4.6, 0.7, 0.8, { puff: 0.3 }); for (let i = 1; i < F.length - 1; i += DT ? 1 : 2) for (const e of [-1, 1]) { const a = F[i], c = F[Math.min(F.length - 1, i + 1)], A = a[0].clone().addScaledVector(a[1], 0.45).add(V(-2.5 * e, 0, -0.35)), Z = c[0].clone().addScaledVector(c[1], 0.45).add(V(2.5 * e, 0, -0.35)), mid = A.clone().add(Z).multiplyScalar(0.5).addScaledVector(a[1], 0.75); r.tube([A, mid, Z], 0.2, 1.9, 5); } } }
+  return { b, r }; };
+// ---- balaclava: the head's own shape, smoothed like cloth and pushed out, open at the eyes. Printed pattern from the front
+const SLOT = `float ex = vMP.x / 7.4, ey = (vMP.y - 177.7 + 0.012 * vMP.x * vMP.x) / (vMP.y > 177.7 ? 2.15 : 2.35); float slot = pow(abs(ex), 5.0) + pow(abs(ey), 2.4);`;
+OK.mask = () => { if (OK._m) return OK._m; const s = SOL_GEO.head, p = s.attributes.position, I = s.index.array.slice(s.groups[0].start, s.groups[0].start + s.groups[0].count), W = new Map(), id = []; for (let i = 0; i < p.count; i++) { const k = [p.getX(i), p.getY(i), p.getZ(i)].map(v => v.toFixed(2)).join(); if (!W.has(k)) W.set(k, W.size); id[i] = W.get(k); } const Q = [], NB = []; for (let i = 0; i < p.count; i++) if (!Q[id[i]]) { Q[id[i]] = V().fromBufferAttribute(p, i); NB[id[i]] = new Set(); }
+  let J = []; for (let t = 0; t < I.length; t += 3) { const a = id[I[t]], b = id[I[t + 1]], c = id[I[t + 2]]; if (a === b || b === c || a === c) continue; J.push(a, b, c); NB[a].add(b).add(c); NB[b].add(a).add(c); NB[c].add(a).add(b); }
+  const nor = P => { const N = P.map(() => V()), a = V(), c = V(); for (let t = 0; t < J.length; t += 3) { a.subVectors(P[J[t + 1]], P[J[t]]).cross(c.subVectors(P[J[t + 2]], P[J[t]])); for (let q = 0; q < 3; q++) N[J[t + q]].add(a); } return N.map(n => n.normalize()); };
+  let P = Q.map(q => q.clone()); for (let it = 0; it < 9; it++) P = P.map((q, i) => { if (NB[i].size < 3) return q; const m = V(); NB[i].forEach(j => m.add(P[j])); return q.clone().lerp(m.multiplyScalar(1 / NB[i].size), 0.55); }); for (let it = 0; it < 80; it++) P = P.map((q, i) => { const w = smooth((173.6 - q.y) / 2.5) * smooth((q.z - 1) / 3) * smooth((q.y - 160) / 2); if (NB[i].size < 3 || w <= 0) return q; const m = V(); NB[i].forEach(j => m.add(P[j])); return q.clone().lerp(m.multiplyScalar(1 / NB[i].size), 0.6 * w); }); let N = nor(P); P = P.map((q, i) => { const d = Q[i].clone().sub(q).dot(N[i]); return q.clone().addScaledVector(N[i], Math.max(0.42, (Math.min(d, 1.7) + 0.38) * (1 - smooth((173.2 - q.y) / 2) * smooth((q.z - 1) / 3)))); }); for (let it = 0; it < 2; it++) P = P.map((q, i) => { if (NB[i].size < 3) return q; const m = V(); NB[i].forEach(j => m.add(P[j])); return q.clone().lerp(m.multiplyScalar(1 / NB[i].size), 0.3); }); N = nor(P);
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(P.flatMap(q => q.toArray()), 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(N.flatMap(q => q.toArray()), 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(P.flatMap((q, i) => { const t = Math.atan2(q.x, q.z + 1); return [t * 10, q.y]; }), 2)); g.setIndex(J); const si = [], sw = [], A = s.attributes.skinIndex, W2 = s.attributes.skinWeight; for (let i = 0; i < p.count; i++) if (!si[id[i] * 4 + 3] && si[id[i] * 4] === undefined) for (let k = 0; k < 4; k++) { si[id[i] * 4 + k] = A.getComponent(i, k); sw[id[i] * 4 + k] = W2.getComponent(i, k); } g.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute("skinWeight", new THREE.Float32BufferAttribute(sw, 4)); g.computeBoundingSphere(); return OK._m = g; };
+OK.collar = v => { const b = new B(), n = DT ? 40 : 18, pr = [...(v === 0 ? [] : [[14.4, 146.5, 1.2], [13.4, 149.5, 1.4]]), [11.6, 152.4, 1.5], [10.2, 154.5, 1.5], [9.9, 157, 1.0], [9.3, 160, 0.5], [9.15, 162.6, 0.2], [9.0, 163.2, 0.1], [8.6, 163.1, 0], [8.4, 161, 0]]; b.wu = 1; b.grid(n, pr.length - 1, (u, v, i, j) => { const t = u * 2 * PI, [r, y, o] = pr[j]; return V(Math.sin(t) * r * 1.02, y - 0.9 * Math.cos(t) + 0.25 * Math.sin(t * 3 + j), -5.2 + Math.cos(t) * (r * 1.02 + o * 0.6)); }, 0.95, (u, v, p) => [u * 60, p.y], false); b.wu = 0; const h = new B(); h.box(0.5, 7, 0.25, 0.1, (x, y, z) => { const Y = 158.6 + y, r = Y < 160 ? 9.9 - (Y - 157) * 0.2 : 9.3 - (Y - 160) * 0.06; return V(x, Y - 0.9, -5.2 + r * 1.02 + 0.45 + z); }, 0.5, { n: [1, 6, 1] }); return { b, h }; };
+// ---- helmet: the high-cut shell, rails, headset and battery box we already have; its four-tube goggles come off, a two-tube set goes on
+OK.helm = () => { if (OK._h) return OK._h; const G = hqGeo(), P = G.attributes.position, I = G.index.array, u = new Int32Array(P.count).map((_, i) => i), f = i => { while (u[i] !== i) i = u[i] = u[u[i]]; return i; }, W = new Map(); for (let i = 0; i < P.count; i++) { const k = [P.getX(i), P.getY(i), P.getZ(i)].map(v => v.toFixed(2)).join(); W.has(k) ? u[f(i)] = f(W.get(k)) : W.set(k, i); } for (let t = 0; t < I.length; t += 3) { u[f(I[t])] = f(I[t + 1]); u[f(I[t + 2])] = f(I[t + 1]); }
+  const C = new Map(); for (const v of I) { const r = f(v); let c = C.get(r); if (!c) C.set(r, c = { z0: 99, z1: -99, y0: 999, y1: -99, x0: 99, x1: -99 }); const x = P.getX(v), y = P.getY(v), z = P.getZ(v); c.z0 = Math.min(c.z0, z); c.z1 = Math.max(c.z1, z); c.y0 = Math.min(c.y0, y); c.y1 = Math.max(c.y1, y); c.x0 = Math.min(c.x0, x); c.x1 = Math.max(c.x1, x); }
+  const g = new THREE.BufferGeometry(); for (const k in G.attributes) g.setAttribute(k, G.attributes[k]); const out = []; for (const q of G.groups) { const st = out.length; if (q.materialIndex < 2) for (let t = q.start; t < q.start + q.count; t += 3) { const c = C.get(f(I[t])); if (c.z0 >= 9 && c.y1 <= 181.6 && c.y0 >= 168 || c.z1 >= 16.9 || c.z0 >= 12.5 && c.y0 > 172) continue; if (c.y0 < 166 && c.x1 < 0 && c.x1 - c.x0 < 8 && q.materialIndex === 0) continue; out.push(I[t], I[t + 1], I[t + 2]); } g.addGroup(st, out.length - st, q.materialIndex); } g.setIndex(out); return OK._h = g; };
+OK.nvg = up => { const h = new B(), X = new B(), L = new B(); const R = new THREE.Matrix4(), piv = V(0, 186.2, 16.4);   // local: +z looks out, origin between the eyepieces
+  if (up) R.makeRotationX(-1.62).setPosition(0, 188.6, 19.4); else R.makeRotationX(0.02).setPosition(0, 176.4, 13.2); const at = (x, y, z) => V(x, y, z).applyMatrix4(R);
+  const bx = (w, a, d, r, x, y, z, t) => h.box(w, a, d, r, (i, j, k) => at(x + i, y + j, z + k), t);
+  for (const s of [-1, 1]) { const m = R.clone().multiply(new THREE.Matrix4().makeRotationX(PI / 2).setPosition(s * 3.25, 0, 0)), pr = [[1.55, 0.15], [1.9, 0], [2.05, 0.2], [2.05, 1.6], [1.75, 1.9], [1.75, 2.4], [2.0, 2.6], [2.0, 4.4], [1.8, 4.7], [1.8, 6.6], [2.0, 6.9], [2.25, 7.3], [2.25, 9.3], [2.1, 9.5], [2.1, 9.8], [2.3, 10], [2.3, 11.2], [2.15, 11.4], [1.85, 11.4], [1.8, 10.8]]; h.lathe(pr, m, 0.3, 30); if (DT) for (let i = 0; i < 20; i++) { const a = i / 20 * 2 * PI; h.box(0.24, 1.7, 0.28, 0.08, (x, y, z) => V(Math.sin(a) * (2.27 + z) + Math.cos(a) * x, 8.3 + y, Math.cos(a) * (2.27 + z) - Math.sin(a) * x).applyMatrix4(m), 0.24, { n: [1, 1, 1], c: 1 }); }
+    L.geo(new THREE.CircleGeometry(1.85, 26), R.clone().multiply(new THREE.Matrix4().setPosition(s * 3.25, 0, 10.9)), 1); L.geo(new THREE.CircleGeometry(1.6, 22), R.clone().multiply(new THREE.Matrix4().makeRotationY(PI).setPosition(s * 3.25, 0, 0.35)), 1); bx(1.5, 2.6, 3.2, 0.35, s * 2.3, 1.9, 3.9, 0.36); bx(1, 1.6, 1.9, 0.25, s * 5.3, 0.6, 3.6, 0.3); }
+  bx(5.4, 1.7, 3.4, 0.45, 0, 3.0, 3.9, 0.34); bx(2.6, 2.4, 3.6, 0.5, 0, 4.2, 3.2, 0.3); h.lathe([[0, 0], [0.95, 0], [1, 0.2], [1, 1.1], [0.9, 1.3], [0, 1.3]], R.clone().multiply(new THREE.Matrix4().makeRotationZ(-PI / 2).setPosition(1.4, 4.4, 3.2)), 0.4, 16);
+  // the arm down to the shroud on the brow
+  const sh = V(0, 184.6, 15.7), top = at(0, 5, 2.6); const ln = (a, b, w, d, t) => { const dir = b.clone().sub(a), l = dir.length(); dir.normalize(); const sd = V(1, 0, 0), n = V().crossVectors(sd, dir).normalize(), c = a.clone().add(b).multiplyScalar(0.5); h.box(w, l, d, Math.min(w, d) * 0.25, (x, y, z) => c.clone().addScaledVector(sd, x).addScaledVector(dir, y).addScaledVector(n, z), t); };
+  h.box(3.9, 5.2, 1.3, 0.35, (x, y, z) => V(x, 184.6 + y, 15.2 + z - y * 0.33), 0.33); const kn = up ? V(0, 185.6, 19.0) : V(0, 185.0, 18.6); ln(sh, kn, 2.5, 1.6, 0.4); ln(kn, top, 2.0, 1.5, 0.36); h.lathe([[0, -1.9], [0.95, -1.9], [1.05, -1.7], [1.05, 1.7], [0.95, 1.9], [0, 1.9]], new THREE.Matrix4().makeRotationZ(PI / 2).setPosition(kn.x, kn.y, kn.z), 0.45, 18);
+  X.tube([at(1.5, 4.6, 1.8), up ? V(3.8, 189.6, 14.5) : V(4.5, 185, 14.5), V(5.2, 190.2, 7), V(4.6, 192.2, 0), V(3.4, 190, -9), V(2.6, 184, -15)], 0.2, 0.14, 6); return { h, X, L }; };
+// ================================================================ materials
+const tx = (t, r) => { const c = t.clone(); c.wrapS = c.wrapT = THREE.RepeatWrapping; c.repeat.set(r, r); c.needsUpdate = true; return c; };
+OK.camo = { black: { col: "#26272a" }, coyote: { col: "#75684f" }, ranger: { col: "#59573f" }, wolf: { col: "#6a6862" }, multi: ["multi", ["#8e8265", "#6b6a4c", "#a59a7c", "#594a37", "#37352a"], 5], arid: ["multi", ["#8f8a78", "#a79f89", "#6d6655", "#7c7460", "#4d493d"], 6], grey: ["blob", ["#77736a", "#656159", "#8a867b", "#4f4c46"], 6], wood: ["blob", ["#6b6a45", "#4a5133", "#5b4329", "#23231b"], 7], dot: ["fleck", ["#8f8a5c", "#6b6a40", "#54482e", "#33351f", "#a9a274"], 8] };
+const camoT = k => cached("okc" + k, () => { if (!OK.camo[k]) { const t = armyCamoTex(k).clone(); t.repeat.set(1, 1); t.needsUpdate = true; return t; } const C = OK.camo[k]; ARMY_CAMO["ok_" + k] = [k, C[0], C[1], C[2]]; const t = texFromData(armyCamoPx("ok_" + k, 512), 512, true, 1); t.anisotropy = 8; return t; });
+for (const [k, c] of [["od", "#4d5236"], ["navy", "#232b3b"], ["tan", "#8f7f60"]]) OK.camo[k] = { col: c };
+for (const k in ARMY_CAMO) if (ARMY_CAMO[k][1] === "solid") OK.camo[k] = { col: ARMY_CAMO[k][2][0] };
+const solid = k => !!OK.camo[k] && !Array.isArray(OK.camo[k]); OK.solid = solid; OK.tex = camoT;
+OK.plain = k => solid(k) ? OK.camo[k].col : (() => { const C = OK.camo[k] ? OK.camo[k][1] : ARMY_CAMO[k][2]; return "#" + new THREE.Color(C[0]).lerp(new THREE.Color(C[1]), 0.6).multiplyScalar(0.42).getHexString(); })();
+OK.gearM = k => solMat("okg" + k, () => { const m = new THREE.MeshStandardMaterial({ color: solid(k) ? new THREE.Color(OK.camo[k].col).multiplyScalar(0.55) : 0xb0b0b0, vertexColors: true, roughness: 0.93, map: solid(k) ? null : tx(camoT(k), 1 / 34), normalMap: tx(weaveTex, 1 / 2.6), normalScale: new THREE.Vector2(0.75, 0.75), side: THREE.DoubleSide });
+  m.onBeforeCompile = s => { s.vertexShader = "varying vec3 vGP;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vGP = position;"); s.fragmentShader = CLOTH_GLSL_F + "varying vec3 vGP;\n" + s.fragmentShader.replace("varying vec3 vBind;", "").replace("#include <color_fragment>", `#include <color_fragment>
+   { float a = clN(vGP * 0.45), b = clN(vGP * 2.3); diffuseColor.rgb *= 0.93 + 0.12 * a + 0.05 * (b - 0.5); float e = smoothstep(0.7, 1.0, a * 0.65 + b * 0.45); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.8 + vec3(0.05, 0.043, 0.03), e * 0.35); }`); }; m.customProgramCacheKey = () => "okgear"; return m; });
+OK.hardM = () => solMat("okh", () => { const g = hqGrain(); return new THREE.MeshStandardMaterial({ color: 0x55565a, vertexColors: true, roughness: 0.8, roughnessMap: tx(g, 1 / 8), bumpMap: tx(g, 1 / 8), bumpScale: 0.12, metalness: 0.08, side: THREE.DoubleSide }); });
+OK.xM = () => solMat("okx", () => new THREE.MeshStandardMaterial({ color: 0x8c8c8c, vertexColors: true, roughness: 0.6, metalness: 0.15, bumpMap: tx(hqGrain(), 1 / 10), bumpScale: 0.1, side: THREE.DoubleSide }));
+OK.lensM = () => solMat("okl", () => new THREE.MeshPhysicalMaterial({ color: 0x06140f, roughness: 0.05, metalness: 0.4, clearcoat: 1, emissive: 0x04140c, emissiveIntensity: 0.6 }));
+// combat shirt: camo sleeves, plain stretch knit under the carrier
+OK.shirtM = (k, plain) => solMat("oks" + k + plain, () => { const m = clothMat({ color: solid(k) ? OK.camo[k].col : 0xa6a6a6, map: solid(k) ? fabricNoise : tx(camoT(k), 2.7) }), c = new THREE.Color(plain), f0 = m.onBeforeCompile; m.onBeforeCompile = s => { f0(s); s.uniforms.uPl = { value: c }; s.fragmentShader = "uniform vec3 uPl;\n" + s.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
+   { float e = abs(vBind.x) - (vBind.y > 140.0 ? 17.5 - (vBind.y - 140.0) * 0.62 : 17.5 + (140.0 - vBind.y) * 0.16); float seam = smoothstep(0.35, 0.1, abs(e)); vec3 kn = uPl * (0.86 + 0.14 * sin(vBind.x * 9.0) * sin(vBind.y * 9.0)); diffuseColor.rgb = mix(kn, diffuseColor.rgb, step(0.0, e)); diffuseColor.rgb *= 1.0 - 0.45 * seam; }`); }; m.customProgramCacheKey = () => "okshirt"; return m; });
+OK.pantM = k => solMat("okp" + k, () => clothMat({ color: solid(k) ? OK.camo[k].col : 0xa6a6a6, map: solid(k) ? fabricNoise : tx(camoT(k), 2.9) }));
+OK.pocketM = k => solMat("okpk" + k, () => { const m = OK.pantM(k).clone(); m.vertexColors = true; m.map = tx(solid(k) ? fabricNoise : camoT(k), solid(k) ? 5 : 4.4); m.side = 2; return m; });
+const skull = () => cached("oksk", () => { const N = 512, c = document.createElement("canvas"); c.width = c.height = N; const g = c.getContext("2d"); g.clearRect(0, 0, N, N); g.fillStyle = "#c9c7be"; const S = N / 24, X = x => N / 2 + x * S, Y = y => N - (y - 160) * S; const poly = a => { g.beginPath(); a.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.closePath(); g.fill(); };
+    for (const s of [-1, 1]) { poly([[s * 8.4, 175.6], [s * 3.2, 175.2], [s * 1.6, 172.3], [s * 3.4, 170.9], [s * 5.2, 171.2], [s * 7.6, 172.8]]); poly([[s * 7.4, 171.6], [s * 6.2, 170.4], [s * 5.6, 166.4], [s * 3.8, 163.6], [s * 5.4, 164.2], [s * 7.2, 167.6]]); for (let i = 0; i < 4; i++) { const x = s * (0.75 + i * 1.32), h = 1.75 - i * 0.22; g.beginPath(); g.roundRect(X(x) - 0.52 * S, Y(170.3 - i * 0.05), 1.04 * S, h * S, 7); g.fill(); g.beginPath(); g.roundRect(X(x) - 0.5 * S, Y(168.0), 1.0 * S, (h - 0.1) * S, 7); g.fill(); } } poly([[-3.4, 165.6], [3.4, 165.6], [2.4, 163.2], [-2.4, 163.2]]);
+    g.globalCompositeOperation = "destination-out"; for (const s of [-1, 1]) { g.beginPath(); g.ellipse(X(s * 0.75), Y(173.2), 0.62 * S, 1.3 * S, s * 0.25, 0, 7); g.fill(); } const d = g.getImageData(0, 0, N, N); for (let i = 0; i < N * N; i++) { const n = fbm((i % N) / 14, (i / N | 0) / 14, 3, 64); if (d.data[i * 4 + 3]) d.data[i * 4 + 3] = cl(255 * (0.55 + 0.45 * smooth((n - 0.3) * 4)), 0, 240); } g.putImageData(d, 0, 0); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; });
+OK.maskM = (k, sk) => solMat("okm" + k + sk, () => { const m = new THREE.MeshStandardMaterial({ color: solid(k) ? OK.camo[k].col : 0xa0a0a0, roughness: 0.95, map: tx(solid(k) ? fabricNoise : camoT(k), solid(k) ? 1 / 12 : 1 / 26), normalMap: tx(weaveTex, 1 / 3), normalScale: new THREE.Vector2(0.45, 0.45), side: THREE.DoubleSide }); m.onBeforeCompile = s => { s.uniforms.uSk = { value: sk ? skull() : null }; s.vertexShader = "varying vec3 vMP;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vMP = position;"); s.fragmentShader = "varying vec3 vMP; uniform sampler2D uSk;\n" + s.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
+   if (vMP.z > 0.0) { ${SLOT} if (slot < 1.0) discard; diffuseColor.rgb *= 0.5 + 0.5 * smoothstep(1.0, 1.35, slot) + 0.35 * smoothstep(1.35, 1.5, slot) * smoothstep(1.75, 1.6, slot); ${sk ? "vec4 q = texture2D(uSk, vec2(vMP.x / 24.0 + 0.5, (vMP.y - 160.0) / 24.0)); diffuseColor.rgb = mix(diffuseColor.rgb, q.rgb * 0.62, q.a * smoothstep(0.5, 3.0, vMP.z));" : ""} }
+   float jaw = smoothstep(3.0, 9.0, vMP.z); diffuseColor.rgb *= 1.0 - 0.14 * jaw * smoothstep(0.5, 0.0, abs(vMP.x) * 2.0);`); }; m.customProgramCacheKey = () => "okmask" + (sk ? 1 : 0); return m; });
+// ---- ambient shade: which way is blocked, from a coarse grid of everything he wears
+OK.shade = (bs, solids) => { const c = 0.9, S = new Set(), K = (x, y, z) => Math.floor(x / c) + 400 + (Math.floor(y / c) + 400) * 1000 + (Math.floor(z / c) + 400) * 1e6, a = V(), b = V(), d = V(), tri = (p, q, r) => { const n = Math.min(24, Math.ceil(Math.max(p.distanceTo(q), q.distanceTo(r), r.distanceTo(p)) / c * 1.3) || 1); for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) { const u = i / n, v = j / n, w = 1 - u - v; S.add(K(p.x * w + q.x * u + r.x * v, p.y * w + q.y * u + r.y * v, p.z * w + q.z * u + r.z * v)); } };
+  for (const x of bs) for (let t = 0; t < x.I.length; t += 3) tri(a.fromArray(x.P, x.I[t] * 3), b.fromArray(x.P, x.I[t + 1] * 3), d.fromArray(x.P, x.I[t + 2] * 3)); for (const T of solids) for (const t of T) tri(t.a, t.b, t.c);
+  const D = []; for (let i = 0; i < 26; i++) { const y = 1 - (i + 0.5) / 13, t = i * 2.39996, r = Math.sqrt(1 - y * y); D.push([Math.cos(t) * r, y, Math.sin(t) * r]); } for (const x of bs) for (let i = 0; i < x.P.length; i += 3) { let o = 0, w = 0; const nx = x.N[i], ny = x.N[i + 1], nz = x.N[i + 2]; for (const q of D) { const f = q[0] * nx + q[1] * ny + q[2] * nz; if (f < 0.15) continue; w += f; for (const r of [1.9, 3.2, 5]) if (S.has(K(x.P[i] + nx * 0.5 + q[0] * r, x.P[i + 1] + ny * 0.5 + q[1] * r, x.P[i + 2] + nz * 0.5 + q[2] * r))) { o += f * (1 - r / 9); break; } } const k = 1 - 0.72 * Math.min(1, o / (w || 1) * 1.15); x.C[i] *= k; x.C[i + 1] *= k; x.C[i + 2] *= k; } };
+// each piece takes the bones of the soldier's own nearest surface; the belt sits on the pelvis
+const BONES = n => SBN[n], ARMB = new Set(SB.map((n, i) => /^(upperarm|lowerarm|hand|index|middle|pinky|ring|thumb)/.test(n) ? i : -1).filter(i => i >= 0));
+const near = {}; const field = nm => { if (near[nm]) return near[nm]; const C = 6, G = new Map(), A = SOL_GEO[nm], p = A.attributes.position, si = A.attributes.skinIndex, sw = A.attributes.skinWeight; for (let i = 0; i < p.count; i++) { let a = 0; for (let q = 0; q < 4; q++) if (ARMB.has(si.getComponent(i, q))) a += sw.getComponent(i, q); if (a > 0.55) continue; const k = [p.getX(i), p.getY(i), p.getZ(i)].map(v => Math.floor(v / C)).join(); (G.get(k) || G.set(k, []).get(k)).push(i); } return near[nm] = { C, G, p, si, sw }; };
+function weigh(b, src) { const n = b.P.length / 3, I = new Uint16Array(n * 4), W = new Float32Array(n * 4); if (src === "pelvis" || src === "head") { for (let i = 0; i < n; i++) { I[i * 4] = SBN[src]; W[i * 4] = 1; } return [I, W]; }
+  const { C, G, p, si, sw } = field(src), side = src !== "shirt", memo = new Map(); for (let i = 0; i < n; i++) { const x = b.P[i * 3], y = b.P[i * 3 + 1], z = b.P[i * 3 + 2], K = Math.round(x * 1.4) + "," + Math.round(y * 1.4) + "," + Math.round(z * 1.4); let r = memo.get(K);
+    if (!r) { let L = []; for (let R = 1; R < 7 && L.length < 5; R++) { L = []; const a = Math.floor(x / C), c = Math.floor(y / C), e = Math.floor(z / C); for (let u = -R; u <= R; u++) for (let v = -R; v <= R; v++) for (let w = -R; w <= R; w++) { const l = G.get((a + u) + "," + (c + v) + "," + (e + w)); if (l) for (const j of l) if (!side || p.getX(j) * x >= 0) L.push([(p.getX(j) - x) ** 2 + (p.getY(j) - y) ** 2 + (p.getZ(j) - z) ** 2, j]); } }
+      L.sort((a, b) => a[0] - b[0]); const ac = new Map(); for (const [d, j] of L.slice(0, 6)) for (let q = 0; q < 4; q++) { const w = sw.getComponent(j, q), k = si.getComponent(j, q); if (w > 0 && !ARMB.has(k)) ac.set(k, (ac.get(k) || 0) + w / (d + 4)); } const T = [...ac].sort((a, b) => b[1] - a[1]).slice(0, 4), s = T.reduce((a, t) => a + t[1], 0) || 1; r = T.map(t => [t[0], t[1] / s]); if (!r.length) r = [[SBN.spine_02, 1]]; memo.set(K, r); }
+    r.forEach(([k, w], q) => { I[i * 4 + q] = k; W[i * 4 + q] = w; }); } return [I, W]; }
+// several builders into one skinned geometry; col = what the shade in the vertices is multiplied with
+function join(L) { let n = 0, m = 0; for (const l of L) { n += l.b.P.length / 3; m += l.b.I.length; } const P = new Float32Array(n * 3), N = new Float32Array(n * 3), U = new Float32Array(n * 2), C = new Float32Array(n * 3), SI = new Uint16Array(n * 4), SW = new Float32Array(n * 4), I = new Uint32Array(m); let v = 0, t = 0;
+  for (const l of L) { const b = l.b, k = b.P.length / 3, [a, w] = weigh(b, l.src); P.set(b.P, v * 3); N.set(b.N, v * 3); U.set(b.U, v * 2); SI.set(a, v * 4); SW.set(w, v * 4); const c = l.col !== undefined ? new THREE.Color(l.col).toArray() : [1, 1, 1]; for (let i = 0; i < k * 3; i++) C[v * 3 + i] = b.C[i] * c[i % 3]; for (let i = 0; i < b.I.length; i++) I[t++] = b.I[i] + v; v += k; }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(P, 3)); g.setAttribute("normal", new THREE.BufferAttribute(N, 3)); g.setAttribute("uv", new THREE.BufferAttribute(U, 2)); g.setAttribute("color", new THREE.BufferAttribute(C, 3)); g.setAttribute("skinIndex", new THREE.BufferAttribute(SI, 4)); g.setAttribute("skinWeight", new THREE.BufferAttribute(SW, 4)); g.setIndex(new THREE.BufferAttribute(I, 1)); g.computeBoundingSphere(); return g; }
+const weld2 = (a, b) => { const g = new THREE.BufferGeometry(), n = a.attributes.position.count; for (const k in a.attributes) { const x = a.attributes[k], y = b.attributes[k], A = new x.array.constructor(x.array.length + y.array.length); A.set(x.array); A.set(y.array, x.array.length); g.setAttribute(k, new THREE.BufferAttribute(A, x.itemSize)); } const I = new Uint32Array(a.index.count + b.index.count); I.set(a.index.array); for (let i = 0; i < b.index.count; i++) I[a.index.count + i] = b.index.array[i] + n; g.setIndex(new THREE.BufferAttribute(I, 1)); g.computeBoundingSphere(); return g; };
+// field copy: corners closer together than c that face the same way become one
+const slim = (b, c) => { const M = new Map(), V = [], id = [], o = { P: [], N: [], U: [], C: [], I: [] }, n = b.P.length / 3; for (let i = 0; i < n; i++) { const nx = b.N[i * 3], ny = b.N[i * 3 + 1], nz = b.N[i * 3 + 2], ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz), f = ax > ay && ax > az ? nx > 0 ? 0 : 1 : ay > az ? ny > 0 ? 2 : 3 : nz > 0 ? 4 : 5, k = Math.round(b.P[i * 3] / c) + "," + Math.round(b.P[i * 3 + 1] / c) + "," + Math.round(b.P[i * 3 + 2] / c) + "," + f; let j = M.get(k); if (j === undefined) { j = V.length; M.set(k, j); V.push(new Float64Array(12)); } const a = V[j]; for (let q = 0; q < 3; q++) { a[q] += b.P[i * 3 + q]; a[3 + q] += b.N[i * 3 + q]; a[6 + q] += b.C[i * 3 + q]; } a[9] += b.U[i * 2]; a[10] += b.U[i * 2 + 1]; a[11]++; id[i] = j; }
+  for (const a of V) { const w = a[11], l = Math.hypot(a[3], a[4], a[5]) || 1; for (let q = 0; q < 3; q++) { o.P.push(a[q] / w); o.N.push(a[3 + q] / l); o.C.push(a[6 + q] / w); } o.U.push(a[9] / w, a[10] / w); }
+  const seen = new Set(); for (let t = 0; t < b.I.length; t += 3) { const x = id[b.I[t]], y = id[b.I[t + 1]], z = id[b.I[t + 2]]; if (x === y || y === z || x === z) continue; const k = Math.min(x, y, z) + "," + (x + y + z) + "," + Math.max(x, y, z); if (seen.has(k)) continue; seen.add(k); o.I.push(x, y, z); } return o; };
+const HC = 0x55565a, XC = 0x8c8c8c, KEEP = []; OK.geos = new Map();
+// the worn gear for one set-up, in three meshes: cloth, hard parts, trouser pockets
+OK.gear = (o, q) => { const k0 = [q, o.vest, o.mags, o.nades, o.side, o.open, o.belt0, o.knee].join(), key = k0 + o.boot + o.plain; let r = OK.geos.get(key); if (r) return r; DT = q; try { fitBody(); let B0 = OK.base; if (!B0) B0 = OK.base = new Map(); let z = B0.get(k0);
+  if (!z) { const A = [], v = o.vest !== 0 ? OK.vest(o) : null, b = o.belt0 !== 0 ? OK.belt(o) : null, l = OK.legs(o); if (v) A.push([v, "shirt"]); if (b) A.push([b, "pelvis"]); A.push([l, "pants"]);
+    OK.shade(A.flatMap(([s]) => Object.values(s)).filter(x => x.I.length), [OK.bodyT || (OK.bodyT = FIT_BODY.T), OK.pantsT || (OK.pantsT = tris(OK.pants().g))]); const g = [], h = []; for (const [s, src] of A) { if (s.g.I.length) g.push({ b: DT ? s.g : slim(s.g, 1.35), src }); for (const [k, c] of [["h", HC], ["k", HC], ["X", XC]]) if (s[k].I.length) h.push({ b: DT ? s[k] : slim(s[k], 1.0), src, col: c }); }
+    z = { g: g.length ? join(g) : null, h: h.length ? join(h) : null, c: join([{ b: l.c, src: "pants" }]) }; if (B0.size > 7) for (const k of B0.keys()) if (k[0] === "1") { B0.delete(k); break; } B0.set(k0, z); }
+  const bt = OK.boots(), co = OK.collar(o.vest), sm = join([{ b: bt.b, src: "boots", col: o.boot }, { b: bt.r, src: "boots", col: 0x1c1a18 }, { b: co.b, src: "shirt", col: o.plain }, { b: co.h, src: "shirt", col: HC }]); r = { g: z.g, h: z.h ? weld2(z.h, sm) : sm, c: z.c }; } finally { DT = 1; } OK.geos.set(key, r); if (q) { KEEP.push(key); if (KEEP.length > 6) { const k = KEEP.shift(), z = OK.geos.get(k); OK.geos.delete(k); z.h.dispose(); } } return r; };
+OK.nvgGeo = (up, q) => cached("okn" + up + q, () => { DT = q; try { const n = OK.nvg(up); OK.shade([n.h, n.X], []); const g = join([{ b: n.h, src: "head", col: HC }, { b: n.X, src: "head", col: XC }]); g.deleteAttribute("skinIndex"); g.deleteAttribute("skinWeight"); return { g, l: n.L.done() }; } finally { DT = 1; } });
+// the helmet for the field: near-by corners welded together (about a quarter of the triangles)
+OK.helmLite = () => cached("okhl", () => { const G = OK.helm(), P = G.attributes.position, N = G.attributes.normal, C = G.attributes.color, I = G.index.array, c = 1.5, out = [], V0 = [], g = new THREE.BufferGeometry(); for (const gr of G.groups) { const M = new Map(), st = out.length, seen = new Set(), at = v => { const k = Math.floor(P.getX(v) / c) + "," + Math.floor(P.getY(v) / c) + "," + Math.floor(P.getZ(v) / c); let i = M.get(k); if (i === undefined) { i = V0.length; M.set(k, i); V0.push([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]); } const a = V0[i]; a[0] += P.getX(v); a[1] += P.getY(v); a[2] += P.getZ(v); a[3] += N.getX(v); a[4] += N.getY(v); a[5] += N.getZ(v); a[6] += C.getX(v); a[7] += C.getY(v); a[8] += C.getZ(v); a[9]++; return i; };
+    for (let t = gr.start; t < gr.start + gr.count; t += 3) { const x = at(I[t]), y = at(I[t + 1]), z = at(I[t + 2]); if (x === y || y === z || x === z) continue; const k = [x, y, z].sort((a, b) => a - b).join(); if (seen.has(k)) continue; seen.add(k); out.push(x, y, z); } g.addGroup(st, out.length - st, gr.materialIndex); }
+  const F = (i, d) => new THREE.Float32BufferAttribute(V0.flatMap(a => [a[i] / d(a), a[i + 1] / d(a), a[i + 2] / d(a)]), 3); g.setAttribute("position", F(0, a => a[9])); g.setAttribute("normal", F(3, a => Math.hypot(a[3], a[4], a[5]) || 1)); g.setAttribute("color", F(6, a => a[9])); g.setAttribute("uv", new THREE.Float32BufferAttribute(V0.flatMap(a => [a[0] / a[9] / 30, a[1] / a[9] / 30]), 2)); g.setIndex(out); g.computeBoundingSphere(); return g; });
+OK.mixM = () => solMat("okmix", () => { const g = tx(hqGrain(), 1 / 8); return new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.82, roughnessMap: g, bumpMap: g, bumpScale: 0.12, metalness: 0.05, side: THREE.DoubleSide }); });
+OK.rig = () => OK._r || (OK._r = Object.assign({}, SOL_RIG, { geo: Object.assign({}, SOL_GEO, { pants: OK.pants().g, gloves: OK.armGeo().g, shirt: OK.armGeo().h }) }));
+OK.rigFP = () => OK._rf || (OK._rf = Object.assign({}, SOL_RIG, { geo: { shirt: plCutGeo(OK.armGeo().h, true), pants: plCutGeo(OK.pants().g, true), boots: SOL_GEO.boots } }));
+// o = what he wears; q = detail; fp = the body you see when you look down
+OK.kit = (o, q = 0, fp = false) => { const wear = (sol, g, m) => { const x = wearSkinned(sol, g, m); x.userData.armor = false; x.userData.ok = o.vest !== 0 ? 1 : 2; return x; };
+  const extra = sol => { const G = OK.gear(o, q), cut = g => fp ? g.userData.fp || (g.userData.fp = plCutGeo(g)) : g; if (G.g) wear(sol, cut(G.g), OK.gearM(o.gear)); wear(sol, cut(G.h), OK.mixM()).userData.ok = o.vest !== 0 ? 3 : 2; wear(sol, cut(G.c), OK.pocketM(o.uni)); if (o.patch && o.vest !== 0) wear(sol, OK.patchGeo(), solMat("flagM" + o.patch, () => new THREE.MeshStandardMaterial({ map: flagTex(o.patch), roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }))).castShadow = false; if (fp) return;
+    if (o.mask) wear(sol, OK.mask(), OK.maskM(o.mask, o.skull ? 1 : 0)).userData.ok = 0;
+    if (o.helm !== 0) { const cov = o.cover && !solid(o.cover) ? camoT(o.cover) : null, sh = cov ? "" : o.cover ? OK.camo[o.cover].col : o.shell || "#2a2c2e", mt = solMat("okhs" + (cov ? o.cover : sh), () => { const m = hqMakeMats(sh || "#2a2c2e"); if (cov) { m[0].color.set(0xb9b9b9); m[0].map = tx(cov, 2.2); } return m; });
+      addRigid(sol, q ? OK.helm() : OK.helmLite(), mt, "head", true); if (o.nvg !== 0) { const n = OK.nvgGeo(o.nvg !== "down", q); addRigid(sol, n.g, OK.mixM(), "head", true); addRigid(sol, n.l, OK.lensM(), "head", true).castShadow = false; } } };
+  const parts = { shirt: OK.shirtM(o.uni, o.plain), pants: OK.pantM(o.uni), boots: solMat("okbo" + o.boot, () => new THREE.MeshStandardMaterial({ color: o.boot, roughness: 0.85, normalMap: poreTex, normalScale: new THREE.Vector2(0.5, 0.5) })) }; if (!fp) { const gl = OK.gloveM(o.uni, o.glove || "#1a1a1b"); parts.head = [o.mask ? OK.skinM(o.skin ?? 1) : solSkin(SOL_SKINS[o.skin ?? 1], true), solEyes]; parts.gloves = [gl, gl]; }
+  return { rig: fp ? OK.rigFP() : OK.rig(), parts, skin: SOL_SKINS[o.skin ?? 1], extra }; };
+OK.patchGeo = () => cached("okpg", () => { const b = new B(); b.grid(4, 1, (u, v) => M((u * 2 - 1) * 2.9, 142.1 + v * 3.6, 2.42), 1, (u, v) => [u, v]); const g = join([{ b, src: "shirt" }]); return g; });
+// a hit on the gear: only the carrier itself stops a round (not the belt, pockets, knee pads or collar)
+OK.stops = (m, h) => { const k = m.userData.ok; if (!h.face || k === 2 || !k) return false; const y = m.geometry.attributes.position.getY(h.face.a); return y > 104 && (k === 1 || y < 145); };
+// ---- from the menu to the kit
+OK.fromLO = L => { const uni = L.opCamo, mk = L.opMask, V = L.opVest, match = c => c === "match" ? uni : c; return { uni, plain: OK.plain(uni), gear: match(L.opGear), mask: mk === "none" ? null : mk === "skullb" ? "black" : mk === "skullg" ? "wolf" : match(mk), skull: mk.startsWith("skull") ? 1 : 0, helm: L.opHelm === "none" ? 0 : 1, cover: L.opHelm === "none" ? null : match(L.opHelm), nvg: L.opNvg === "off" ? 0 : L.opNvg,
+  vest: V === "none" ? 0 : 1, mags: V === "open" || V === "full" ? 1 : 0, open: V === "open" ? 1 : 0, nades: V === "slick" || V === "none" ? 0 : 1, side: V === "slick" || V === "none" ? 0 : 1, belt0: L.opBelt === "off" ? 0 : 1, knee: L.opKnee === "off" ? 0 : 1, boot: { brown: "#30271d", black: "#141414", tan: "#6a573d" }[L.opBoot], glove: { black: "#1a1a1b", tan: "#6b5b42", green: "#3a3f2a" }[L.opGlove], skin: +L.skin || 0, patch: L.opPatch === "none" ? null : L.opPatch }; };
+OK.preset = i => { const p = OP_PRESETS[i]; return Object.assign({ opVest: "open", opBelt: "on", opNvg: "up", opKnee: "on", opBoot: "brown", opGlove: "black", opPatch: "none" }, p[1]); };
+OK.bot = i => OK.kit(OK.fromLO(Object.assign(OK.preset(i), { skin: String((Math.random() * SOL_SKINS.length) | 0), opVest: Math.random() < 0.6 ? "open" : "full", opNvg: Math.random() < 0.7 ? "up" : "off" })), 0);
+OK.skinM = i => solMat("okskin" + i, () => { const m = solSkin(SOL_SKINS[i], true).clone(); m.color.multiplyScalar(0.8); m.roughness = 0.6; m.onBeforeCompile = s => { s.vertexShader = "varying vec3 vMP;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vMP = position;"); s.fragmentShader = "varying vec3 vMP;\n" + s.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
+   if (vMP.y < 173.0) discard; if (vMP.z > 0.0) { ${SLOT} if (slot > 2.2) discard; diffuseColor.rgb *= 0.42 + 0.58 * smoothstep(1.0, 0.25, slot); vec2 q = vec2(abs(vMP.x) - 3.7, vMP.y - 177.7); float r = length(q * vec2(0.55, 1.0)); diffuseColor.rgb *= mix(vec3(0.52, 0.42, 0.38), vec3(1.0), smoothstep(0.7, 2.3, r)); }`); }; m.customProgramCacheKey = () => "okskin"; return m; });
+const HA = SOL_BWP[SBN.hand_l], EL = SOL_BWP[SBN.lowerarm_l], AX = EL.clone().sub(HA).normalize();
+OK.armGeo = () => { if (OK._a) return OK._a; const g = SOL_GEO.gloves.clone(), h = SOL_GEO.shirt.clone(), d = V(), q = V(), c = V(); for (const [G, f] of [[g, t => 1 + 0.16 * smooth((t - 2.2) / 0.9) + 0.05 * Math.sin(t * 2.2) * smooth((t - 3) / 2)], [h, t => t < 13 ? 0.86 + 0.14 * smooth((t - 3) / 10) : 1]]) { G.setAttribute("position", G.attributes.position.clone()); const p = G.attributes.position; for (let i = 0; i < p.count; i++) { q.fromBufferAttribute(p, i); const s = Math.sign(q.x) || 1; q.x *= s; const t = d.subVectors(q, HA).dot(AX); if (t < 1 || t > 25 || q.x < 28) continue; c.copy(HA).addScaledVector(AX, t); q.sub(c).multiplyScalar(f(t)).add(c); p.setXYZ(i, q.x * s, q.y, q.z); } weldN(G); } return OK._a = { g, h }; };
+OK.gloveM = (k, col) => solMat("okgl" + k + col, () => { const m = OK.pantM(k).clone(), f0 = OK.pantM(k).onBeforeCompile, c = new THREE.Color(col); m.normalMap = clothNrm; m.onBeforeCompile = s => { f0(s); s.uniforms.uGl2 = { value: c }; s.uniforms.uCm = { value: m.map }; s.fragmentShader = "uniform vec3 uGl2; uniform sampler2D uCm;\n" + s.fragmentShader.replace("#include <map_fragment>", `
+   { vec3 p = vec3(abs(vBind.x), vBind.yz); float t = dot(p - vec3(${HA.toArray().map(v => v.toFixed(3)).join()}), vec3(${AX.toArray().map(v => v.toFixed(4)).join()})); vec3 cm = diffuse * texture2D(uCm, vBind.xy / 80.0 + vBind.z * 0.02).rgb; float e = t - 2.6; diffuseColor.rgb = mix(uGl2, cm, step(0.0, e)) * (1.0 - 0.5 * smoothstep(0.5, 0.0, abs(e))); }`); }; m.customProgramCacheKey = () => "okglove"; return m; });
+})();
+
 // the soldier kit for a loadout. fp: the first-person copy (no head / arms / headgear; the vest cut below the collar)
-function loKit(L, fp) {
+function loKit(L, fp, fine) {
+  if (L.char === "oper") return OK.kit(OK.fromLO(L), fine ? 1 : 0, fp);
   if (L.char !== "soldier") return { rig: SWAT_RIG, parts: { swat: swatMats(L.swUni, L.gear) } };
   const skin = SOL_SKINS[+L.skin] || SOL_SKINS[0], [shirt, pants] = loUniform(L.uniform), mask = L.face === "mask";
   const boot = L.uniform === "desert" || L.uniform === "desdig" || (ARMY_CAMO[L.uniform] && ARMY_CAMO[L.uniform][4]) ? "#7a6146" : "#1b1a19";
@@ -13652,7 +13913,7 @@ const PL_SOL_RIG = Object.assign({}, SOL_RIG, { geo: { shirt: plCutGeo(SOL_GEO.s
 let LW = [WEAPONS[0], WEAPONS[1]];
 function applyLoadout(boot) {
   for (const s of [plSol, plShadow]) scene.remove(s.group);
-  if (LO.char === "soldier") {
+  if (LO.char !== "swat") {
     const k = loKit(LO, true); plSol = buildSoldier(k, false); k.extra(plSol);
     const ks = loKit(LO, false); plShadow = buildSoldier(ks, false); ks.extra(plShadow);
   } else {
@@ -13664,9 +13925,9 @@ function applyLoadout(boot) {
   plShadow.group.traverse(m => { if (m.isMesh) { m.userData.vis = m.material; m.material = Array.isArray(m.material) ? m.material.map(() => plBodyShadowMat) : plBodyShadowMat; m.castShadow = true; m.receiveShadow = false; } });
   scene.add(plSol.group, plShadow.group); plBody.sol = plSol;
   // first-person sleeves match the uniform (SWAT: black)
-  const su = LO.swUni, sl = LO.char === "soldier" ? loUniform(LO.uniform)[2] : su === "black" ? { color: "#2c2d31" } : su === "camo" ? { camo: CAMO.multicam }
+  const su = LO.swUni, sl = LO.char === "oper" ? (OK.solid(LO.opCamo) ? { color: LO.opCamo === "black" ? "#2c2d31" : OK.camo[LO.opCamo].col } : { tex: OK.tex(LO.opCamo) }) : LO.char === "soldier" ? loUniform(LO.uniform)[2] : su === "black" ? { color: "#2c2d31" } : su === "camo" ? { camo: CAMO.multicam }
     : su === "navy" ? { color: "#262d3d" } : su === "tan" ? { color: "#9c8862" } : loUniform(su)[2];
-  const map = sl.army ? armyCamoTex(sl.army) : sl.camo ? camoTex(sl.camo.cols, sl.camo.scale, sl.camo.key) : sl.tac ? tacCamo(sl.tac) : null;
+  const map = sl.tex ? sl.tex : sl.army ? armyCamoTex(sl.army) : sl.camo ? camoTex(sl.camo.cols, sl.camo.scale, sl.camo.key) : sl.tac ? tacCamo(sl.tac) : null;
   const rep = map && cached("fpSl" + map.uuid, () => { const t = map.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 4); t.needsUpdate = true; return t; });
   for (const m of [M.sleeve, ...FP_SLEEVES]) { m.map = map ? (m === M.sleeve ? map : rep) : (m === M.sleeve ? fabricNoise : null); m.color.set(map ? "#ffffff" : sl.color === "#232427" ? "#2c2d31" : sl.color); m.needsUpdate = true; }
   // guns
@@ -13730,7 +13991,7 @@ function loBuildPreview(keepGuns) {
     loScene.environment = scene.environment || GFX.env0; loScene.environmentIntensity = 0.6;
   }
   if (loPV.sol) loScene.remove(loPV.sol.group);
-  const k = loKit(LO, false); loPV.sol = buildSoldier(k, false); if (k.extra) k.extra(loPV.sol); loScene.add(loPV.sol.group);
+  const k = loKit(LO, false, true); loPV.sol = buildSoldier(k, false); if (k.extra) k.extra(loPV.sol); loScene.add(loPV.sol.group);
   if (keepGuns && loGun) return;
   loSwapGun("rifle"); loSwapGun("pistol");
 }
@@ -13853,7 +14114,7 @@ function loPose(dt) {
   // fingers: both closed on the rifle, the left one opens while it lets go / reaches, and they shift a little all the time
   const open = Math.max(regrip, smooth(clamp(kR * 1.6, 0, 1)), smooth(clamp(kP * 1.6, 0, 1)));
   const fid = Math.sin(t * 2.3) * 0.05 + Math.sin(t * 3.7 + 1) * 0.03;
-  solCurl(B.sol, 0.32 + fid, 0.32 + fid * 0.6, LO.char === "soldier" ? Q.cax : Q.caxS, Q.cflip);   // fingers loosely curled
+  solCurl(B.sol, 0.32 + fid, 0.32 + fid * 0.6, LO.char !== "swat" ? Q.cax : Q.caxS, Q.cflip);   // fingers loosely curled
   // the rifle: grip in the right hand
   B.get(P.RH, _lw).addScaledVector(B.hdir[1], Q.palm); const F = W2(Fl, new V3()), U = W2(Ul, new V3());
   placeGun(loGun, _lw, F, U, AK_GRIP);
@@ -13934,7 +14195,7 @@ const LO_TABS = { firearms: [["primary", "PRIMARY"], ["secondary", "SECONDARY"],
 const LO_TAB_ORDER = ["firearms", "gear", "attach"];
 let loTab = "firearms";
 const loSec = { firearms: "primary", gear: "armies", attach: "atR" };
-const LO_VIEW = { primary: ["rskin", "acol"], secondary: ["pskin"], melee: ["shCol"], grenades: ["gSel", "gFrag", "gRgo", "gFlash", "gSmoke"], armies: [], custom: ["char", "uniform", "swUni", "vest", "vcol", "helmet", "hcol", "gear", "face", "flag", "skin"], atR: ["rOpt", "rMuz", "rGrip", "rLas", "rLight"], atP: ["pOpt", "pMuz", "pLas", "pLight"], "": [] };
+const LO_VIEW = { primary: ["rskin", "acol"], secondary: ["pskin"], melee: ["shCol"], grenades: ["gSel", "gFrag", "gRgo", "gFlash", "gSmoke"], armies: [], custom: ["char", "opCamo", "opMask", "opHelm", "opNvg", "opVest", "opGear", "opPatch", "opBelt", "opKnee", "opBoot", "opGlove", "uniform", "swUni", "vest", "vcol", "helmet", "hcol", "gear", "face", "flag", "skin"], atR: ["rOpt", "rMuz", "rGrip", "rLas", "rLight"], atP: ["pOpt", "pMuz", "pLas", "pLight"], "": [] };
 const loVis = r => loRowOn(r) && (LO_VIEW[loSec[loTab]] || []).includes(r.k);
 const loWpn = id => WEAPONS.find(w => w.id === id);
 const loWpnSub = id => { const w = loWpn(id); return w ? (w.label.split(" · ")[1] || "") + " · " + w.cap + " RDS · " + (w.pump ? "PUMP" : w.auto ? "FULL AUTO" : "SEMI") : ""; };
@@ -13942,14 +14203,15 @@ const ICO = n => `<i class="ico" data-ico="${n}"></i>`;
 const GR_ICON = { frag: ICO("frag"), rgo: ICO("rgo"), flash: ICO("flash"), smoke: ICO("smoke") };
 function loCards() {
   const s = loSec[loTab], row = k => LO_ROWS.find(r => r.k === k);
-  if (s === "armies") return [{ id: "make", make: true, name: "MAKE YOUR OWN", icon: ICO("build") }, { id: "swat:black", name: "SWAT", thumb: true }, { id: "swat:camo", name: "SWAT CAMO", thumb: true },
+  if (s === "armies") return [{ id: "make", make: true, name: "MAKE YOUR OWN", icon: ICO("build") }, ...OP_PRESETS.map((p, i) => ({ id: "oper:" + i, name: p[0], thumb: true })), { id: "swat:black", name: "SWAT", thumb: true }, { id: "swat:camo", name: "SWAT CAMO", thumb: true },
     ...ARMY_PRESETS.map(p => ({ id: "army:" + p[0], name: p[1], thumb: true }))];
   if (s === "primary") return row("rifle").opts.map(o => ({ id: "rifle:" + o[0], name: o[1], sub: loWpnSub(o[0]), wide: true }));
   if (s === "secondary") return row("pistol").opts.map(o => ({ id: "pistol:" + o[0], name: o[1], sub: loWpnSub(o[0]), wide: true }));
   if (s === "melee") return row("melee").opts.map(o => ({ id: "melee:" + o[0], name: o[1], sub: o[0] === "none" ? "HANDS ONLY" : o[0] === "nr43" ? "SCOUT KNIFE · MELEE" : o[0] === "sh0" ? "NIJ IIIA · SOLID" : o[0] === "sh1" ? "NIJ IIIA · POLYCARBONATE WINDOW" : "NIJ IIIA · WINDOW + LED STROBES", wide: true }));
   return [];
 }
-const loCardOn = c => { const [k, v] = c.id.split(":"); if (k === "make") return LO.char === "soldier" && LO.army === "custom";
+const loOper = () => OP_PRESETS.findIndex((p, i) => Object.entries(OK.preset(i)).every(([k, v]) => LO[k] === v));
+const loCardOn = c => { const [k, v] = c.id.split(":"); if (k === "oper") return LO.char === "oper" && loOper() === +v; if (k === "make") return LO.char === "oper" ? loOper() < 0 : LO.char === "soldier" && LO.army === "custom";
   if (k === "army") return LO.char === "soldier" && LO.army === v; if (k === "swat") return LO.char === "swat" && LO.swUni === v; return LO[k] === v; };
 function loInfo() {
   const s = loSec[loTab];
@@ -13959,8 +14221,8 @@ function loInfo() {
   if (s === "melee" && String(LO.melee).startsWith("sh")) return "<b>" + LO_ROWS.find(r => r.k === "melee").opts.find(o => o[0] === LO.melee)[1] + "</b>Rides on your back. MELEE swings it to the front: it stops rounds, tap again to bash, hold to sling it." + (LO.melee === "sh2" ? " STROBE (B / Y) blinds them." : "");
   if (s === "melee") return LO.melee === "none" ? "<b>NO MELEE</b>Guns and grenades only." : "<b>NR-43 VISHNYA</b>Army scout knife. A quick slash up close: the KNIFE button, Z, or tap R3 on a controller.";
   if (s === "grenades") return "<b>GRENADES</b>Which one is ready first, and how many of each you carry.";
-  if (s === "armies") { const p = ARMY_PRESETS.find(q => q[0] === LO.army); return `<b>${LO.char === "swat" ? (LO.swUni === "camo" ? "SWAT CAMO" : "SWAT") : p ? p[1] : "YOUR OWN SOLDIER"}</b>Swipe the strip and tap a soldier to wear his gear.`; }
-  if (s === "custom") return "<b>MAKE YOUR OWN</b>Your soldier: character, uniform, vest, helmet and colours.";
+  if (s === "armies") { const p = ARMY_PRESETS.find(q => q[0] === LO.army); return `<b>${LO.char === "oper" ? (OP_PRESETS[loOper()] || ["YOUR OWN OPERATOR"])[0] : LO.char === "swat" ? (LO.swUni === "camo" ? "SWAT CAMO" : "SWAT") : p ? p[1] : "YOUR OWN SOLDIER"}</b>Swipe the strip and tap a soldier to wear his gear.`; }
+  if (s === "custom") return "<b>MAKE YOUR OWN</b>Pick a character, then every piece: uniform, mask, helmet, night vision, vest, colours.";
   return "";
 }
 let loStripKey = "";
@@ -13977,7 +14239,7 @@ function loDrawStrip() {
       const b = document.createElement("button"); b.className = "loCard" + (c.wide ? " wide" : "") + (c.make ? " make" : ""); b.dataset.id = c.id;
       b.innerHTML = (c.icon ? `<span class="ci">${c.icon}</span>` : "") + (c.wide ? `<span class="ct">${c.name}</span>` : "") + `<span class="cn">${c.wide ? "" : c.name}${c.sub ? `<span class="cs">${c.sub}</span>` : ""}</span>`;
       if (c.wide) b.style.background = "linear-gradient(160deg,#262626,#0c0c0c)";
-      if (c.thumb) { if (loThumbs[c.id]) b.style.backgroundImage = `url(${loThumbs[c.id]})`; else if (loThumbIO) loThumbIO.observe(b); else loThumbQ.add(c.id); }
+      if (c.thumb) { if (loThumbs[c.id]) { b.style.backgroundImage = `url(${loThumbs[c.id]})`; b.style.backgroundPosition = "center 8%"; } else if (loThumbIO) loThumbIO.observe(b); else loThumbQ.add(c.id); }
       b.addEventListener("click", () => loPickCard(c));
       el.appendChild(b);
     }
@@ -13987,8 +14249,9 @@ function loDrawStrip() {
 }
 function loPickCard(c) {
   const [k, v] = c.id.split(":"); loSel = -1;
-  if (k === "make") { loSec.gear = "custom"; LO.char = "soldier"; LO.army = "custom"; saveLO(); loBuildPreview(true); loSel = LO_ROWS.findIndex(loVis); loDraw(); return; }
+  if (k === "make") { loSec.gear = "custom"; if (LO.char === "swat") LO.char = "oper"; LO.army = "custom"; saveLO(); loBuildPreview(true); loSel = LO_ROWS.findIndex(loVis); loDraw(); return; }
   if (k === "army") { LO.char = "soldier"; loSet("army", v); }
+  else if (k === "oper") { LO.char = "oper"; LO.army = "custom"; Object.assign(LO, OK.preset(+v)); saveLO(); SFX.cloth && SFX.cloth(0.35); loBuildPreview(true); loDraw(); }
   else if (k === "swat") { LO.char = "swat"; LO.army = "custom"; LO.swUni = v; LO.gear = v === "camo" ? "tan" : "black"; saveLO(); SFX.cloth && SFX.cloth(0.35); loBuildPreview(true); loDraw(); }
   else loSet(k, v);
   const on = $("loStrip").querySelector(`.loCard[data-id="${c.id}"]`); if (on && on.scrollIntoView) on.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
@@ -13997,6 +14260,7 @@ function loPickCard(c) {
 function loPresetLO(id) {
   const L = Object.assign({}, LO), [k, v] = id.split(":");
   if (k === "army") { const p = ARMY_PRESETS.find(q => q[0] === v); L.char = "soldier"; L.army = v; L.uniform = p[2]; L.vcol = p[3]; L.gear = p[4]; L.helmet = p[5]; L.hcol = armyHelm(v); L.face = p[6]; if (L.vest === "none") L.vest = "v5"; }
+  else if (k === "oper") { L.char = "oper"; Object.assign(L, OK.preset(+v)); }
   else { L.char = "swat"; L.swUni = v; L.gear = v === "camo" ? "tan" : "black"; }
   return L;
 }
@@ -14016,7 +14280,7 @@ function loThumbTick() {
     const c2 = document.createElement("canvas"); c2.width = Math.round(W * pr); c2.height = Math.round(H * pr);
     c2.getContext("2d").drawImage(cv, 0, cv.height - c2.height, c2.width, c2.height, 0, 0, c2.width, c2.height);
     loThumbs[id] = c2.toDataURL("image/jpeg", 0.82);
-    const b = $("loStrip").querySelector(`.loCard[data-id="${id}"]`); if (b) b.style.backgroundImage = `url(${loThumbs[id]})`;
+    const b = $("loStrip").querySelector(`.loCard[data-id="${id}"]`); if (b) { b.style.backgroundImage = `url(${loThumbs[id]})`; b.style.backgroundPosition = "center 8%"; }
   } catch (e) { console.warn("thumb", id, e); }
   finally {
     LO = keepLO; loSpin = keepSpin; if (S) loScene.remove(S.group); keep.group.visible = true; dot.visible = true; loPV.sol = keep;
@@ -14037,7 +14301,7 @@ function loDraw() {
     box.appendChild(d);
   });
   loDrawStrip();
-  const ap = ARMY_PRESETS.find(q => q[0] === LO.army); $("loName").textContent = (LO.char === "soldier" ? "SOLDIER · " : "SWAT · ") + (ap ? ap[1] : "CUSTOM");
+  const ap = ARMY_PRESETS.find(q => q[0] === LO.army); $("loName").textContent = LO.char === "oper" ? "OPERATOR · " + (OP_PRESETS[loOper()] || ["CUSTOM"])[0].replace(" OPERATOR", "") : (LO.char === "soldier" ? "SOLDIER · " : "SWAT · ") + (ap ? ap[1] : "CUSTOM");
 }
 function loSetTab(t) { loTab = t; loFocusFirst(); SFX.cloth && SFX.cloth(0.25); loDraw(); }
 function loSetSec(s) { loSec[loTab] = s; loFocusFirst(); SFX.cloth && SFX.cloth(0.25); loDraw(); }
