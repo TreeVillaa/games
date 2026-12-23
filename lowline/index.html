@@ -2955,6 +2955,13 @@ const G_GROUND = 1, G_RAG = 2, G_KIN = 4, G_PLAYER = 8, G_PROP = 16;
 const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -GRAV, 0) });
 world.broadphase = new CANNON.SAPBroadphase(world);
 world.solver.iterations = 12; world.allowSleep = true;
+// what might touch: the round check as always, and then, for pieces of building and bodies (never the floor), whether their boxes come within 10 cm
+world.broadphase.intersectionTest = (a, b, p, q) => {
+  const A = a.position, C = b.position, x = A.x - C.x, y = A.y - C.y, z = A.z - C.z, r = a.boundingRadius + b.boundingRadius; if (x * x + y * y + z * z >= r * r) return;
+  if (r < 1e6) { if (a.aabbNeedsUpdate) a.updateAABB(); if (b.aabbNeedsUpdate) b.updateAABB(); const l = a.aabb.lowerBound, u = a.aabb.upperBound, m = b.aabb.lowerBound, v = b.aabb.upperBound;
+    if (l.x > v.x + 0.1 || m.x > u.x + 0.1 || l.y > v.y + 0.1 || m.y > u.y + 0.1 || l.z > v.z + 0.1 || m.z > u.z + 0.1) return; }
+  p.push(a); q.push(b);
+};
 world.defaultContactMaterial.friction = 0.75; world.defaultContactMaterial.restitution = 0;
 { const g = new CANNON.Body({ type: CANNON.Body.STATIC, shape: new CANNON.Plane(), collisionFilterGroup: G_GROUND, collisionFilterMask: G_RAG | G_PROP });
   g.quaternion.setFromEuler(-Math.PI / 2, 0, 0); world.addBody(g); }
@@ -8669,8 +8676,8 @@ class Rag {
     this.mus = JOINTS.map(([a, b]) => new Muscle(this.bodies[a], this.bodies[b]));
     this.balP = new Muscle(ANCHOR, this.bodies[B.PEL]); this.balC = new Muscle(ANCHOR, this.bodies[B.CH]);
     this.cons.push(...this.mus, this.balP, this.balC);
-    for (const b of this.bodies) world.addBody(b);
-    for (const c of this.cons) world.addConstraint(c);
+    this.inw = false; this.inWorld(true);
+    this.jon = false;
     this.dynamic = false; this.asleep = false; this.still = 0;
     // muscle state (filled every frame by the NPC's controller)
     this.rel = Array.from({ length: NJ }, (_, j) => this.q0[j].clone());   // target relative rotations
@@ -8694,10 +8701,11 @@ class Rag {
       if (body.sleepState === SLEEPING) body.wakeUp();
       body.aabbNeedsUpdate = true;
     }
-    this.dynamic = false; this.asleep = false;
+    this.dynamic = false; this.asleep = false; this.joints(false);
   }
   // switch to physics, carrying the animated motion (p0 -> p1 over dt)
   makeDynamic(p1, p0, dt) {
+    this.inWorld(true);
     if (!this.dynamic) {
       this.setKin(p1);
       for (let b = 0; b < NB; b++) {
@@ -8713,8 +8721,8 @@ class Rag {
     }
     this.wake();
   }
-  wake() { this.asleep = false; this.still = 0; for (const b of this.bodies) if (b.sleepState === SLEEPING) b.wakeUp(); }
-  sleep() { this.asleep = true; for (const b of this.bodies) b.sleep(); }
+  wake() { if (this.dynamic) this.joints(true); this.asleep = false; this.still = 0; for (const b of this.bodies) if (b.sleepState === SLEEPING) b.wakeUp(); }
+  sleep() { this.joints(false); this.asleep = true; for (const b of this.bodies) b.sleep(); }
   onContact(body, e) {
     const o = e.body; if (!o || o.rag === this) return;
     const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
@@ -8769,7 +8777,9 @@ class Rag {
     const k = h / (pel.mass + ch.mass);
     for (const b of [pel, ch]) { b.velocity.x += fx * k; b.velocity.y += fy * k; b.velocity.z += fz * k; }
   }
-  dispose() { for (const c of this.cons) world.removeConstraint(c); for (const b of this.bodies) world.removeBody(b); }
+  joints(on) { if (on === this.jon) return; this.jon = on; for (const c of this.cons) if (on) world.addConstraint(c); else world.removeConstraint(c); }   // a standing or resting body has no use for them
+  dispose() { this.joints(false); this.inWorld(false); }
+  inWorld(on) { if (on === this.inw) return; this.inw = on; for (const b of this.bodies) if (on) world.addBody(b); else world.removeBody(b); }
 }
 // the support force runs every physics sub-step
 world.addEventListener("preStep", () => { for (const n of npcs) if (n.rag.dynamic && !n.rag.asleep && n.rag.sup > 0) n.rag.control(PHYS_DT); });
@@ -8845,9 +8855,14 @@ function gpFrames(n, kind, mirror, slow) {
   }
   return out;
 }
+const _physNear = [];
 function updateNPCs(dt) {
   playerBody.position.set(player.pos.x, player.pos.y - (state === "dead" && PVP.on ? 60 : 0), player.pos.z); playerBody.velocity.set(player.vel.x, 0, player.vel.z);
   for (const n of npcs) n.pre(dt);
+  {   // someone standing only takes part when something that moves is close enough to bump into them
+    const M = _physNear; M.length = 0; for (const n of npcs) if (n.rag.dynamic && !n.rag.asleep) M.push(n.rag.bodies[B.PEL].position); for (const l of looseGuns) if (l.b && l.b.sleepState !== SLEEPING) M.push(l.b.position); for (const c of crates) if (c.b.sleepState !== SLEEPING) M.push(c.b.position);
+    for (const n of npcs) if (!n.rag.dynamic) { const c = n.rag.bodies[B.PEL].position; let k = false; for (const m of M) if (Math.abs(m.x - c.x) < 4 && Math.abs(m.z - c.z) < 4) { k = true; break; } n.rag.inWorld(k); }
+  }
   if (dt > 0 && (npcs.some(n => n.mode === "phys" && !n.rag.asleep) || cratesAwake() || looseAwake() || Math.hypot(player.vel.x, player.vel.z) > 0.2 && crates.some(c => c.b.position.distanceTo(playerBody.position) < 1.5))) { world.step(PHYS_DT, dt, Math.min(8, Math.ceil(dt / PHYS_DT) + 1)); syncCrates(); syncLoose(); }
   for (const n of npcs) n.post(dt);
 }
