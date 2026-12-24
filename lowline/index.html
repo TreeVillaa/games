@@ -13513,12 +13513,13 @@ function xgMat(k) {
   const V2 = v => new THREE.Vector2(v, v), t = xgMat.t, D = {
     steel: { color: 0x2a2c2f, roughness: 0.5, metalness: 0.62, normalMap: NRM_GRAIN, normalScale: V2(0.08), clearcoat: 0.15, clearcoatRoughness: 0.45 }, park: { color: 0x2c2d2c, roughness: 0.78, metalness: 0.45, normalMap: NRM_STIPPLE, normalScale: V2(0.12) },
     blue: { color: 0x262c38, roughness: 0.26, metalness: 0.9, normalMap: NRM_GRAIN, normalScale: V2(0.04), clearcoat: 0.45, clearcoatRoughness: 0.16 }, inox: { color: 0xb4b5b4, roughness: 0.34, metalness: 0.92, normalMap: NRM_GRAIN, normalScale: V2(0.06) },
+    pol: { color: 0xc6c8ca, roughness: 0.24, metalness: 0.66, normalMap: NRM_GRAIN, normalScale: V2(0.02) }, orange: { color: 0xd9641a, roughness: 0.5, metalness: 0, emissive: 0x3a1500 },
     bare: { color: 0x8d8d8a, roughness: 0.36, metalness: 0.9, normalMap: NRM_GRAIN, normalScale: V2(0.1) }, alloy: { color: 0x36383c, roughness: 0.64, metalness: 0.32, normalMap: NRM_GRAIN, normalScale: V2(0.12) },
     poly: { color: 0x27282a, roughness: 0.86, metalness: 0, normalMap: NRM_STIPPLE, normalScale: V2(0.4) }, tan: { color: 0x7d7058, roughness: 0.8, metalness: 0.04, normalMap: NRM_STIPPLE, normalScale: V2(0.18) }, green: { color: 0x3f4433, roughness: 0.82, metalness: 0, normalMap: NRM_STIPPLE, normalScale: V2(0.3) },
     bake: { color: 0x4e2013, roughness: 0.4, metalness: 0, normalMap: NRM_GRAIN, normalScale: V2(0.12), clearcoat: 0.3, clearcoatRoughness: 0.3 }, smoke: { color: 0x3d3a34, roughness: 0.3, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.2 },
     wood: { map: WALNUT, color: 0xb8a294, roughness: 0.52, metalness: 0, normalMap: WALNUT_N, normalScale: V2(0.5), clearcoat: 0.35, clearcoatRoughness: 0.35 }, rub: { color: 0x17181a, roughness: 0.95, metalness: 0, normalMap: NRM_STIPPLE, normalScale: V2(0.8) },
     hole: { color: 0x060607, roughness: 0.95, metalness: 0 }, brass: { color: 0xb98b3c, roughness: 0.3, metalness: 0.9 }, white: { color: 0xe9e7dc, roughness: 0.6, metalness: 0, emissive: 0x77756c, emissiveIntensity: 0.4 }, red: { color: 0xb3261b, roughness: 0.5, metalness: 0 }, glass: { color: 0x1b2a4a, roughness: 0.06, metalness: 0.6, clearcoat: 1 } }[k];
-  const m = new THREE.MeshPhysicalMaterial(Object.assign({ map: k === "white" || k === "red" || k === "glass" || k === "hole" ? null : t, vertexColors: true }, D)); if (k !== "smoke" && D.roughness > 0.45 && k !== "hole") m.roughnessMap = ROUGH_VAR; if (k === "wood") m.userData.wood = true;
+  const m = new THREE.MeshPhysicalMaterial(Object.assign({ map: k === "white" || k === "orange" || k === "red" || k === "glass" || k === "hole" ? null : t, vertexColors: true }, D)); if (k !== "smoke" && D.roughness > 0.45 && k !== "hole") m.roughnessMap = ROUGH_VAR; if (k === "wood") m.userData.wood = true;
   return XG_M[k] = m;
 }
 const XG_EDGE = { steel: 2.1, park: 1.9, blue: 1.7, alloy: 1.8, inox: 1.12, bare: 1.15, poly: 1.3, rub: 1.1, tan: 1.14, green: 1.18, bake: 1.2, wood: 1.12 };
@@ -13529,7 +13530,7 @@ function xgShape(P, C = THREE.Shape) {   // corners [x, y, radius]
 }
 // ---- the finish: every gun gets its own paint map, worked out from its shape. Both sides are drawn as a height map; hollows and joints go dark,
 // proud edges wear through to metal, panel lines are cut in, and there's a little dust and handling on top
-const XG_FIN = { steel: [5, 1], park: [4.5, 0.8], blue: [6, 0.9], alloy: [4.5, 0.75], inox: [1.7, 0.4], poly: [3.8, 0.4], rub: [3.5, 0.05], tan: [2, 0.4], green: [2.4, 0.4], bake: [2.4, 0.35], wood: [2.2, 0.3], smoke: [2.4, 0.2], bare: [1.8, 0.3] };   // [headroom over the base colour, how easily it wears]
+const XG_FIN = { steel: [5, 1], park: [4.5, 0.8], blue: [6, 0.9], alloy: [4.5, 0.75], inox: [1.7, 0.4], poly: [3.8, 0.4], rub: [3.5, 0.05], tan: [2, 0.4], green: [2.4, 0.4], bake: [2.4, 0.35], wood: [2.2, 0.3], smoke: [2.4, 0.2], bare: [1.8, 0.3], pol: [1.35, 0.12] };   // [headroom over the base colour, how easily it wears]
 const XG_LIN = (() => { const t = new Uint8Array(1025); for (let i = 0; i <= 1024; i++) { const v = i / 1024; t[i] = 255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055); } return t; })(), XG_LRU = [];
 function xgBlur(h, W, H, r) { const o = new Float32Array(W * H), t = new Float32Array(W * H), k = 1 / (2 * r + 1);
   for (let y = 0; y < H; y++) { let s = 0, b = y * W; for (let i = -r; i <= r; i++) s += h[b + Math.min(W - 1, Math.max(0, i))]; for (let x = 0; x < W; x++) { t[b + x] = s * k; s += h[b + Math.min(W - 1, x + r + 1)] - h[b + Math.max(0, x - r)]; } }
@@ -13626,6 +13627,50 @@ class XGB {   // collects triangles by part and material
     for (const [s, x, y, z, h, c, p] of this.q.text || []) { const cv = document.createElement("canvas"), g = cv.getContext("2d"); g.font = "600 44px Arial"; const w = Math.ceil(g.measureText(s).width) + 8; cv.width = w; cv.height = 56; g.font = "600 44px Arial"; g.fillStyle = c; g.textBaseline = "middle"; g.fillText(s, 4, 29); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
       const W = h * w / 56, q = new THREE.PlaneGeometry(W / 100, h / 100); q.rotateY(z > 0 ? Math.PI / 2 : -Math.PI / 2); q.translate(S[0] + z / 100, S[1] + y / 100, S[2] - x / 100); const m = new THREE.Mesh(q, new THREE.MeshStandardMaterial({ map: t, transparent: true, opacity: 0.75, depthWrite: false, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2 })); m.userData.txt = true; (out[p] || out.body).add(m); }
     return out; }
+}
+// ---- the big stainless .44: traced in picture units (u: 30 to the centimetre), then moved onto the hand
+{
+  const DX = 1.7, DY = 2.6, X = u => (585 - u) / 30 + DX, Y = v => (549 - v) / 30 + DY, T = P => P.map(p => [X(p[0]), Y(p[1]), (p[2] || 0) / 30]);
+  XG.anaconda = { k: "p", rev: 1, lock: false, n: "Colt Anaconda", cal: ".44 MAG", sh: "ANACONDA", cap: 6, lc: 28000, s: "de", r: 0.96, gap: 0.3, rec: 1.9, dmg: 1.8, rs: [X(642), Y(487)], fs: [X(42), Y(482)], muz: [X(18), Y(549)], build(B) {
+    const m = "pol", yb = Y(549), yc = Y(592), R = 2.2, x0 = X(612), x1 = X(467);
+    B.p = "body";
+    // barrel, vented rib, full underlug with the ejector rod lying in it
+    B.L(m, [[X(420), 0], [X(420), 0.93], [X(22), 0.9], [X(18), 0.8], [X(18), 0.62], [X(20.5), 0.56]], yb, 0, 40).bore(X(20.4), 0.56, yb); B.L("steel", [[X(19), 0.6], [X(19), 0.545], [X(30), 0.545]], yb, 0, 24);
+    B.S(m, T([[20, 530], [20, 497, 4], [78, 496], [405, 505], [420, 530]]), 0.44, { b: 0.07, h: [[50, 114, 509.5], [183, 247, 511.5], [315, 378, 513]].map(([a, b, y]) => T([[a, y - 4.2, 3], [b, y - 4.2, 3], [b, y + 4.4, 3], [a, y + 4.4, 3]])) });
+    for (let i = 0; i < 46; i++) { const u = 88 + i * 6.8; B.box("steel", X(u + 1.6), X(u), Y(496 + (u - 78) * 0.0275) - 0.05, Y(496 + (u - 78) * 0.0275) + 0.018, -0.33, 0.33, 0); }
+    B.X(m, [[-0.62, Y(609) + 0.55, 0.2], [-0.42, Y(609), 0.5], [0.42, Y(609), 0.5], [0.62, Y(609) + 0.55, 0.2], [0.68, Y(570), 0.1], [-0.68, Y(570), 0.1]], X(410), X(20), { b: 0.16 });
+    for (const s of [-1, 1]) { B.E("hole", T([[286, 578, 10], [410, 578], [410, 600], [286, 600, 10]]), s > 0 ? 0.5 : -0.665, s > 0 ? 0.665 : -0.5, { b: 0 }); } B.L("steel", [[X(410), 0.2], [X(332), 0.2]].reverse().reverse(), Y(589), 0, 18); for (const z of [-0.5, 0.5]) { B.L("steel", [[X(410), 0], [X(410), 0.17], [X(330), 0.17], [X(330), 0]], Y(589), z, 16); B.L("steel", [[X(330), 0], [X(330), 0.27], [X(320), 0.27], [X(319), 0.22], [X(315), 0.22], [X(314), 0.27], [X(305), 0.27], [X(304), 0.22], [X(301), 0.22], [X(300), 0.27], [X(292), 0.25], [X(291), 0]], Y(589), z, 18); }
+    // frame: top strap, window, the heavy crane housing in front, recoil shield behind
+    const frame = T([[405, 505], [560, 506], [645, 514, 14], [668, 548, 40], [695, 588, 50], [735, 610, 30], [785, 622, 14], [792, 655, 20], [745, 668, 20], [735, 712, 14], [665, 702, 4], [640, 694, 10], [512, 690, 6], [500, 699, 6], [420, 699, 4], [416, 652, 4], [405, 610, 4]]);
+    B.S(m, frame, 0.98, { b: 0.2, s: 4, h: [T([[463, 523, 4], [617, 523, 4], [617, 663, 5], [463, 663, 5]])] });
+    B.X(m, [[-0.98, Y(612), 0.2], [0.98, Y(612), 0.2], [1.12, Y(560), 0.7], [0.62, Y(505), 0.4], [-0.62, Y(505), 0.4], [-1.12, Y(560), 0.7]], X(461), X(403), { b: 0.1 });
+    B.X(m, [[-0.8, Y(698), 0.3], [0.8, Y(698), 0.3], [1.1, Y(660), 0.4], [1.12, Y(607), 0.2], [-1.12, Y(607), 0.2], [-1.1, Y(660), 0.4]], X(462), X(417), { b: 0.12 });
+    B.L(m, [[X(690), 0], [X(686), 0.9], [X(664), 1.25], [X(642), 1.6], [X(632), 1.86], [X(621), 1.92], [X(617.5), 1.88], [X(617.5), 0.2]], yc, 0, 44);
+    B.ln(T([[404, 540], [461, 540]]), 0.05).ln(T([[404, 556], [461, 556]]), 0.05).ln(T([[417, 611], [461, 611]]), 0.07).ln(T([[418, 636], [461, 636]]), 0.05).ln(T([[418, 648], [461, 648]]), 0.05).ln(T([[419, 672], [461, 672]]), 0.05).ln(T([[465, 666], [465, 698]]), 0.06).ln(T([[404, 506], [404, 610]]), 0.06).ln(T([[628, 672], [700, 676], [716, 640], [700, 612]]), 0.045, 1);
+    // latch, screws, rear sight, front ramp with the orange insert
+    B.E(m, T([[630, 580, 6], [648, 578, 8], [664, 584, 10], [676, 589, 6], [664, 599, 8], [646, 603, 8], [630, 599, 6]]), -1.72, -0.9, { b: 0.2, s: 4 }); for (const [u, v, r] of [[526, 684, 0.24], [704, 652, 0.19], [571, 514.5, 0.1]]) for (const s of [-1, 1]) { B.pin(m, X(u), Y(v), r, s > 0 ? 0.8 : -1.03, s > 0 ? 1.03 : -0.8, 20); B.E("hole", [[X(u) - r * 0.75, Y(v) - 0.05], [X(u) + r * 0.7, Y(v) + 0.02], [X(u) + r * 0.7, Y(v) + 0.07], [X(u) - r * 0.75, Y(v)]], s > 0 ? 1 : -1.036, s > 0 ? 1.036 : -1, { b: 0 }); }
+    B.S("steel", T([[556, 507], [566, 503, 4], [628, 500, 4], [632, 497], [652, 497, 4], [654, 512, 3], [640, 516], [556, 510]]), 0.5, { b: 0.05 }); for (const s of [-1, 1]) B.E("steel", T([[628, 500], [630, 487, 2], [650, 487, 4], [650, 500]]), s > 0 ? 0.17 : -0.66, s > 0 ? 0.66 : -0.17, { b: 0.04 }); B.box("steel", X(650), X(629), Y(500), Y(492.5), -0.3, 0.3, 0.02).pin("steel", X(640), Y(497), 0.17, 0.6, 0.86, 16);
+    B.S("steel", T([[22, 499], [24, 481, 2], [44, 482, 3], [78, 497]]), 0.17, { b: 0.03 }).E("orange", T([[31, 481.4], [48, 483.6], [68, 492], [40, 492]]), -0.176, 0.176, { b: 0.01 });
+    // the rounded trigger guard
+    const arc = (cx, cy, rx, ry, k) => Array.from({ length: 25 }, (_, i) => { const a = Math.PI * i / 24, c = Math.cos(a), s = Math.sin(a); return [cx + Math.sign(c) * Math.pow(Math.abs(c), k) * rx, cy + Math.pow(s, k) * ry]; });
+    B.S(m, T([[666, 688], ...arc(585, 728, 81, 73, 0.86), [500, 688]]), 0.55, { b: 0.17, s: 4, h: [T([[653, 702, 8], ...arc(585, 728, 69, 62, 0.88), [517, 702, 8]])] });
+    // rubber grip with finger grooves and a pebbled panel
+    B.S("rub", T([[727, 619, 8], [778, 624, 14], [794, 650, 20], [832, 706, 40], [884, 806, 80], [910, 900, 40], [913, 938, 16], [892, 954, 20], [840, 962, 40], [792, 952, 20], [755, 934, 9], [757, 912, 12], [733, 893, 9], [751, 866, 22], [723, 832, 9], [743, 800, 26], [722, 771, 18], [668, 766, 9], [665, 712, 18], [712, 700, 26], [727, 672, 26]]), 1.6, { b: 0.62, s: 6 });
+    let sr = 5; const rn = () => (sr = (sr * 16807) % 2147483647) / 2147483647, PG = [[742, 735], [800, 712], [836, 760], [872, 832], [888, 918], [800, 930], [764, 880], [756, 800]], inn = (u, v) => { let c = false; for (let i = 0, j = PG.length - 1; i < PG.length; j = i++) { const [a, b] = PG[i], [e, f] = PG[j]; if ((b > v) !== (f > v) && u < (e - a) * (v - b) / (f - b) + a) c = !c; } return c; };
+    for (let v = 712; v < 932; v += 5.2) for (let u = 738; u < 890; u += 5.6) { const a = u + (rn() - 0.5) * 4, b = v + (rn() - 0.5) * 4; if (inn(a, b)) B.ln([[X(a), Y(b)], [X(a + 2.2 * rn()), Y(b + 1.6 * rn())]], 0.045); }
+    B.pin("steel", X(842), Y(958), 0.01, -0.1, 0.1);
+    // hammer and trigger
+    B.p = "ham"; B.hamP = [X(690), Y(630)]; B.S(m, T([[650, 640], [648, 575, 8], [662, 556, 6], [680, 572, 10], [690, 556, 12], [702, 543, 10], [722, 541, 8], [738, 537, 3], [742, 543, 3], [728, 553, 8], [712, 556, 12], [710, 580, 16], [726, 604, 10], [726, 640]]), 0.36, { b: 0.09, s: 3 }); for (let i = 0; i < 5; i++) B.box("steel", X(735 - i * 4.4) , X(733 - i * 4.4), Y(540 + i * 0.7) - 0.02, Y(538 + i * 0.7) + 0.03, -0.34, 0.34, 0.01);
+    B.p = "trig"; B.S(m, T([[592, 690], [630, 690], [622, 718, 20], [607, 748, 30], [580, 773, 16], [558, 778, 3], [552, 772, 3], [574, 760, 14], [590, 738, 24], [596, 712, 14]]), 0.42, { b: 0.14, s: 4 });
+    // the cylinder: six round-ended flutes, notches, chambers, brass and the extractor star
+    B.p = "cyl"; B.cylC = yc; const n = 6, NA = 150, L = x1 - x0, xe = x0 + L * 0.36, XS = [0, 0.02, 0.05, 0.12, 0.2, 0.24, 0.27, 0.3, 0.33, 0.36, 0.4, 0.46, 0.55, 0.7, 0.85, 0.94, 0.965, 0.985, 1], rad = (a, x) => { const t = (x - x0) / L; let r = R - (t < 0.02 ? 0.09 * (1 - t / 0.02) : 0) - (t > 0.94 ? 0.2 * Math.pow((t - 0.94) / 0.06, 1.6) : 0); const da = (((a / TAU * n + 0.5) % 1) + 1) % 1 - 0.5, d = Math.hypot(da * TAU / n * R, Math.min(0, x - xe)) / 0.52; if (d < 1) r -= 0.4 * Math.pow(1 - d * d, 0.62); return r; }, V = [];
+    for (let i = 0; i < NA; i++) for (let j = 0; j < XS.length - 1; j++) { const a0 = i / NA * TAU, a1 = (i + 1) / NA * TAU, p = (a, t) => { const x = x0 + t * L, r = rad(a + Math.PI / 6, x); return [x, Math.cos(a) * r, Math.sin(a) * r]; }, A = p(a0, XS[j]), C = p(a1, XS[j]), D = p(a1, XS[j + 1]), F = p(a0, XS[j + 1]); V.push(...A, ...D, ...F, ...A, ...C, ...D); }
+    { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(V, 3)); B.add(m, g); } { const f = []; for (let i = 0; i < NA; i++) { const a0 = i / NA * TAU, a1 = (i + 1) / NA * TAU, q = (a, x, r) => [x, Math.cos(a) * r, Math.sin(a) * r], r0 = rad(a0 + Math.PI / 6, x1), r1 = rad(a1 + Math.PI / 6, x1), s0 = rad(a0 + Math.PI / 6, x0), s1 = rad(a1 + Math.PI / 6, x0); f.push(...[x1, 0, 0], ...q(a0, x1, r0), ...q(a1, x1, r1), ...[x0, 0, 0], ...q(a1, x0, s1), ...q(a0, x0, s0)); } const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(f, 3)); B.add(m, g); }
+    for (let i = 0; i < n; i++) { const a = i / n * TAU, y = Math.cos(a) * 1.43, z = Math.sin(a) * 1.43, h = 0.56; B.L("hole", [[x1 - 0.3, h], [x1 + 0.014, h], [x1 + 0.014, 0]], y, z, 22).L("brass", [[x0 - 0.13, 0], [x0 - 0.13, h + 0.04], [x0 - 0.02, h + 0.09], [x0 + 0.02, h + 0.09]], y, z, 22).L("bare", [[x0 - 0.145, 0], [x0 - 0.145, 0.24], [x0 - 0.12, 0.25]], y, z, 14).L("brass", [[x1 - 0.25, h - 0.03], [x1 - 0.2, 0.3], [x1 - 0.12, 0]], y, z, 16);
+      const c = a + 0.2, cy = Math.cos(c), cz = Math.sin(c), g = new THREE.BoxGeometry(0.42, 0.06, 0.34); g.translate(0, R - 0.012, 0); g.rotateX(c); g.translate(x0 + 0.72, 0, 0); B.add("hole", g); }
+    B.L("steel", [[x0 - 0.2, 0], [x0 - 0.2, 0.5], [x0, 0.62]], 0, 0, 12).L("bare", [[x1, 0.42], [x1 + 0.12, 0.42], [x1 + 0.12, 0.2], [x1 + 4.6, 0.2], [x1 + 4.6, 0]], 0, 0, 18);
+    B.p = "body"; B.text(".44 MAGNUM", X(212), Y(546), -0.925, 0.36, "#3a3a3a");
+  } };
 }
 // ---- long guns, on the AK's hands: trigger at x = -2, magazine at about x = 5, support hand at about x = 22
 const XG_L = (o, build) => ({ k: "r", gz: 0.03, gy: -0.027, hp: 0.041, zoom: 0.82, eye: 0.16, build, ...o });
@@ -13741,7 +13786,7 @@ function xgShot(B, semi) {   // tube-fed shotguns: bore 2.13 cm over the rifle l
 }
 // ---- putting the rack on the two arm rigs
 for (const id in XG) { const x = XG[id]; GUN_SND[id] = { ...GUN_SND[x.snd || x.s], seed: 5100000 + id.length * 9176 + id.charCodeAt(0) * 331 + id.charCodeAt(id.length - 1) * 7, seedK: 4001 + id.charCodeAt(1) * 13 }; REC_FOR[id] = REC_FOR[x.snd || x.s]; if (x.k === "r") REC_AKRL[id] = 1; }
-const XG_B = {}, XG_O = new V3(0, -0.0148, 0.0244), XG_KEEP = { hole: 1, brass: 1, white: 1, red: 1, glass: 1, bare: 1, rub: 1 };
+const XG_B = {}, XG_O = new V3(0, -0.0148, 0.0244), XG_KEEP = { hole: 1, brass: 1, white: 1, orange: 1, red: 1, glass: 1, bare: 1, rub: 1 };
 const xgOpt = k => Object.keys(XG).filter(id => XG[id].k === k).map(id => [id, XG[id].n.toUpperCase()]);
 const xgAds = (rs, fs, eye, y) => { const qa = new THREE.Quaternion().setFromUnitVectors(fs.clone().sub(rs).normalize(), new V3(0, 0, -1)); return { adsRot: new V3().setFromEuler(new THREE.Euler().setFromQuaternion(qa, "XYZ")), ads: new V3(0, y, -eye).sub(rs.clone().applyQuaternion(qa)) }; };
 const XG_PF = (() => {   // the Glock kit at rest: where the pistols' bore line, slide and trigger sit
@@ -13778,7 +13823,7 @@ const _xa = new V3(), _xb = new V3(), _xc = new V3(), _xq = new THREE.Quaternion
 function xgRevArm(K) {   // the kit reaches for the bottom of the grip: carry that hand over to the cylinder instead
   const R = XG_B[K.rev], N = K.N, rel = K.clip.name === "Reload" || K.clip.name === "ReloadEmpty", t = rel ? K.t : 0, L = xgLoader.get(); L.visible = false; if (!R || !R.crane) return;
   const op = rel ? smooth(clamp((t - 0.32) / 0.22, 0, 1)) * (1 - smooth(clamp((t - 1.66) / 0.2, 0, 1))) : 0; R.crane.rotation.z = op * 1.3; const w = rel ? smooth(clamp((t - 0.7) / 0.5, 0, 1)) * (1 - smooth(clamp((t - 1.6) / 0.35, 0, 1))) : 0;
-  if (w > 0) { const A = N.LeftArm, p = A.parent; R.cyl.updateWorldMatrix(true, false); N.LeftHand.updateWorldMatrix(true, false); R.cyl.getWorldPosition(_xa); K.gun.getWorldQuaternion(_xq); _xb.set(-0.035, -0.035, 0.085).applyQuaternion(_xq).add(_xa).sub(N.LeftHand.getWorldPosition(_xc)); p.updateWorldMatrix(true, false); _xa.setFromMatrixScale(p.matrixWorld); const q = p.getWorldQuaternion(new THREE.Quaternion()).invert(); A.position.addScaledVector(_xb.applyQuaternion(q).divideScalar(_xa.x || 1), w); }
+  if (w > 0) { const A = N.LeftArm, p = A.parent; R.cyl.updateWorldMatrix(true, false); N.Mag2_j.updateWorldMatrix(true, false); R.cyl.getWorldPosition(_xa); K.gun.getWorldQuaternion(_xq); _xb.set(-0.004, -0.012, 0.075).applyQuaternion(_xq).add(_xa).sub(N.Mag2_j.getWorldPosition(_xc)); p.updateWorldMatrix(true, false); _xa.setFromMatrixScale(p.matrixWorld); const q = p.getWorldQuaternion(new THREE.Quaternion()).invert(); A.position.addScaledVector(_xb.applyQuaternion(q).divideScalar(_xa.x || 1), w); }
   if (rel && t > 0.95 && t < 1.5) { R.cyl.updateWorldMatrix(true, false); const k = 1 - smooth(clamp((t - 1.12) / 0.32, 0, 1)); L.visible = true; _xa.set(0, 0, 0.055 + 0.035 * k).applyQuaternion(R.cyl.getWorldQuaternion(_xq)).add(R.cyl.getWorldPosition(_xb)); L.position.copy(vm.worldToLocal(_xa)); L.quaternion.copy(vm.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(_xq)); }
 }
 function xgDump() { const R = XG_B[cur.id]; if (!R || !R.cyl) return; R.cyl.updateWorldMatrix(true, false); const n = cur.cap; for (let i = 0; i < n; i++) { const c = casings[caseK]; caseK = (caseK + 1) % casings.length; const a = i / n * TAU; c.m.geometry = cur.caseGeo; c.m.material = brassMat; c.r = cur.caseR; c.snd = "ak"; R.cyl.localToWorld(c.m.position.set(Math.sin(a) * 0.012, Math.cos(a) * 0.012, 0.05)); R.cyl.getWorldQuaternion(c.m.quaternion); c.m.visible = true; c.rest = false; c.bounces = 0; c.v.set(rr(-0.4, 0.4), rr(-0.9, -0.3), rr(0.3, 0.9)).applyQuaternion(c.m.quaternion).add(player.vel); c.w.set(rr(-9, 9), rr(-6, 6), rr(-9, 9)); } }
@@ -16371,7 +16416,7 @@ function loGunModel0(id) {
   // pistols: copies of the real model of each one (the meshes the first-person view uses), brought into the pistol's own space
   // (muzzle -z, top +y, metres; the same frame as the NPC Glock, so it sits right in the holster too)
   if (XG[id] && XG[id].k === "p" || id === "lp9" || id === "g17" || id === "g19" || id === "m9" || id === "g2c" || id === "xd" || id === "mp443" || id === "de" || id === "p08") {
-    let root = G19K.node; while (root.parent) root = root.parent; root.updateMatrixWorld(true);
+    if (XG[id]) xgGet(id); let root = G19K.node; while (root.parent) root = root.parent; root.updateMatrixWorld(true);
     const off = G19K.node.children[0].position, rel = new THREE.Matrix4().makeTranslation(-off.x, -off.y, -off.z).multiply(new THREE.Matrix4().copy(G19K.node.matrixWorld).invert());
     const g = new THREE.Group();
     const notGun = x => { if (x.visible === false && id !== "g17") return true;   // (the G17's own meshes are hidden while another pistol is equipped)
