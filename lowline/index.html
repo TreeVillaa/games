@@ -2380,18 +2380,8 @@ function matchPose(off, eul) {
 // muzzle flash (fixed to the barrel, not the slide)
 const flash = new THREE.Group(); flash.position.set(0, 0.0049, -0.178); glock.gun.add(flash);
 const flashMats = [];
-{
-  const mk = (tex, c) => { const m = new THREE.MeshBasicMaterial({ map: tex, color: c, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: true }); flashMats.push(m); return m; };
-  const side = new THREE.PlaneGeometry(0.16, 0.055); side.translate(0.08, 0, 0); side.rotateY(Math.PI / 2);
-  const p1 = new THREE.Mesh(side, mk(flameTex, new THREE.Color().setRGB(4.5, 3.0, 1.6))); flash.add(p1);
-  const p2 = new THREE.Mesh(side, p1.material); p2.rotation.z = Math.PI / 2; flash.add(p2);
-  const front = new THREE.Mesh(new THREE.PlaneGeometry(0.075, 0.075), mk(starTex, new THREE.Color().setRGB(5, 3.4, 1.8))); front.position.z = -0.008; flash.add(front);
-  flash.userData.front = front;
-  const p3 = new THREE.Mesh(side, p1.material); p3.rotation.z = Math.PI / 4; flash.add(p3);
-  const p4 = new THREE.Mesh(side, p1.material); p4.rotation.z = -Math.PI / 4; flash.add(p4);
-}
 flash.visible = false;
-const flashLight = new THREE.PointLight(0xffa860, 0, 12, 2); scene.add(flashLight);
+const flashLight = new THREE.PointLight(0xffa860, 0, 17, 2); scene.add(flashLight);
 
 // ---------------------------------------------------------------- NPCs: humans + ragdolls
 const P = { H: 0, N: 1, LS: 2, RS: 3, LE: 4, RE: 5, LH: 6, RH: 7, LP: 8, RP: 9, LK: 10, RK: 11, LF: 12, RF: 13 };
@@ -4452,7 +4442,7 @@ function sqFireAt(n, t) {
   m.updateMatrixWorld(true); const o = new V3().copy(ak ? AK_MUZ : G_MUZ).applyMatrix4(m.matrixWorld);
   const dist = Math.hypot(t.pos.x - o.x, t.pos.z - o.z), d = new V3(t.pos.x + rr(-0.1, 0.1), (t.down ? 0.35 : 1.15) + rr(-0.2, 0.3), t.pos.z).sub(o).normalize(), sp = (ak ? 0.03 : 0.04) + dist * 0.0025;
   d.x += rr(-1, 1) * sp; d.y += rr(-1, 1) * sp * 0.7; d.z += rr(-1, 1) * sp; d.normalize();
-  fireballs.spawn(_v.copy(o).addScaledVector(d, 0.04), _w.copy(d).multiplyScalar(1.5), 0.06, 0.13, 0.04, 0.9, 0, 10);
+  kxOther(o, d);
   smoke.spawn(o, _w.copy(d).multiplyScalar(0.8), 0.04, 0.28, 1.0, 0.12, 0.25, 2.8);
   camera.getWorldPosition(_no); SFX.shotAt(ak ? 1 : 0, o.distanceTo(_no));
   const meshes = []; for (const q of npcs) if (q !== n && Math.hypot(q.pos.x - o.x, q.pos.z - o.z) < 40) q.root.traverse(x => { if (x.isMesh && x.userData.npc && !x.userData.decal) meshes.push(x); });
@@ -7167,7 +7157,7 @@ function pvFire(n, T, dist) {
   const tv = T.me ? Math.hypot(player.vel.x, player.vel.z) : T.n ? Math.hypot(T.n.walkV.x, T.n.walkV.z) : 0, mv = Math.hypot(n.walkV.x, n.walkV.z);
   const sp = (0.016 + dist * 0.0009 + mv * 0.006 + tv * 0.004 + (P.burst < 2 ? 0 : 0.004 * (6 - P.burst)) + (timeNow - P.reactT < 0.6 ? 0.03 : 0) + (P.armT > timeNow ? 0.02 : 0) + 0.006) / P.skill * (1 - 0.3 * (n.crK || 0));
   d.x += rr(-1, 1) * sp; d.y += rr(-1, 1) * sp * 0.7; d.z += rr(-1, 1) * sp; d.normalize();
-  fireballs.spawn(_v.copy(o).addScaledVector(d, 0.04), _w.copy(d).multiplyScalar(1.5), 0.06, 0.13, 0.04, 0.9, 0, 10);
+  kxOther(o, d);
   smoke.spawn(o, _w.copy(d).multiplyScalar(0.8), 0.04, 0.28, 1.0, 0.12, 0.25, 2.8);
   camera.getWorldPosition(_no); SFX.shotAt(ak ? 1 : 0, o.distanceTo(_no));
   pvHeard(o.x, o.z, P.E, 45);
@@ -10562,7 +10552,7 @@ function playerArmed() { return state !== "dead" && !W.holstered && W.holK < 0.5
 const _no = new V3(), _nd = new V3(), _nn = new V3();
 function npcShot(o, d, kind) {
   if (state === "dead") return;   // nobody keeps shooting a man who is down
-  fireballs.spawn(_v.copy(o).addScaledVector(d, 0.04), _w.copy(d).multiplyScalar(1.5), 0.06, 0.13, 0.04, 0.9, 0, 10);
+  kxOther(o, d);
   smoke.spawn(o, _w.copy(d).multiplyScalar(0.8), 0.04, 0.28, 1.0, 0.12, 0.25, 2.8);
   camera.getWorldPosition(_no); const dCam = o.distanceTo(_no);
   SFX.shotAt(kind, dCam);
@@ -10691,7 +10681,7 @@ function allyFire(n, t) {
   m.updateMatrixWorld(true); const o = new V3().copy(AK_MUZ).applyMatrix4(m.matrixWorld);
   const d = new V3(t.pos.x + rr(-0.08, 0.08), (t.down ? 0.35 : 1.2) + rr(-0.12, 0.18), t.pos.z).sub(o).normalize();
   d.x += rr(-1, 1) * 0.014; d.y += rr(-1, 1) * 0.01; d.z += rr(-1, 1) * 0.014; d.normalize();
-  fireballs.spawn(_v.copy(o).addScaledVector(d, 0.04), _w.copy(d).multiplyScalar(1.5), 0.06, 0.13, 0.04, 0.9, 0, 10);
+  kxOther(o, d);
   smoke.spawn(o, _w.copy(d).multiplyScalar(0.8), 0.04, 0.28, 1.0, 0.12, 0.25, 2.8);
   camera.getWorldPosition(_no); SFX.shotAt(1, o.distanceTo(_no));
   const meshes = []; for (const q of npcs) if (q !== n) q.root.traverse(x => { if (x.isMesh && x.userData.npc && !x.userData.decal) meshes.push(x); });
@@ -12237,6 +12227,123 @@ function disposeWounds(npc) {
 // where a wound is in the world right now (for the pool under a body that bled out)
 function woundWorld(w, out) { w.hm.getVertexPosition(w.vi, out); return out.applyMatrix4(w.hm.matrixWorld); }
 const _o = new V3(), _d = new V3(), _mz = new V3(), _ep = new V3(), _gq = new THREE.Quaternion();
+// ---- how each kind of gun kicks and flashes. Looks only: where the rounds go, the climb and the damage are the guns' own.
+// keep: how much of the shared recoil springs the gun still uses; rx/ry/rz (rad), y/z (m): the push of one shot; w: how fast it
+// takes hold; tau: how long it hangs before coming down; cz/cr: shove and roll of the chest camera; sh/shf: a short shake (rad, Hz)
+const KXP = {
+  p:   { keep: 0.45, rx: 0.075, ry: 0.012, rz: 0.03, y: 0.003, z: 0.01, w: 48, tau: 0.06, ze: 0.62, cz: 0.004, cr: 0.004, sh: 0, shf: 0, f: { R: 0.085, L: 0.13, W: 0.05, base: 0.34, n: [2, 4], lw: 0.32, ll: 0.5, up: 0, heat: 1, I: 14, dur: 0.036, smk: 2, c: 0xffb070 } },
+  de:  { keep: 0.2, rx: 0.27, ry: 0.035, rz: 0.055, y: 0.012, z: 0.045, w: 42, tau: 0.095, ze: 0.6, cz: 0.016, cr: 0.014, sh: 0.0065, shf: 15, f: { R: 0.16, L: 0.27, W: 0.095, base: 0.46, n: [3, 5], lw: 0.36, ll: 0.5, up: 0.35, heat: 1.15, I: 34, dur: 0.05, smk: 4, c: 0xffb878 } },
+  rev: { keep: 0.12, rx: 0.46, ry: 0.055, rz: 0.13, y: 0.022, z: 0.02, w: 26, tau: 0.165, ze: 0.74, cz: 0.012, cr: 0.022, sh: 0.0045, shf: 9, f: { R: 0.15, L: 0.34, W: 0.08, base: 0.56, n: [4, 7], lw: 0.2, ll: 0.38, up: 0, heat: 0.85, I: 36, dur: 0.055, smk: 5, c: 0xff9c50, gap: 1 } },
+  smg: { keep: 0.9, rx: 0.012, ry: 0.007, rz: 0.012, y: 0.0015, z: 0.007, w: 62, tau: 0.035, ze: 0.5, cz: 0.002, cr: 0.003, sh: 0, shf: 0, f: { R: 0.075, L: 0.1, W: 0.045, base: 0.36, n: [2, 4], lw: 0.3, ll: 0.42, up: 0, heat: 0.95, I: 11, dur: 0.03, smk: 1, c: 0xffb070 } },
+  ar:  { keep: 0.9, rx: 0.018, ry: 0.009, rz: 0.016, y: 0.002, z: 0.012, w: 60, tau: 0.042, ze: 0.52, cz: 0.004, cr: 0.004, sh: 0, shf: 0, f: { R: 0.12, L: 0.17, W: 0.055, base: 0.26, n: [4, 6], lw: 0.17, ll: 0.68, up: 0.3, heat: 1.1, I: 20, dur: 0.034, smk: 2, c: 0xffbe84 } },
+  ak:  { keep: 0.9, rx: 0.028, ry: 0.013, rz: 0.024, y: 0.003, z: 0.018, w: 52, tau: 0.055, ze: 0.55, cz: 0.006, cr: 0.006, sh: 0, shf: 0, f: { R: 0.14, L: 0.24, W: 0.085, base: 0.42, n: [2, 4], lw: 0.42, ll: 0.5, up: 0.25, heat: 0.88, I: 24, dur: 0.038, smk: 2, c: 0xffa560 } },
+  sn:  { keep: 0.85, rx: 0.07, ry: 0.012, rz: 0.03, y: 0.005, z: 0.045, w: 38, tau: 0.13, ze: 0.66, cz: 0.02, cr: 0.012, sh: 0, shf: 0, f: { R: 0.17, L: 0.3, W: 0.08, base: 0.34, n: [2, 2], lw: 0.36, ll: 0.62, side: 1, up: 0, heat: 1.1, I: 34, dur: 0.05, smk: 5, c: 0xffbe84 } },
+  sg:  { keep: 0.85, rx: 0.1, ry: 0.02, rz: 0.045, y: 0.008, z: 0.05, w: 34, tau: 0.12, ze: 0.64, cz: 0.02, cr: 0.015, sh: 0.005, shf: 12, f: { R: 0.19, L: 0.42, W: 0.14, base: 0.7, n: [3, 6], lw: 0.5, ll: 0.24, up: 0, heat: 0.8, I: 42, dur: 0.055, smk: 7, c: 0xff9a50 } }
+};
+const KX = { d: new Float64Array(7), x: new Float64Array(7), v: new Float64Array(7), P: KXP.p, st: 9, sA: 0, sB: 0, cock: 0, fresh: false, warm: 6, k: 1, f: KXP.p.f, sup: false, ot: 9, oI: 0 };   // rx ry rz y z | camera shove, roll
+function kxKind(w) { return KXP[w.id === "de" ? "de" : w.rev ? "rev" : w.pellets ? "sg" : w.scope ? "sn" : !w.rifle ? "p" : w.snd === 0 || w.id === "mp5" ? "smg" : /7\.62/.test(w.label) ? "ak" : "ar"]; }
+
+// the flash itself: drawn in a shader from a handful of random gas jets, so no two are alike
+const KXU = { uT: { value: 0 }, uI: { value: 0 }, uSeed: { value: 0 }, uHeat: { value: 1 }, uBase: { value: 0.4 }, uW: { value: 0.4 }, uJ: { value: Array.from({ length: 7 }, () => new THREE.Vector3(0, 0.3, 0)) } };
+const kxMat = mode => new THREE.ShaderMaterial({ uniforms: KXU, defines: { MODE: mode }, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
+  vertexShader: "varying vec2 vP; void main() { vP = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+  fragmentShader: `varying vec2 vP; uniform float uT, uI, uSeed, uHeat, uBase, uW; uniform vec3 uJ[7];
+    float h2(vec2 p) { p = fract(p * vec2(0.1031, 0.1130)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.13); }
+    float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
+    void main() { float I = 0.0; vec2 p = vP; vec2 s = vec2(uSeed * 37.0, uSeed * 91.0);
+    #if MODE == 0
+      float r = length(p), a = atan(p.y, p.x), R = uBase; vec2 q = p / max(r, 0.001);
+      for (int i = 0; i < 7; i++) { float d = acos(clamp(dot(q, vec2(cos(uJ[i].x), sin(uJ[i].x))), -1.0, 1.0)) / uJ[i].y; R = max(R, uBase * 0.7 + uJ[i].z * exp(-d * d)); }
+      float n = n2(p * 5.0 - q * uT * 3.0 + s) * 0.65 + n2(p * 13.0 - q * uT * 6.0 + s) * 0.35; R *= 0.62 + 0.62 * n;
+      I = pow(clamp(1.0 - r / R, 0.0, 1.0), 1.35) * (0.7 + 0.6 * n) + exp(-r * r * 55.0) * 0.8;
+    #elif MODE == 1
+      float u = p.x * 0.5 + 0.5, n = n2(vec2(u * 5.0 - uT * 4.0, p.y * 2.2) + s) * 0.6 + n2(vec2(u * 13.0 - uT * 8.0, p.y * 5.0) + s) * 0.4;
+      float w = (0.16 + uW * smoothstep(0.0, 0.35, u)) * pow(max(1.0 - u, 0.0), 0.6) * (0.55 + 0.8 * n);
+      I = pow(clamp(1.0 - abs(p.y) / max(w, 0.001), 0.0, 1.0), 1.2) * (0.5 + 0.8 * n) * smoothstep(1.0, 0.55, u + n * 0.25) + exp(-u * u * 90.0 - p.y * p.y * 14.0) * 0.6;
+    #else
+      float u = abs(p.x), n = n2(vec2(p.x * 4.0 - sign(p.x) * uT * 3.0, p.y * 2.5) + s);
+      I = pow(clamp(1.0 - abs(p.y) / (0.12 + 0.75 * u * (0.5 + n)), 0.0, 1.0), 1.3) * pow(max(1.0 - u, 0.0), 1.4) * (0.4 + n);
+    #endif
+      float t = clamp(I * uHeat * (1.0 - 0.45 * uT), 0.0, 1.4);
+      vec3 c = mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.5, 0.14), smoothstep(0.03, 0.35, t)); c = mix(c, vec3(1.0, 0.86, 0.6), smoothstep(0.35, 0.95, t));
+      gl_FragColor = vec4(c * t * t * 7.5 * uI + c * t * 0.7 * uI, 1.0); }` });
+const KXF = (() => {   // unit-sized pieces, scaled for each shot
+  const side = new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0).rotateY(Math.PI / 2), m0 = kxMat(0), m1 = kxMat(1), g = { front: new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m0), puff: new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m0), sides: [], gap: new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.07), kxMat(2)) };
+  for (let i = 0; i < 3; i++) { const q = new THREE.Mesh(side, m1), h = new THREE.Group(); h.rotation.z = i * Math.PI / 3; h.add(q); g.sides.push(q); flash.add(h); }
+  flash.add(g.front, g.puff); g.gap.visible = false; for (const o of [g.front, g.puff, g.gap, ...g.sides]) { o.frustumCulled = false; o.renderOrder = 3; } return g;
+})();
+// powder smoke: thin, grey, lit by the day (or the dark) around it and by the flash for a blink; it leaves fast, stops, curls and drifts off
+const kxSmoke = new SpritePool(44, puffTex, THREE.NormalBlending, new THREE.Color(0.7, 0.7, 0.7)), KX_WIND = new V3(), KX_AMB = new THREE.Color();
+function kxPuff(p, v, s0, s1, life, op, hot, buoy = 0.22, drag = 4.2) { const it = kxSmoke.spawn(p, v, s0, s1, life, op, buoy, drag); it.hot = hot; it.ph = rr(0, TAU); it.rot = rr(-1.1, 1.1); return it; }
+function kxShot(adsK, b) {   // b: the shared springs before this shot
+  const P = KX.P = kxKind(cur), f = KX.f = P.f, sup = KX.sup = attSup() || cur.id === "msr", A = ATT.cfg[cur.id], comp = !!(A && A.c && A.c.muz === "comp"), i7 = KXU.uJ.value;
+  rec.vz = b[0] + (rec.vz - b[0]) * P.keep; rec.vy = b[1] + (rec.vy - b[1]) * P.keep; rec.vrx = b[2] + (rec.vrx - b[2]) * P.keep; rec.vrz = b[3] + (rec.vrz - b[3]) * P.keep; rec.vry = b[4] + (rec.vry - b[4]) * P.keep;
+  const k = adsK * rr(0.92, 1.08), s = P === KXP.rev || P === KXP.de ? (Math.random() < 0.8 ? 1 : -0.5) : Math.random() < 0.5 ? -1 : 1, D = KX.d, add = (i, q, m) => { D[i] = clamp(D[i] * 0.45 + q, -m, m); };
+  add(0, P.rx * k, P.rx * 1.25); add(1, P.ry * k * rr(0.3, 1.2) * s, P.ry * 1.6); add(2, P.rz * k * rr(0.6, 1.2) * s, P.rz * 1.6); add(3, P.y * k, P.y * 1.4); add(4, P.z * k, P.z * 1.5); add(5, P.cz * rr(0.85, 1.1), P.cz * 1.5); add(6, P.cr * rr(0.6, 1.1) * (Math.random() < 0.5 ? -1 : 1), P.cr * 1.4);
+  KX.st = 0; KX.sA = P.sh * rr(0.8, 1.1); KX.sB = rr(-0.6, 0.6);
+  // this shot's flash
+  const big = rr(0.82, 1.2) * (sup ? 0.3 : comp ? 0.85 : 1), n = Math.round(rr(f.n[0], f.n[1])), a0 = rr(0, TAU);
+  for (let i = 0; i < 7; i++) { const on = i < n; let a = a0 + i / n * TAU + rr(-0.35, 0.35); if (f.side) a = (i % 2 ? Math.PI : 0) + rr(-0.25, 0.25); if (comp && i < 4) a = (i % 2 ? 1.0 : 2.14) + rr(-0.15, 0.15); else if (on && Math.random() < f.up) a = Math.PI / 2 + rr(-0.7, 0.7);
+    i7[i].set(a, f.lw * rr(0.7, 1.35), on || (comp && i < 4) ? f.ll * rr(0.6, 1.3) : 0); }
+  KXU.uSeed.value = Math.random(); KXU.uHeat.value = f.heat * rr(0.85, 1.12); KXU.uBase.value = f.base * rr(0.8, 1.15); KXU.uW.value = rr(0.55, 0.9); KX.big = big; KX.len = rr(0.75, 1.25) * (Math.random() < 0.12 && !sup ? 1.35 : 1);
+  flash.rotation.z = rr(-0.5, 0.5); flash.scale.setScalar(1); KX.fresh = true; W.flashT = 0; kxFlash();
+  flashLight.color.set(f.c); KX.lI = f.I * 1.35 * big * (sup ? 0.12 : 1); KX.ot = 9;
+  if (f.gap) kxGap();
+}
+function kxGap() {   // a revolver also spits fire sideways, out of the gap in front of the cylinder
+  const R = XG_B[cur.id]; if (!R || !R.cyl) return; const g = KXF.gap;
+  if (g.userData.id !== cur.id) { g.userData.id = cur.id; let z = 0; R.cyl.traverse(o => { if (o.isMesh) { o.geometry.computeBoundingBox(); z = Math.min(z, o.geometry.boundingBox.min.z); } }); R.crane.parent.add(g); g.position.set(R.crane.position.x, R.crane.position.y + R.cyl.position.y, R.crane.position.z + z - 0.002); }
+}
+function kxFlash() {   // the flash as it is t seconds after the shot: swells, cools and is gone
+  const f = KX.f, t = clamp(W.flashT / f.dur, 0, 1), on = KX.fresh || W.flashT < f.dur, b = KX.big || 1, g = 0.8 + 0.5 * Math.sqrt(t);
+  flash.visible = on || KX.warm > 0; KXU.uT.value = t; KXU.uI.value = on ? Math.pow(1 - t * 0.85, 1.6) * (KX.sup ? 0.35 : 1) : 0; KXF.gap.visible = flash.visible && !!f.gap && !!cur.rev;
+  if (!on) return; const r = f.R * b * g;
+  KXF.front.scale.setScalar(r); KXF.front.position.z = -0.006; KXF.puff.scale.setScalar(r * 0.62); KXF.puff.rotation.z = 2.1; KXF.puff.position.z = -f.L * 0.42 * b;
+  for (const q of KXF.sides) q.scale.set(1, f.W * b * 1.8 * g, f.L * b * KX.len * g);
+}
+function kxMuzzle(o, d) {   // gas and smoke out of the barrel, in step with the flash
+  const f = KX.f, n = Math.max(1, Math.round(f.smk * (GFX.lvl === "low" ? 0.6 : 1))), s = KX.sup ? 0.6 : 1, sz = f.R / 0.12;
+  for (let i = 0; i < n; i++) { const u = (i + 0.5) / n; _w.copy(d).multiplyScalar(lerp(0.7, 5.5, u) * rr(0.8, 1.2)).add(_v.set(rr(-0.4, 0.4), rr(-0.1, 0.45), rr(-0.4, 0.4))).add(player.vel);
+    kxPuff(_v.copy(o).addScaledVector(d, 0.03 + u * 0.14), _w, 0.035 * sz, rr(0.26, 0.42) * sz * s, rr(0.7, 1.3) * (0.7 + sz * 0.3), rr(0.13, 0.2) * s, KX.sup ? 0.1 : 1); }
+  if (f.gap) { _x.set(1, 0, 0).applyQuaternion(camera.quaternion); for (const q of [-1, 1]) kxPuff(_v.copy(o).addScaledVector(d, -0.17).addScaledVector(_x, q * 0.03), _w.copy(_x).multiplyScalar(q * 0.9).add(player.vel), 0.02, 0.16, 0.6, 0.12, 0.8); }
+}
+function kxOther(o, d) {   // somebody else's shot: never the same star twice, and it lights the room they are standing in
+  fireballs.spawn(_v.copy(o).addScaledVector(d, 0.04), _w.copy(d).multiplyScalar(1.5), rr(0.05, 0.08), rr(0.11, 0.2), rr(0.035, 0.05), 0.95, 0, 10);
+  fireballs.spawn(_v.copy(o).addScaledVector(d, rr(0.1, 0.17)), _w.copy(d).multiplyScalar(2.5), 0.03, rr(0.06, 0.11), 0.035, 0.7, 0, 10);
+  if (W.flashT > 0.09 && o.distanceToSquared(camera.position) < 400) { flashLight.color.set(0xffaa66); flashLight.position.copy(o).addScaledVector(d, 0.3); KX.ot = 0; KX.oI = rr(11, 18); }
+}
+function kxTick(dt) {   // recoil: each shot pushes a fast spring, then the hands bring the gun back down
+  const P = KX.P, n = Math.max(1, Math.ceil(dt / 0.006)), h = dt / n, X = KX.x, V = KX.v, D = KX.d, c = 2 * P.ze * P.w, e = Math.exp(-h / P.tau);
+  for (let j = 0; j < n; j++) for (let i = 0; i < 7; i++) { V[i] += (P.w * P.w * (D[i] - X[i]) - c * V[i]) * h; X[i] += V[i] * h; D[i] *= e; }
+  KX.st += dt; const q = KX.sA && KX.st < 0.5 ? KX.sA * Math.exp(-KX.st * 15) * Math.sin(KX.st * P.shf * TAU) : 0;
+  camera.rotation.x += q; camera.rotation.y += q * KX.sB; camera.rotation.z += X[6] + q * 0.7;
+  camera.position.x += Math.sin(player.yaw) * X[5]; camera.position.z += Math.cos(player.yaw) * X[5];
+}
+function kxKick() { const X = KX.x; kick.rotation.x += X[0]; kick.rotation.y += X[1]; kick.rotation.z += X[2] + KX.cock * 0.05; kick.rotation.x += KX.cock * 0.02; kick.position.y += X[3]; kick.position.z += X[4]; }
+function kxFx(dt) {
+  if (KX.fresh && KX.seen) { KX.fresh = false; W.flashT += dt; } else if (!KX.fresh) W.flashT += dt; KX.seen = KX.fresh;   // the first picture after the shot always has the flash in it, however slow the phone
+  kxFlash(); if (KX.warm > 0) KX.warm--;
+  KX.ot += dt; const L = W.flashT < 0.1 ? KX.lI * Math.exp(-W.flashT * 42) : 0; flashLight.intensity = L || (KX.ot < 0.09 ? KX.oI * Math.exp(-KX.ot * 42) : 0);
+  postMat.uniforms.uFlash.value = W.flashT < 0.1 ? Math.min(1, (KX.lI || 0) / 26) * Math.exp(-W.flashT * 55) : 0;
+  const l = clamp(0.03 + WXP.hemi * 0.3 + WXP.sun * 0.17, 0.03, 0.78) * (1 - 0.86 * (WXP.night || 0)); KX_AMB.setRGB(l, l, l * 1.02); KX_WIND.set(Math.sin(timeNow * 0.31) * 0.12 + 0.05, 0, Math.cos(timeNow * 0.23) * 0.12);
+  for (const it of kxSmoke.items) if (it.alive) { const w = Math.exp(-it.life * 38) * 2.2 * (it.hot || 0), m = it.s.material.color; m.setRGB(KX_AMB.r + w, KX_AMB.g + w * 0.55, KX_AMB.b + w * 0.22);
+    const g = clamp(it.life * 1.6, 0, 1); it.v.addScaledVector(KX_WIND, dt * 3 * g); it.v.x += Math.sin(it.life * 5 + it.ph) * 0.35 * g * dt; it.v.z += Math.cos(it.life * 4.3 + it.ph) * 0.35 * g * dt; }
+}
+function kxCyl(R, dt) {   // the revolver: the hammer falls with the shot; as the gun comes down it is thumbed back, which brings the next round round
+  const st = TAU / cur.cap; if (R.m0 === undefined) { R.m0 = W.mag; R.base = 0; R.hT = 9; R.ck = 0; R.can = false; }
+  if (W.mag < R.m0) { R.hF = 0.75; R.base += R.ck > 0.5 ? st : 0; R.ck = 0; R.hT = 0; R.can = W.mag > 0; } R.m0 = W.mag; R.hT += dt;
+  if (W.reloading || W.sw || W.holstered) { R.can = false; if (R.ck > 0.5) R.base += st; if (R.ck) R.hF = R.ck * 0.75; R.ck = 0; }
+  const was = R.ck; if (R.can) R.ck = smooth(clamp((R.hT - 0.16) / 0.12, 0, 1));
+  R.hF = Math.max(0, (R.hF || 0) - dt / 0.035 * 0.75); R.ham.rotation.x = Math.max(R.hF, 0.75 * R.ck); R.cyl.rotation.z = R.base + st * R.ck;
+  KX.cock = R.can && R.ck < 1 ? Math.sin(Math.PI * R.ck) : KX.cock * Math.exp(-dt * 18); if (was < 0.9 && R.ck >= 0.9) rec.vrx -= 0.9;
+}
+const kxSlide = t => t < 0.04 ? 1 - (1 - t / 0.04) ** 2 : t < 0.062 ? 1 : t < 0.15 ? 1 - ((t - 0.062) / 0.088) ** 1.7 : t < 0.19 ? 0.05 * Math.sin((t - 0.15) / 0.04 * Math.PI) : 0;   // the Desert Eagle's heavy slide: slammed back, stops, runs home
+const _kxQ = new THREE.Quaternion(), _kxX = new V3(1, 0, 0);
+function kxTrig(T, dt) {   // the trigger: hard back with the shot, held while the gun jumps, let out as it settles (a revolver's travels further, and creeps back as the hammer is cocked)
+  if (!KX.tq) { KX.tq = T.quaternion.clone(); KX.tp = T.position.z; KX.tk = 0; } const rv = KX.P === KXP.rev && cur.rev, R = rv && XG_B[cur.id], hold = rv ? 0.12 : 0.06, want = KX.st < hold ? 1 : R && R.ck ? 0.35 * R.ck : 0;
+  KX.tk = want > KX.tk ? lerp(KX.tk, want, 1 - Math.exp(-dt * 90)) : lerp(KX.tk, want, 1 - Math.exp(-dt * (rv ? 16 : 26))); T.quaternion.copy(KX.tq).premultiply(_kxQ.setFromAxisAngle(_kxX, KX.tk * (rv ? 0.03 : 0))); T.position.z = KX.tp - KX.tk * (rv ? 0.2 : 0);
+}
+
 function muzzleWorld(out) { return flash.getWorldPosition(out); }
 
 const _ray2 = new THREE.Raycaster();
@@ -12310,19 +12417,14 @@ function fire(auto) {
   SFX.shot(cur.id);
   lastPlayerShot = timeNow; npcHear(player.pos.x, player.pos.z, attSup() ? 28 : 75);
   if (W.sprinting) W.runShot = timeNow;
-  cur.recoil(lerp(1, cur.adsRec, W.aim) * (1 + 0.4 * (vmS.run || 0)) * attRecoilK());
+  const kxB = [rec.vz, rec.vy, rec.vrx, rec.vrz, rec.vry], kxK = lerp(1, cur.adsRec, W.aim) * (1 + 0.4 * (vmS.run || 0)) * attRecoilK();
+  cur.recoil(kxK); kxShot(kxK, kxB);
   // muzzle flash + light
-  flash.visible = true; flash.rotation.z = rr(0, TAU); flash.scale.set(rr(1.0, 1.35), rr(1.0, 1.35), rr(1.1, 1.6)).multiplyScalar(cur.flashK); W.flashS = flash.scale.x; flash.userData.front.rotation.z = rr(0, TAU);
   // world-space effects
   camera.updateMatrixWorld(true);
   muzzleWorld(_mz);
   camera.getWorldDirection(_d);
-  flashLight.position.copy(_mz).addScaledVector(_d, 0.25); flashLight.intensity = 9;
-  fireballs.spawn(_v.copy(_mz).addScaledVector(_d, 0.05), _w.copy(_d).multiplyScalar(1.8), 0.09, 0.17, 0.045, 0.95, 0, 10);
-  for (let i = 0; i < 3; i++) {
-    _w.copy(_d).multiplyScalar(rr(1.0, 2.6)).add(_v.set(rr(-0.25, 0.25), rr(0, 0.35), rr(-0.25, 0.25))).add(player.vel);
-    smoke.spawn(_v.copy(_mz).addScaledVector(_d, rr(0.02, 0.1)), _w, rr(0.04, 0.06), rr(0.35, 0.6), rr(0.9, 1.6), rr(0.1, 0.18), 0.25, 2.8);
-  }
+  flashLight.position.copy(_mz).addScaledVector(_d, 0.95); if (segBlocked(_mz, flashLight.position)) flashLight.position.copy(_mz).addScaledVector(_d, 0.12); else flashLight.position.y += rr(0.05, 0.16); flashLight.position.x += rr(-0.06, 0.06); flashLight.intensity = KX.lI; kxMuzzle(_mz, _d);
   if (cur.pump) W.pump = { t: -0.16, hull: true };   // rack it: the hull comes out on the way back
   if (cur.bolt) W.boltT = 0;
   else if (!cur.rev && !cur.pump) {
@@ -12334,11 +12436,7 @@ function fire(auto) {
   c.m.position.copy(_ep); c.m.quaternion.copy(_gq); c.m.visible = true; c.rest = false; c.bounces = 0;
   cur.eject(c.v).applyQuaternion(_gq).add(player.vel);
   c.w.set(rr(-30, 30), rr(-10, 10), rr(15, 40));
-  smoke.spawn(_ep, _w.set(0, 0.3, 0).add(player.vel), 0.02, 0.12, 0.8, 0.25, 0.3, 2);
-  }
-  if (cur.pellets) for (let i = 0; i < 5; i++) {   // a shotgun's big cloud
-    _w.copy(_d).multiplyScalar(rr(1.2, 3.4)).add(_v.set(rr(-0.35, 0.35), rr(0, 0.4), rr(-0.35, 0.35))).add(player.vel);
-    smoke.spawn(_v.copy(_mz).addScaledVector(_d, rr(0.05, 0.25)), _w, rr(0.06, 0.09), rr(0.5, 0.9), rr(1.2, 2.2), rr(0.12, 0.2), 0.25, 2.8);
+  kxPuff(_ep, _w.set(0, 0.25, 0).add(player.vel), 0.012, 0.07, 0.6, 0.14, 0.5, 0.25, 2);
   }
   // the bullet (a shotgun: nine pellets in a cone, ~2.6 cm per metre)
   PLAYER_ROUND = { id: cur.id, t: timeNow };
@@ -13000,6 +13098,8 @@ function buildG17() {
       apply(this.clip, Math.min(this.t, this.clip.dur));
       // slide: the clips cycle it on a shot and drop it on the empty reload; otherwise it rests forward, or locked back on an empty gun
       if (this.clip.name !== "ReloadEmpty") { if (locked) N.Slide_j.position.z = SLIDE_BACK; else if (this.clip.name !== "Fire") N.Slide_j.position.z = SLIDE_FWD; }
+      if (this.clip.name === "Fire" && KX.P === KXP.de) N.Slide_j.position.z = lerp(SLIDE_FWD, SLIDE_BACK, locked && this.t > 0.04 ? 1 : kxSlide(this.t));
+      kxTrig(N.Trigger, dt);
       // magazines: the kit parks the spare one out of its own shot; the game's camera is wider, so parked means hidden.
       // Reloads start with mag 1 in the gun (it drops free at 0.72 s) and mag 2 parked until the hand fetches it; afterwards mag 2 is the one in the gun.
       const rel = this.clip.name === "Reload" || this.clip.name === "ReloadEmpty";
@@ -14211,7 +14311,7 @@ function xgRevArm(K) {   // the kit reaches for the bottom of the grip: carry th
 function xgDump() { const R = XG_B[cur.id]; if (!R || !R.cyl) return; R.cyl.updateWorldMatrix(true, false); const n = cur.cap; for (let i = 0; i < n; i++) { const c = casings[caseK]; caseK = (caseK + 1) % casings.length; const a = i / n * TAU; c.m.geometry = cur.caseGeo; c.m.material = brassMat; c.r = cur.caseR; c.snd = "ak"; R.cyl.localToWorld(c.m.position.set(Math.sin(a) * 0.012, Math.cos(a) * 0.012, 0.05)); R.cyl.getWorldQuaternion(c.m.quaternion); c.m.visible = true; c.rest = false; c.bounces = 0; c.v.set(rr(-0.4, 0.4), rr(-0.9, -0.3), rr(0.3, 0.9)).applyQuaternion(c.m.quaternion).add(player.vel); c.w.set(rr(-9, 9), rr(-6, 6), rr(-9, 9)); } }
 function xgTick(dt) {
   const X = cur && XG[cur.id], R = X && XG_B[cur.id]; if (!R) return;
-  if (R.cyl) { if (R.m0 === undefined) R.m0 = W.mag; if (W.mag < R.m0) { R.want = (R.want || 0) + TAU / cur.cap * (R.m0 - W.mag); R.hT = 0; } R.m0 = W.mag; R.cyl.rotation.z = lerp(R.cyl.rotation.z, R.want || 0, 1 - Math.exp(-dt * 30)); R.hT = Math.min(1, (R.hT === undefined ? 1 : R.hT) + dt / 0.24); R.ham.rotation.x = R.hT >= 1 ? 0 : 0.75 * Math.sin(R.hT * Math.PI); }
+  if (R.cyl) kxCyl(R, dt);
   if (X.bolt) { const t = W.boltT, k = t < 0 || t === undefined ? 0 : smooth(clamp((t - 0.24) / 0.18, 0, 1)) * (1 - smooth(clamp((t - 0.5) / 0.2, 0, 1))), u = t < 0 || t === undefined ? 0 : smooth(clamp((t - 0.1) / 0.13, 0, 1)) * (1 - smooth(clamp((t - 0.7) / 0.1, 0, 1))); R.bolt.position.set(0, 0, 0.085 * k); R.bolt.rotation.z = u * 0.9; const o = XG_O; R.bolt.position.x = Math.sin(R.bolt.rotation.z) * o.y; R.bolt.position.y = o.y - Math.cos(R.bolt.rotation.z) * o.y; }
 }
 
@@ -14474,7 +14574,7 @@ function step(dt) {
   const idle = Math.sin(timeNow * 0.37) * 0.0025 + Math.sin(timeNow * 1.35) * 0.0012;
   camera.rotation.set(player.pitch - rec.camKick * 0.45 + shx - rEnv * 0.07 + idle + vmS.stepPitch, player.yaw + shy + rec.camYaw * 0.3 + rEnv * 0.025 + Math.sin(timeNow * 0.29) * 0.002,
     Math.sin(player.bob) * 0.013 * bobA + rec.camRoll * 0.4 - rEnv * 0.03);
-  camera.position.y += rec.camY * 0.9 + vmS.stepY;
+  camera.position.y += rec.camY * 0.9 + vmS.stepY; kxTick(dt);
   { // running in kit: you sink into the run, each stride drops onto the lead foot, the head nods and the shoulders twist with the arms,
     // and everything strapped to you buzzes; after a run your breathing heaves the view for a while
     const rk = smooth(plSprK) * (1 - W.aim) * (state === "play" ? 1 : 0), ph = player.bob, sb = Math.sin(ph);
@@ -14593,7 +14693,7 @@ function step(dt) {
   }
   holder.position.copy(vmS.p);
   kick.position.set(cur.kickPivot.x, cur.kickPivot.y + rec.y * 1.4, cur.kickPivot.z + rec.z * 1.5);
-  kick.rotation.set(rec.rx * 0.62, rec.ry * 0.45, rec.rz * 0.5);
+  kick.rotation.set(rec.rx * 0.62, rec.ry * 0.45, rec.rz * 0.5); kxKick();
   holder.position.x += (Math.random() - 0.5) * 0.004 * tr; holder.position.y += (Math.random() - 0.5) * 0.004 * tr;
   akArms.gun.visible = !!cur.rifle && holder.visible;
   holder.rotation.set(vmS.r.x, vmS.r.y, vmS.r.z + clamp(lean.v * 0.035, -0.08, 0.08));
@@ -14617,15 +14717,11 @@ function step(dt) {
   W.trigT = Math.min(1, W.trigT + dt / 0.12);
   cur.trig.rotation.x = -Math.sin(W.trigT * Math.PI) * cur.trigRot;
   // flash
-  W.flashT += dt;
-  flash.visible = W.flashT < 0.034;
-  if (flash.visible) { const f2 = W.flashT > 0.017; flashMats.forEach(m => m.opacity = f2 ? 0.45 : 1); if (f2) flash.scale.setScalar((W.flashS || 1) * 1.25); }
-  flashLight.intensity = W.flashT < 0.09 ? 9 * Math.exp(-W.flashT * 45) : 0;
-  postMat.uniforms.uFlash.value = W.flashT < 0.1 ? Math.exp(-W.flashT * 55) : 0;
+  kxFx(dt);
   // lingering barrel smoke
   if (W.wisp > 0) {
     W.wisp -= dt; W.wispT -= dt;
-    if (W.wispT <= 0) { W.wispT = 0.07; muzzleWorld(_mz); smoke.spawn(_mz, _w.set(rr(-0.03, 0.03), rr(0.15, 0.3), rr(-0.03, 0.03)), 0.012, rr(0.06, 0.12), rr(0.9, 1.5), 0.16 * (W.wisp / 1.8), 0.25, 1.2); }
+    if (W.wispT <= 0) { W.wispT = 0.07; muzzleWorld(_mz); kxPuff(_mz, _w.set(rr(-0.03, 0.03), rr(0.12, 0.26), rr(-0.03, 0.03)), 0.01, rr(0.06, 0.12), rr(0.9, 1.5), 0.15 * (W.wisp / 1.8), 0, 0.25, 1.2); }
   }
 
   updatePlacement();
