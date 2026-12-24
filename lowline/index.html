@@ -35,8 +35,9 @@
   #hurtVig { position: fixed; inset: 0; z-index: 5; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, rgba(120,0,0,0) 45%, rgba(150,0,0,.55) 80%, rgba(90,0,0,.9) 100%); }
   #hp { position: fixed; z-index: 6; display: none; left: max(18px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom)); width: 150px; height: 8px;
     border-radius: 5px; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.35); overflow: hidden; }
+  #hp { display: none !important; }
   #hpFill { height: 100%; width: 100%; background: #e8e8e8; transition: width .15s; }
-  body.playing.candie #hp { display: block; }
+
   body.playing.touch.candie #hp { left: 50%; transform: translateX(-50%); bottom: auto; top: max(10px, env(safe-area-inset-top)); }
   #ammo { position: fixed; z-index: 6; right: max(18px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom));
     pointer-events: none; text-align: right; text-shadow: 0 0 3px #000, 0 1px 2px #000; display: none; }
@@ -1521,6 +1522,7 @@ const SFX = {
     const g = AC.createGain(); g.gain.value = clamp(7 / (dist + 4), 0.06, 0.9); src.connect(lp); lp.connect(g); g.connect(master);
     const r = AC.createGain(); r.gain.value = 0.4; g.connect(r); r.connect(revIn); src.start(t + dist / 343);
   },
+  heart(v = 1) { if (!AC) return; const t = AC.currentTime; tone(t, 0.13, 58, 38, 0.5 * v, "sine"); tone(t + 0.17, 0.12, 50, 34, 0.34 * v, "sine"); },
   crack(v = 1) { if (!AC) return; const t = AC.currentTime; nz(t, 0.012, "highpass", 4200, 4200, 0.55 * v, 1); nz(t + 0.004, 0.07, "bandpass", 2400, 1100, 0.16 * v, 2); },
   // a pained scream, synthesised: a strained, jittery voice through an open-vowel vocal tract, breaking at the end
   scream(v = 1, pitch = 1, dur = 1) { if (!AC) return;
@@ -6432,6 +6434,72 @@ const PVP_MAPINFO = { house3: ["BIG HOUSE", "A three-storey house in the middle,
   elm: ["ELM STREET", "A family house on a quiet street"], stash: ["STASH HOUSE", "Boarded windows and a trailer out back"], motel: ["ROADSIDE MOTEL", "Two floors of rooms off the highway"], hill: ["HILL VILLAGE", "Mud houses, walls and alleys"] };
 const pvSizeLbl = (m, s) => m === "ffa" ? (s / 2) + "v" + (s / 2) : s + "v" + s;
 // ================================================================ HOST A GAME: your own match - teams, everyone for themselves or zones, any map, how many bots, the light and the weather
+// ================================================================ DAMAGE: one table for everybody - you, the bots, the missions and online.
+// [a round in the bare chest, the same round into a plate carrier, how hard it shoves]. 100 kills. Head and neck: always.
+const DMG = {
+  lp9: [58, 50, 0.75], g2c: [60, 50.5, 0.8], p08: [61, 50.5, 0.8], xd: [62, 51, 0.8], g19: [63, 51.5, 0.8], g17: [64, 52, 0.8], m9: [65, 52.5, 0.8], mp443: [67, 54, 0.85], de: [120, 88, 1.35], anaconda: [125, 92, 1.4],
+  evo3: [68, 53, 0.8], mp5: [70, 54, 0.8], thompson: [74, 54.5, 0.95], vector: [76, 55, 0.95], ump45: [78, 56, 0.95],
+  aks74u: [92, 62, 0.95], lr5: [94, 64, 1], m4c: [95, 65, 1], lr1: [96, 66, 1], g36c: [97, 66.5, 1], m4: [100, 68, 1.05], ak12: [101, 70, 1.05], hk416: [102, 69, 1.05], bren2: [103, 71, 1.05], scarl: [104, 71.5, 1.05], m249: [105, 72, 1.1], m16a4: [106, 73, 1.1], mcx: [107, 74, 1.1], ak: [109, 76, 1.15],
+  scarh: [135, 100, 1.35], fal: [140, 102, 1.4], svd: [160, 125, 1.5], msr: [220, 190, 1.7], awm: [240, 210, 1.8], m82: [400, 350, 2.3],
+  m870: [23, 12.5, 0.45], m590: [22, 12, 0.45], m1014: [21, 11.7, 0.45], saiga: [20, 11.4, 0.45],   // each of the nine pellets
+  knife: [100, 55, 0.5], frag: [55, 32, 0.9] };
+// where it lands. A plate only covers the chest and the belly; an arm or a leg on its own never kills somebody who was fine
+const DMG_ZONE = { chest: 1, stomach: 0.85, pelvis: 0.85, shoulder: 0.7, arm: 0.42, leg: 0.48, foot: 0.3 }, DMG_LIMB = { arm: 1, leg: 1, foot: 1 };
+function dmgOf(gun, zone, vest, weak) {
+  if (zone === "head" || zone === "neck") return 999; const T = DMG[gun] || DMG.m4, plate = vest && (zone === "chest" || zone === "stomach");
+  let d = T[plate ? 1 : 0] * (DMG_ZONE[zone] || 1); if (weak) d *= 0.5; return DMG_LIMB[zone] ? Math.min(d, 85) : d;
+}
+let HIT_GUN = null;   // a blade or a fragment, while it's being worked out
+function hitGun() {   // what the round that is landing now came out of
+  if (HIT_GUN) return HIT_GUN; if (SHOT_BY === "player") return PLAYER_ROUND ? PLAYER_ROUND.id : cur.id;
+  const n = PVP_SHOOTER && PVP_SHOOTER.n; return n && n.pv ? pvGunOf(n) : "ak";
+}
+const pvGunOf = n => n.hasAK && n.akM && n.akM.visible ? n.pv.gun || "ak" : "g17";
+// a bot takes a round and stays up: knocked back by it, aim gone for a moment, slowed by a bad leg
+function pvFlinch(n, z, dir, dmg) {
+  const P = n.pv, k = z.kind, big = clamp(dmg / 80, 0.2, 1);
+  try {
+    if (k === "leg" || k === "foot") { P.limpT = timeNow + 6; n.stumble(_v.set(dir.x, 0, dir.z).normalize(), 0.3); n.buckle = { side: z.side || 1, t: 0, dur: rr(0.45, 0.7) }; }
+    else if (k === "arm") { P.armT = timeNow + 3; n.stumble(_v.set(dir.x, 0, dir.z).normalize(), 0.18); }
+    else n.stumble(_v.set(dir.x, 0, dir.z).normalize(), k === "shoulder" ? 0.35 : 0.3 + 0.35 * big);
+    n.joltHit(k, z.side || 1);
+  } catch (e) { console.warn("flinch", e); }
+  P.stagT = timeNow + (k === "arm" ? 0.25 : 0.3 + 0.35 * big); P.reactT = Math.max(P.reactT, P.stagT + 0.1); P.burst = 0; if (n.ai) n.ai.aimK *= k === "arm" ? 0.3 : 0.5; P.thr = null;
+}
+function pvBrainHurt(n, dt) {
+  const P = n.pv, o = pvBrain(n, dt); if (!o) return o; const s = P.stagT > timeNow ? 0.25 : P.limpT > timeNow ? 0.5 : 1; if (s < 1) { o.mx *= s; o.mz *= s; } return o;
+}
+// ---- you get hit
+const HURT = { beat: 0, stag: 0, armT: 0 };
+function meHit(zone, gun, by, dir) {   // true: that was the one that killed you
+  const d = dmgOf(gun, zone, playerVest(), false), big = clamp(d / 80, 0.25, 1);
+  life.lastHit = timeNow; life.flash = 1; life.hp -= d; if (PVP.on) { PVP.meHurtT = timeNow; if (by) PVP.meLastBy = by; }
+  SFX.flesh(0.55); SFX.thud(zone === "chest" && playerVest() ? 0.9 : 0.5); rec.trauma = Math.min(1, rec.trauma + 0.45 + 0.4 * big);
+  HURT.stag = Math.max(HURT.stag, 0.25 + 0.35 * big);
+  // the round knocks your view and the gun off, away from where it came from
+  const side = dir ? Math.sign(dir.x * Math.cos(player.yaw) - dir.z * Math.sin(player.yaw)) || 1 : Math.random() < 0.5 ? -1 : 1, k = zone === "arm" ? 1.5 : 1;
+  rec.vrz += side * rr(5, 9) * big * k; rec.vry += side * rr(4, 8) * big * k; rec.vrx += rr(5, 11) * big * k; rec.vRoll += side * rr(2.5, 4.5) * big; rec.vYaw += side * rr(1.2, 2.6) * big; rec.vKick += rr(1.5, 3) * big;
+  if (zone === "arm") HURT.armT = timeNow + 3;
+  if (zone === "leg" && life.hp > 0) { if (!life.down) { life.down = 1; life.downT = 0; } HURT.legT = timeNow + 6; if (W.sprinting) { setSprintLatch(false); W.sprinting = false; } }
+  updateHP(); return life.hp <= 0;
+}
+function hurtTick(dt) {
+  HURT.stag = Math.max(0, HURT.stag - dt); if (life.down && HURT.legT && timeNow > HURT.legT) { life.down = 0; HURT.legT = 0; }
+  if (!canDie || state !== "play") return;
+  // no bar to look at: your own body tells you. Below half your heart hammers, the picture drains and your hands shake
+  const h = clamp((62 - life.hp) / 50, 0, 1); HURT.k = h;
+  if (h > 0.02) { HURT.beat -= dt; if (HURT.beat <= 0) { HURT.beat = lerp(0.95, 0.55, h); HURT.pulse = 1; SFX.heart(0.35 + 0.5 * h); rec.vRoll += rr(-0.35, 0.35) * h; } }
+  HURT.pulse = Math.max(0, (HURT.pulse || 0) - dt * 2.6);
+  if (h > 0 || HURT.armT > timeNow) { const q = (h * 0.6 + (HURT.armT > timeNow ? 0.8 : 0)) * dt; rec.vrx += rr(-14, 14) * q; rec.vry += rr(-14, 14) * q; }
+  // out of the fight for a while you get your breath back, but not all the way: a wound is a wound until the next round
+  if (life.hp < 70 && timeNow - life.lastHit > 8) { life.hp = Math.min(70, life.hp + 5 * dt); updateHP(); }
+}
+// a round that meets a forearm held across the chest goes on through it into the body behind
+const _thr = new THREE.Raycaster();
+function hitThrough(npc, h, o, d) {
+  if (!/^(ua|fa|hd)/.test(h.object.userData.part || "")) return null; const M = []; npc.root.traverse(x => { if (x.isMesh && x.userData.npc && !x.userData.decal && (x.userData.part === "torso" || x.userData.part === "head")) M.push(x); });
+  _thr.set(h.point, d); _thr.far = 0.75; const q = _thr.intersectObjects(M, false)[0]; if (!q) return null; q.distance += h.distance; return q;
+}
 const HOST_MODES = { lts: "TEAMS", ffa: "FREE FOR ALL", cap: "CAPTURE ZONES" }, HOST_HARD = ["EASY", "NORMAL", "HARD"];
 const HOST_MAPS = ["house3", "mall", "village", "docks", "city", "outpost", "rail", "airport", "subway", "prison", "elm", "stash", "motel", "hill"];
 // name, how far the bots can see, how far the camera opens up, then [sky light, bounce, sun/moon, cloud, darkness, night, haze, haze colour, sun colour, height, side]
@@ -6595,28 +6663,25 @@ const pvAlive = E => E.alive && (E.me ? state !== "dead" : E.n && E.n.alive);
 
 // ---------------------------------------------------------------- damage
 // bots: a round in the head kills; about three in the body, four or five in the arms and legs. Nobody drops their gun.
-function pvHit(n, z, hp, dir, part, weak) {
+function pvHit(n, z, hp, dir, part, weak, armor) {
   const P = n.pv; if (!n.alive) return false;
   const by = PVP_SHOOTER || PVP.me;
   if (by && by !== P.E && by.team === P.E.team) return true;   // no friendly fire
   if (PVP.phase !== "live") return true;
   const k = z.kind;
-  if (sniperRound() && !weak) {
+  if (sniperRound() && !weak && k !== "arm") {
     P.lastBy = by; P.lastPart = k; P.hurtT = timeNow;
     if (k === "leg" || k === "foot") { P.hp = Math.min(P.hp, 25); return false; }   // the NPC's own leg wound: down, bleeding out
     P.hp = 0; P.kill = true; return false;
   }
-  const dmg = (k === "head" ? 120 : k === "chest" || k === "stomach" ? rr(34, 38) : k === "shoulder" ? 30 : rr(22, 26)) * (weak ? 0.5 : 1) * (by === PVP.me ? xgDmg() : 1);
+  const dmg = dmgOf(hitGun(), k, armor, weak);
   P.hp -= dmg; P.hurtT = timeNow; P.lastBy = by; P.lastPart = k; if (!P.cov) P.covChk = 0;
   if (by && P.E && !(P.tgt && P.vis)) { P.alertE = by; P.alertT = timeNow; }
-  if (P.hp > 0) { try { n.joltHit(k, z.side || 1); } catch (e) {} if (Math.random() < 0.5) n.scream(0.5); return true; }
+  if (P.hp > 0) { pvFlinch(n, z, dir, dmg); if (Math.random() < 0.6) n.scream(0.5); return true; }
   P.kill = true; return false;
 }
-function pvDamagePlayer(dmg, E) {
-  if (state !== "play" || PVP.phase !== "live") return;
-  rec.trauma = Math.min(1, rec.trauma + 0.5); SFX.flesh(0.55); SFX.thud(0.5);
-  life.lastHit = timeNow; life.flash = 1; life.hp -= dmg; PVP.meHurtT = timeNow; PVP.meLastBy = E;
-  updateHP(); if (life.hp <= 0) pvPlayerKilled(E);
+function pvDamagePlayer(zone, gun, E, dir) {
+  if (state !== "play" || PVP.phase !== "live") return; if (meHit(zone, gun, E, dir)) pvPlayerKilled(E);
 }
 // your own body: when you're killed, a soldier in your loadout drops where you stood, with your gun, and stays there
 // (until the round ends, or until you're killed again in the modes where you come back)
@@ -6679,7 +6744,7 @@ function pvSpawnBot(E, sp) {
   n.pv = { E, hp: 100, tgt: null, vis: false, seenT: -99, lkp: new V3(), perT: rr(0, 0.2), reactT: 0, fireT: 0, burst: 0, mag: 30, reloadT: 0, strafe: 0, strafeT: 0,
     path: null, pi: 0, goal: null, goalT: 0, repath: 0, stuckT: 0, sx: n.pos.x, sz: n.pos.z, nudge: 0, nudgeA: 0, hurtT: -99, lastBy: null, alertE: null, alertT: -99, heardT: -99, pullT: 0, look: 0, zone: null, skill: rr(0.85, 1.15) * (HOST.on ? [0.55, 1, 1.35][HOST.C.hard] : 1),
     nades: { frag: 1, flash: Math.random() < 0.7 ? 1 : 0, smoke: Math.random() < 0.5 ? 1 : 0 }, nadeT: timeNow + rr(5, 12), nchk: 0, thr: null, drone: 1, droneT: timeNow + rr(6, 24) };   // one drone a life
-  n.brain = pvBrain; n.acc = 2.6; n.turnR = 6.5; n.y0 = sp[3] || 0; if (n.writeTP) n.writeTP();
+  n.brain = pvBrainHurt; n.acc = 2.6; n.turnR = 6.5; n.y0 = sp[3] || 0; if (n.writeTP) n.writeTP();
   pvSetGun(n, E.gun || (E.gun = Object.keys(PV_GUNS)[(Math.random() * 6) | 0]));
   n._pvM = []; n.root.traverse(x => { if (x.isMesh && x.userData.npc && !x.userData.decal) n._pvM.push(x); });
   if (PVP.M.teams && E.team === PVP.me.team) n.pvTag = pvTag(E);
@@ -6825,7 +6890,7 @@ function ai_tgt(n, x, y, z) { n.ai.tgt.set(x, y, z); }
 function pvBrain(n, dt) {
   const P = n.pv, ai = n.ai, AKo = n.hasAK ? 0.55 : 0.12;
   pvFloor(n, dt);
-  if (P.hp < 100 && !(TAC.on && P.E.team === "red") && timeNow - P.hurtT > 6) P.hp = Math.min(100, P.hp + 9 * dt);
+  if (P.hp < 70 && !(TAC.on && P.E.team === "red") && timeNow - P.hurtT > 8) P.hp = Math.min(70, P.hp + 5 * dt);
   const out = { mx: 0, mz: 0, yaw: null, aim: 0 };
   const y = n.y0 || 0; n.crT = 0;
   if (PVP.phase !== "live") { ai.tgt.set(n.pos.x + Math.sin(n.yaw) * 6, y + 1.3, n.pos.z + Math.cos(n.yaw) * 6); return out; }
@@ -6945,11 +7010,11 @@ const _qfo = new V3(), _qfd = new V3();
 function pvFire(n, T, dist) {
   const P = n.pv, ak = n.hasAK && n.akM && n.akM.visible, m = ak ? n.akM : n.gM; if (!m || !m.visible) return;
   m.updateMatrixWorld(true); const o = _qfo.copy(ak ? AK_MUZ : G_MUZ).applyMatrix4(m.matrixWorld);
-  pvPos(T, _qc); const head = Math.random() < 0.16, crouch = T.me ? plStanceDrop : (T.n.crK || 0) * 0.45;
+  pvPos(T, _qc); const head = Math.random() < 0.05, crouch = T.me ? plStanceDrop : (T.n.crK || 0) * 0.45;
   const ty = _qc.y + (head ? 1.62 - crouch : rr(0.95, 1.35) - crouch * 0.6);
   const d = _qfd.set(_qc.x + rr(-0.08, 0.08), ty, _qc.z + rr(-0.08, 0.08)).sub(o).normalize();
   const tv = T.me ? Math.hypot(player.vel.x, player.vel.z) : T.n ? Math.hypot(T.n.walkV.x, T.n.walkV.z) : 0, mv = Math.hypot(n.walkV.x, n.walkV.z);
-  const sp = (0.016 + dist * 0.0009 + mv * 0.006 + tv * 0.004 + (P.burst < 2 ? 0 : 0.004 * (6 - P.burst)) + (timeNow - P.reactT < 0.6 ? 0.025 : 0)) / P.skill * (1 - 0.3 * (n.crK || 0));
+  const sp = (0.016 + dist * 0.0009 + mv * 0.006 + tv * 0.004 + (P.burst < 2 ? 0 : 0.004 * (6 - P.burst)) + (timeNow - P.reactT < 0.6 ? 0.03 : 0) + (P.armT > timeNow ? 0.02 : 0) + 0.006) / P.skill * (1 - 0.3 * (n.crK || 0));
   d.x += rr(-1, 1) * sp; d.y += rr(-1, 1) * sp * 0.7; d.z += rr(-1, 1) * sp; d.normalize();
   fireballs.spawn(_v.copy(o).addScaledVector(d, 0.04), _w.copy(d).multiplyScalar(1.5), 0.06, 0.13, 0.04, 0.9, 0, 10);
   smoke.spawn(o, _w.copy(d).multiplyScalar(0.8), 0.04, 0.28, 1.0, 0.12, 0.25, 2.8);
@@ -6965,9 +7030,8 @@ function pvFire(n, T, dist) {
   if (state === "play" && PVP.me.alive) { const hx = d.x * d.x + d.z * d.z; if (hx > 1e-6) { const t = ((player.pos.x - o.x) * d.x + (player.pos.z - o.z) * d.z) / hx; yP = o.y + d.y * t;
     const cx = o.x + d.x * t - player.pos.x, cz = o.z + d.z * t - player.pos.z; if (t > 0 && yP > player.pos.y + 0.1 && yP < player.pos.y + 1.8 - plStanceDrop && cx * cx + cz * cz < 0.3 * 0.3) tP = t; } }
   if (tP < tH && tP < tGround) {
-    if (pvEnemy(PVP.me, P.E)) { const rel = yP - player.pos.y, part = rel > 1.48 - plStanceDrop ? "head" : rel < 0.85 ? "leg" : "body";
-      pvDamagePlayer(part === "head" ? 60 : part === "leg" ? rr(16, 20) : rr(23, 27), P.E); }
-  } else if (h && h.object.userData.npc) {
+    if (pvEnemy(PVP.me, P.E)) { const rel = yP - player.pos.y, off = Math.abs((o.x - player.pos.x) * d.z - (o.z - player.pos.z) * d.x) / Math.max(1e-6, Math.hypot(d.x, d.z)), zone = rel > 1.48 - plStanceDrop ? off < 0.16 ? "head" : null : rel < 0.85 - plStanceDrop * 0.6 ? "leg" : off > 0.21 ? "arm" : rel > 1.36 - plStanceDrop && off > 0.12 ? "shoulder" : rel > 1.15 - plStanceDrop ? "chest" : "stomach";
+      if (zone) pvDamagePlayer(zone, pvGunOf(n), P.E, d); else SFX.crack(1); }  } else if (h && h.object.userData.npc) {
     const q = h.object.userData.npc;
     if (!(q.pv && q.pv.E.team === P.E.team)) { SHOT_BY = "npc"; PVP_SHOOTER = P.E; try { shootNPC(h, o, d, false); } finally { SHOT_BY = "player"; PVP_SHOOTER = null; } }
   } else if (h && tH < tGround) propImpact(h.point, _nn.copy(h.face.normal).transformDirection(h.object.matrixWorld), h.point.distanceTo(_no), !!(h.object.userData.box || h.object.userData.hole));
@@ -7053,7 +7117,6 @@ function pvpTick(dt) {
     if (E.n.pvTag) E.n.pvTag.visible = false;
   }
   if (lastPlayerShot !== PVP.lastShot) { PVP.lastShot = lastPlayerShot; if (PVP.me.alive) pvHeard(player.pos.x, player.pos.z, PVP.me, 55); }
-  if (PVP.me.alive && state === "play" && life.hp < 100 && timeNow - (PVP.meHurtT || -99) > 6) { life.hp = Math.min(100, life.hp + 10 * dt); updateHP(); }
   if (PVP.phase === "pre") {
     PVP.t -= dt; const sp = PVP.me.sp; if (sp && PVP.me.alive) { player.pos.x = sp[0]; player.pos.z = sp[1]; }
     if (PVP.t <= 0) { PVP.phase = "live"; pvBanner("GO", "", 1.2); SFX.thud(0.6); }
@@ -10164,15 +10227,9 @@ function updateHP() {
   $("hpFill").style.background = life.hp > 50 ? "#e8e8e8" : life.hp > 25 ? "#ffb02e" : "#ff3b30";
 }
 function playerHit() {
-  rec.trauma = Math.min(1, rec.trauma + 0.6);
-  SFX.flesh(0.55); SFX.thud(0.5);
-  if (!canDie || state !== "play" || timeNow < life.safeUntil) return;
-  life.lastHit = timeNow; life.flash = 1;
-  // where it lands: about 1 in 5 in the legs - you limp on it (no damage, no bleeding). Otherwise the body: with a vest on it takes
-  // 3 rounds, without one 2 (sometimes the 1st is enough)
-  if (!life.down && Math.random() < 0.2) { life.down = 1; life.downT = 0; toast("HIT IN THE LEG"); SFX.thud(1); }
-  else life.hp -= playerVest() ? rr(34, 36) : Math.random() < 0.35 ? 100 : rr(55, 70);
-  updateHP(); if (life.hp <= 0) playerDie();
+  if (!canDie || state !== "play" || timeNow < life.safeUntil) { rec.trauma = Math.min(1, rec.trauma + 0.6); SFX.flesh(0.55); SFX.thud(0.5); return; }
+  const r = Math.random(), z = r < 0.05 ? "head" : r < 0.25 ? "leg" : r < 0.42 ? "arm" : r < 0.8 ? "chest" : "stomach";
+  if (meHit(z, "ak", null, null)) playerDie();
 }
 const playerVest = () => typeof LO !== "undefined" && (LO.char === "swat" || (LO.char === "heavy" || LO.char === "ghost" ? "on" : LO.char === "oper" ? LO.opVest : LO.vest) !== "none");
 function playerDie() {
@@ -10596,7 +10653,7 @@ class NPC {
   voice(v = 1) { if ((this.alive || this.hurt) && !this._scr) playScream(this, v, true); }
   hit(hp, dir, part, weak, armor) {
     const z = hitZone(this, part, hp), wasDown = !!this.down;
-    if (this.pv) { if (pvHit(this, z, hp, dir, part, weak)) return; weak = false; armor = false; }
+    if (this.pv) { if (pvHit(this, z, hp, dir, part, weak, armor)) return; weak = false; armor = false; }
     { const d = Math.hypot(player.pos.x - this.pos.x, player.pos.z - this.pos.z), e = d * 0.06 + (weak ? 1.5 : 0); this.alertTo(player.pos.x + rr(-e, e), player.pos.z + rr(-e, e), rr(0.4, 0.9)); this.ai.aw = Math.max(this.ai.aw, 0.7); }
     // any round that lands: the rifle (or a drawn pistol) goes; a crawling / shooting downed man is knocked flat again
     if (this.hasAK) this.dropGun("ak", dir); if (this.gState === "hand") this.dropGun("glock", dir);
@@ -10610,13 +10667,14 @@ class NPC {
     // No armour: the 1st round in the chest / gut drops about half of them, the 2nd always does.
     // Legs: any round in a leg takes him off his feet and he bleeds out on the floor.
     const torso = z.kind === "chest" || z.kind === "stomach" || z.kind === "shoulder";
+    if (!this.pv) this.hpN = (this.hpN ?? 100) - dmgOf(hitGun(), z.kind, armor, false);
     if (armor) this.plateHits = (this.plateHits || 0) + 1;
     else if (torso) this.bodyHits = (this.bodyHits || 0) + 1;
     if (z.kind === "leg" || z.kind === "foot") this.legHits = (this.legHits || 0) + 1;
     if (z.kind === "head" && !this.fountainDue && !this.fountain) this.fountainDue = true;   // face / neck: an artery goes
     const ch = 0, bH = this.bodyHits || 0;
     const snp = sniperRound(), snTorso = torso || z.kind === "neck" || z.kind === "pelvis";
-    const lethal = (this.pv && this.pv.kill) || z.kind === "head" || (snp && snTorso) || (this.plateHits || 0) >= 3 || bH >= 2 || (!armor && torso && bH === 1 && z.kind !== "shoulder" && Math.random() < 0.5);
+    const lethal = !!(this.pv && this.pv.kill) || z.kind === "head" || (snp && snTorso) || (!this.pv && this.hpN <= 0);
     if (this.alive && !lethal && (z.kind === "leg" || z.kind === "foot")) {   // off his feet, bleeding
       this.react = null; this.buckle = null; this.downInfo = { side: z.side || 1, a: z.a, b: z.b, wt: z.wt };
       this.bleedOut = timeNow + (snp ? rr(9, 14) : rr(16, 26)); this.goDown("leg"); this.joltHit("leg", z.side || 1); return;
@@ -11041,7 +11099,7 @@ class NPC {
   }
   impulse(hp, dir, part, weak) {   // the round's push, at the point it hit
     const bi = this.partBody(part, hp), body = this.rag.bodies[bi];
-    const J = (bi === B.HD ? 7 : bi === B.CH || bi === B.PEL ? 9 : 4) * (cur && cur.rifle ? 1.15 : 1) * (cur && cur.pellets ? 0.4 : 1) * (weak ? 0.35 : 1);   // real rounds barely shove a body
+    const J = (bi === B.HD ? 7 : bi === B.CH || bi === B.PEL ? 9 : 4) * 1.1 * (DMG[hitGun()] || DMG.m4)[2] * (weak ? 0.35 : 1);   // real rounds barely shove a body
     body.applyImpulse(new CANNON.Vec3(dir.x * J, dir.y * J, dir.z * J), new CANNON.Vec3(hp.x - body.position.x, hp.y - body.position.y, hp.z - body.position.z));
   }
   frame() { // torso basis from particles
@@ -12066,9 +12124,10 @@ let lastShot = null;
 let PLAYER_ROUND = null;
 const sniperRound = () => !!(PLAYER_ROUND && (PLAYER_ROUND.id === "msr" || PLAYER_ROUND.id === "awm" || PLAYER_ROUND.id === "m82") && PLAYER_ROUND.t === timeNow && SHOT_BY === "player");
 function shootNPC(h, o, d, weak) {
-  const npc = h.object.userData.npc, part = h.object.userData.part, wasAlive = npc.alive, wasDown = !npc.alive;
+  const npc = h.object.userData.npc; let part = h.object.userData.part; const wasAlive = npc.alive, wasDown = !npc.alive;
   if (npc.opx) { if (SHOT_BY !== "npc") opShot(npc); return; }
   if (npc.pv && npc.alive && pvFriendly(npc)) return;
+  { const q = wasAlive && !HIT_GUN ? hitThrough(npc, h, o, d) : null; if (q) { h = q; part = q.object.userData.part; o = q.point.clone().addScaledVector(d, -0.1); } }
   const sh = solSurface(npc, o, d), fd = npc.fountainDue;
   const arm = !!(sh && sh.armor) && !(sniperRound() && !weak);   // a .308 goes through the plate and the helmet
   lastShot = { part, armor: arm, mesh: sh ? sh.object.type : null };
@@ -14077,7 +14136,7 @@ function step(dt) {
     // a full run with ~15 kg of plates, mags and a rifle: it takes a few strides to get up to speed, and it tires you
     plSprK = clamp(plSprK + (W.sprinting && !life.down ? dt / 0.4 : -dt / 0.25), 0, 1);
     plExert = clamp(plExert + (W.sprinting ? dt * 0.09 : -dt * 0.05), 0, 1);
-    const speed = (life.down ? 3.3 : lerp(3.9 * (1 - 0.1 * Math.abs(mx) / Math.max(1, Math.hypot(mx, my))) * (my > 0.2 ? 0.82 : 1), 6.3, smooth(plSprK))) * (1 - 0.48 * plCrouch) * lerp(1, 0.6, W.aim) * (1 - 0.4 * Math.abs(lean.x)) * (life.down ? 0.55 : 1) * (SHD.k > 0.5 ? 0.82 : 1);   // leg wound: a limp, no sprinting
+    const speed = (life.down ? 3.3 : lerp(3.9 * (1 - 0.1 * Math.abs(mx) / Math.max(1, Math.hypot(mx, my))) * (my > 0.2 ? 0.82 : 1), 6.3, smooth(plSprK))) * (1 - 0.48 * plCrouch) * lerp(1, 0.6, W.aim) * (1 - 0.4 * Math.abs(lean.x)) * (life.down ? 0.55 : 1) * (SHD.k > 0.5 ? 0.82 : 1) * (HURT.stag > 0 ? 0.45 : 1);   // leg wound: a limp, no sprinting
     const fx_ = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
     const tvx = (rx * mx - fx_ * my) * speed, tvz = (rz * mx - fz * my) * speed;
     if (!ROY.air) { // the weight carries: pushing off is limited, braking is firmer but never instant, a turn at a run swings wide; little control in the air
@@ -14178,9 +14237,9 @@ function step(dt) {
   vm.visible = state !== "dead" && !W.scoped;
   updatePlayerBody(dt, lth);
   if (life.down) life.downT += dt;   // shot in the leg: you limp on it (no bleeding out)
-  if (canDie && state === "play" && life.hp < 100 && timeNow - life.lastHit > 6) { life.hp = Math.min(100, life.hp + 7 * dt); updateHP(); }
+  hurtTick(dt);
   life.flash = Math.max(0, life.flash - dt * 1.6);
-  { const hurt = canDie ? clamp(1 - life.hp / 100, 0, 1) : 0, v = state === "dead" ? 0.75 : Math.min(0.85, hurt * 0.55 + life.flash * 0.45);
+  { const hurt = canDie ? clamp(1 - life.hp / 100, 0, 1) : 0, v = state === "dead" ? 0.75 : Math.min(0.92, hurt * 0.5 + life.flash * 0.45 + (HURT.pulse || 0) * 0.2 * (HURT.k || 0));
     if (Math.abs(v - (life.vig || 0)) > 0.005) { life.vig = v; $("hurtVig").style.opacity = v.toFixed(3); } }
   // field of view: wide by default, and aiming only narrows it a little (the sniper scope still zooms right in).
   // A tall phone screen gets the same width of view as a wide one (the vertical angle opens up to keep it).
@@ -15050,7 +15109,7 @@ function render() { gunBusTick();
   gfxFrame(); skyOccTick(); attTick(); snzTick(); DRN.clean(true);
   renderer.setRenderTarget(rt); perfIn(); try { renderer.render(scene, camera); } finally { perfOut(); }
   const now = performance.now(), dtR = render.last ? Math.min(0.1, (now - render.last) / 1000) : 0; render.last = now;
-  postPasses(dtR); postMat.uniforms.uEvMax.value = OPS.on ? OPS.ev : HOST.on ? HOST.ev : 5.5; postMat.uniforms.uOps.value = OPS.on ? 1 : 0; scopeTick(dtR);
+  postPasses(dtR); postMat.uniforms.uEvMax.value = OPS.on ? OPS.ev : HOST.on ? HOST.ev : 5.5; postMat.uniforms.uOps.value = Math.max(OPS.on ? 1 : 0, canDie && state === "play" ? 0.85 * (HURT.k || 0) : 0); scopeTick(dtR);
   renderer.setRenderTarget(null); renderer.render(postScene, postCam); attOverlay();
   DRN.clean(false);
   grCapture();
@@ -17255,7 +17314,7 @@ function knStrike() {
   if (!h) return;
   if (h.object.userData.npc) {
     const npc = h.object.userData.npc, part = h.object.userData.part, sh = solSurface(npc, o, h.dir), armor = !!(sh && sh.armor);
-    npc.hit(h.point, h.dir, part, armor, armor);   // the vest stops the blade: just a shove. No wound marks, no blood
+    HIT_GUN = "knife"; try { npc.hit(h.point, h.dir, part, false, armor); } finally { HIT_GUN = null; }   // the vest stops the blade: just a shove. No wound marks, no blood
     SFX.thud(armor ? 0.5 : 0.8); updateNpcCount(); npcHear(player.pos.x, player.pos.z, 6);
   } else {
     if (AC) { const c = AC.currentTime; tone(c, 0.08, rr(2400, 3200), 2000, 0.08, "triangle"); nz(c, 0.04, "highpass", 3000, 2500, 0.12, 1); }   // steel on something hard
@@ -17813,7 +17872,7 @@ function grFragBoom(o) {
       const fd = new V3().subVectors(tp, up).normalize();
       _grR.set(up, fd); _grR.far = up.distanceTo(tp) + 0.4;
       const hh = _grR.intersectObjects(meshes.concat(propMeshes), false)[0];
-      if (hh && hh.object.userData.npc) { const sb = SHOT_BY; PVP_SHOOTER = _gby; if (_gby && !_gby.me) SHOT_BY = "npc"; try { shootNPC(hh, up, fd, d > 9); } catch (e) { console.warn("frag hit", e); } finally { PVP_SHOOTER = null; SHOT_BY = sb; } }
+      if (hh && hh.object.userData.npc) { const sb = SHOT_BY; PVP_SHOOTER = _gby; if (_gby && !_gby.me) SHOT_BY = "npc"; HIT_GUN = "frag"; try { shootNPC(hh, up, fd, d > 9); } catch (e) { console.warn("frag hit", e); } finally { PVP_SHOOTER = null; SHOT_BY = sb; HIT_GUN = null; } }
     }
   }
   updateNpcCount();
@@ -17828,7 +17887,7 @@ function grFragBoom(o) {
       if (dp < 2.6) { life.lastHit = timeNow; if (PVP.on) { life.hp = 0; updateHP(); pvPlayerKilled(_gby); } else playerDie(); }
       else {
         const hits = Math.min(4, Math.floor(14 / (dp * dp) + Math.random()));
-        for (let i = 0; i < hits; i++) { life.lastHit = timeNow; life.hp -= playerVest() && Math.random() < 0.55 ? rr(25, 35) : rr(45, 60); }
+        for (let i = 0; i < hits; i++) { life.lastHit = timeNow; life.hp -= dmgOf("frag", "chest", playerVest(), dp > 9); HURT.stag = 0.6; }
         if (hits) { SFX.flesh(0.6); updateHP(); if (PVP.on) PVP.meHurtT = timeNow; if (life.hp <= 0) { if (PVP.on) pvPlayerKilled(_gby); else playerDie(); } }
       }
     }
