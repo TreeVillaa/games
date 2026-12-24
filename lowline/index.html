@@ -582,6 +582,8 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const ANISO = renderer.capabilities.getMaxAnisotropy();
+const tutSave = v => { try { localStorage.setItem("llTut", v); } catch (e) {} };
+const TUT_NEW = (() => { try { const v = localStorage.getItem("llTut"); if (v) return v === "new"; const old = ["llLoadout", "bcMap", "bcPrevMap", "llFov2", "llGfx", "llSafe", "llAutoT", "bcDie", "bcAutoAim", "bodycam.faceBlur"].some(k => localStorage.getItem(k) !== null); tutSave(old ? "done" : "new"); return !old; } catch (e) { return false; } })();   // only somebody with nothing saved is new
 const isTouch = ("ontouchstart" in window) || navigator.maxTouchPoints > 0;
 if (isTouch) document.body.classList.add("touch");
 let pixelRatio = Math.min(window.devicePixelRatio || 1, isTouch ? 1.5 : 2);
@@ -10873,6 +10875,7 @@ function fire(auto) {
   for (let pass = 0; pass < 2; pass++) {
     const h = hits.length && hits[0].distance < tg ? hits[0] : null;
     if (h && h.object.userData.prop) {   // wall / stairs / crate: chips, dust, a hole
+      if (h.object.userData.tut) tutHit(h.object.userData.tut, h.point);
       const box = h.object.userData.box, nrm = _w.copy(h.face.normal).transformDirection(h.object.matrixWorld).clone();
       propImpact(h.point, nrm, h.distance, !!(box || h.object.userData.hole));
       const c = h.object.userData.crate;
@@ -11219,7 +11222,7 @@ function getPad() {
 const DZ = 0.25;
 const dz = v => Math.abs(v) < DZ ? 0 : Math.sign(v) * (Math.abs(v) - DZ) / (1 - DZ);
 let menuFocus = 0;
-function menuButtons() { const ov = state === "menu" ? $("menu") : state === "pause" ? $("pause") : state === "missions" ? $("missions") : state === "maps" ? $("maps") : state === "mend" ? $("mend") : state === "online" ? $("online") : state === "vote" ? $("vote") : state === "pvpEnd" ? $("pvEnd") : state === "royq" || state === "roylob" || state === "royend" ? $(state) : state === "dead" && !$("deadScr").classList.contains("hidden") ? $("deadScr") : null; return ov ? [...ov.querySelectorAll(".btn")] : []; }
+function menuButtons() { const ov = state === "menu" ? $("menu") : state === "pause" ? $("pause") : state === "missions" ? $("missions") : state === "maps" ? $("maps") : state === "mend" ? $("mend") : state === "tutwel" || state === "tutend" ? $(state) : state === "online" ? $("online") : state === "vote" ? $("vote") : state === "pvpEnd" ? $("pvEnd") : state === "royq" || state === "roylob" || state === "royend" ? $(state) : state === "dead" && !$("deadScr").classList.contains("hidden") ? $("deadScr") : null; return ov ? [...ov.querySelectorAll(".btn")].filter(x => x.style.display !== "none") : []; }
 function setFocus(i) { const b = menuButtons(); if (!b.length) return; menuFocus = (i + b.length) % b.length; b.forEach((x, j) => x.classList.toggle("focus", j === menuFocus)); b[menuFocus].scrollIntoView?.({ block: "nearest" }); }
 function pollPad(dt) {
   const gp = getPad(); if (!gp) { padPrev = []; W.padTrig = false; return { mx: 0, my: 0, lx: 0, ly: 0, aim: false, lean: 0 }; }
@@ -11227,7 +11230,7 @@ function pollPad(dt) {
   const pressed = i => b(i) && !padPrev[i];
   const out = { mx: dz(gp.axes[0] || 0), my: dz(gp.axes[1] || 0), lx: dz(gp.axes[2] || 0), ly: dz(gp.axes[3] || 0), aim: b(6), lean: 0, full: dz(gp.axes[1] || 0) < -0.92 };
   if (b(14)) out.mx = -1; if (b(15)) out.mx = 1; if (b(12) && !snzOn()) out.my = -1; if (b(13) && !snzOn()) out.my = 1;
-  if (state === "menu" || state === "pause" || state === "dead" || state === "missions" || state === "maps" || state === "mend" || state === "online" || state === "vote" || state === "pvpEnd" || state === "royq" || state === "roylob" || state === "royend") {
+  if (state === "menu" || state === "pause" || state === "dead" || state === "missions" || state === "maps" || state === "mend" || state === "tutwel" || state === "tutend" || state === "online" || state === "vote" || state === "pvpEnd" || state === "royq" || state === "roylob" || state === "royend") {
     if (pressed(12)) setFocus(menuFocus - 1);
     if (pressed(13)) setFocus(menuFocus + 1);
     if (pressed(0)) { initAudio(); const bt = menuButtons()[menuFocus]; if (bt) bt.click(); }
@@ -11236,12 +11239,14 @@ function pollPad(dt) {
     else if (state === "dead" && pressed(9)) respawn();
     else if (state === "missions" && pressed(1)) missionsBack();
     else if (state === "maps" && pressed(1)) mapsBack();
+    else if ((state === "tutwel" || state === "tutend") && pressed(1)) tutMenu();
     else if (state === "online" && pressed(1)) pvOnlineBack();
     else if (state === "vote" && pressed(1)) pvVoteBack();
     else if (state === "royq" && pressed(1)) royQuit();
     else if (state === "roylob" && pressed(9)) royStart();
     if (state === "dead" && PVP.on && (pressed(0) || pressed(5))) PVP.specNext = true;
   } else if (state === "cine") { if (pressed(0) || pressed(9)) { initAudio(); ROY.skip(); }
+  } else if (state === "codes") { cdPad(out, pressed);
   } else if (state === "loadout") {
     const sx = Math.abs(out.mx) > 0.6 ? Math.sign(out.mx) : 0, sy = Math.abs(out.my) > 0.6 ? Math.sign(out.my) : 0;
     if (sy && sy !== loStick.y) loMove(sy); if (sx && sx !== loStick.x) loChange(loSel, sx);
@@ -11265,7 +11270,7 @@ function pollPad(dt) {
     if (b(1) && pollPad.bT > 0 && performance.now() - pollPad.bT > 250) { pollPad.bT = 0; grenadeStart(); }   // hold B: pull the pin
     if (!b(1) && padPrev[1]) { if (pollPad.bT > 0) switchWeapon(); pollPad.bT = 0; grenadeRelease(); }    // tap B: other gun / let go: throw
     if (pressed(8)) pollPad.vT = performance.now();
-    if (b(8) && pollPad.vT > 0 && performance.now() - pollPad.vT > 800) { pollPad.vT = 0; clearNPCs(); }   // hold View: clear NPCs
+    if (b(8) && !TUT.on && pollPad.vT > 0 && performance.now() - pollPad.vT > 800) { pollPad.vT = 0; clearNPCs(); }   // hold View: clear NPCs
     if (!b(8) && padPrev[8] && pollPad.vT > 0) { pollPad.vT = 0; grenadeCycle(); }                    // tap View: grenade type
     out.lean = (b(5) ? 1 : 0) - (b(4) ? 1 : 0);
     if (pressed(9)) pauseGame();
@@ -13931,11 +13936,11 @@ const LC_P = {
   kill: 50, head: 25, win: 300, loss: 100, mission: 500
 };
 const LCN = (() => { let v = null; try { v = JSON.parse(localStorage.getItem("llLC") || "null"); } catch (e) {} v = v && typeof v === "object" ? v : {};
-  return { b: Math.max(0, Math.floor(+v.b || 0)), own: v.own && typeof v.own === "object" ? v.own : {}, run: 0, who: null, arm: 0, armKey: "", said: "", saidT: 0 }; })();
+  return { b: Math.max(0, Math.floor(+v.b || 0)), own: v.own && typeof v.own === "object" ? v.own : {}, used: v.used && typeof v.used === "object" ? v.used : {}, run: 0, who: null, arm: 0, armKey: "", said: "", saidT: 0 }; })();
 LCN.ok = Object.assign({}, LO_DEF, { rifle: "lr1", pistol: "lp9", rskin: "orig", pskin: "orig", melee: "none", gFrag: "0", gRgo: "0", gFlash: "0", gSmoke: "0", drone: "off" }); for (const r of ATT_ROWS) LCN.ok[r.k] = "none";
 const lcFmt = n => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
-const lcSave = () => { try { localStorage.setItem("llLC", JSON.stringify({ b: LCN.b, own: LCN.own })); } catch (e) {} };
-const lcHas = id => !!LCN.own[id];
+const lcSave = () => { try { localStorage.setItem("llLC", JSON.stringify({ b: LCN.b, own: LCN.own, used: LCN.used })); } catch (e) {} };
+const lcHas = id => !!(LCN.own.all || LCN.own[id]);
 const lcMatch = (P, f, L) => P.findIndex((p, i) => Object.entries(f(i)).every(([k, v]) => L[k] === v));
 const LC_PLAIN = ["ranger", "black", "multicam", "woodland", "desert", "acu", "desdig", "urban", "fleck"];
 // the paid look a soldier is wearing: [id, price, name], or null when it's free or yours
@@ -16938,6 +16943,7 @@ function misCount() { let a = 0, k = 0; for (const n of suspects) { if (n.arrest
 function missionTick(dt) {
   if (PVP.on) { pvpTick(dt); return; }
   if (ROY.on) ROY.tick(dt);
+  if (TUT.on) tutTick(dt);
   if (MAP === "school" && SCHOOL.tick) SCHOOL.tick(timeNow, dt);
   doorTick(dt); shoutCD = Math.max(0, shoutCD - dt);
   if (MISSION && AC && !shoutLoading) loadShouts();
@@ -17010,6 +17016,150 @@ if (MISSION) {   // in a mission their rounds are real
   if (MISSION === 2) $("misBrief").innerHTML = "<b>MISSION 2 · APARTMENT RAID</b><br>Four armed robbers are holed up in apartment 4B with the cash and the drugs. Move up the corridor with your partner, stack up on the door together, then go in. SHOUT: each one might drop his gun… or fight. ARREST the ones who give up, COLLECT every piece of evidence (white powder on the tables, cash on a bed). The building is sealed: there's no leaving until it's done.";
 }
 
+// ---- CODES: type one, get what it gives. Capitals and spaces don't matter
+const CODE_S = "58f814757166d72a15fd2bb20e6d5fe0", CODE_H = "6dd5a31c13681e77454ae14babe6f37db67dcf414a84e1be061644a8a4876cc2";
+const CDS = { s: "", f: 0, from: "menu", busy: false, msg: "", ok: false, x: 0, y: 0 };
+const CDK = [..."1234567890QWERTYUIOPASDFGHJKL⌫ZXCVBNM", "SPACE", "ENTER"];
+{ const st = document.createElement("style"); st.textContent = `
+  #codes { gap: 6px; } #codes h2 { margin: 0; font-size: 24px; letter-spacing: .12em; } #cdBox { width: min(560px, 92vw); height: 42px; display: flex; align-items: center; justify-content: center; font: 800 18px var(--ui); letter-spacing: .12em; color: #fff; background: #0c0c0d; box-shadow: inset 0 0 0 1.5px rgba(255,210,87,.5); overflow: hidden; white-space: pre; }
+  #cdBox::after { content: ""; width: 2px; height: 20px; margin-left: 3px; background: #ffd257; animation: loBlink 1s steps(2) infinite; } #cdMsg { min-height: 18px; font: 800 13px var(--ui); letter-spacing: .08em; color: #cfc8c2; } #cdMsg.good { color: #7dff9a; } #cdMsg.bad { color: #ff6b5e; }
+  #cdKeys { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; width: min(560px, 92vw); } #cdKeys button { height: 44px; min-width: 0; padding: 0; border: 0; font: 800 16px var(--ui); color: #ece6e1; background: rgba(24,24,26,.95); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); touch-action: manipulation; cursor: pointer; }
+  #cdKeys button:active { background: #9c0b12; } #cdKeys .w { font-size: 11px; letter-spacing: .02em; } #cdKeys .go { grid-column: span 2; background: linear-gradient(180deg, #ffd257, #c48a14); color: #1b1202; font-size: 13px; } #cdKeys button.foc { box-shadow: inset 0 0 0 2.5px #fff; } #cdKeys button.glow { animation: tutglow .9s infinite; }
+  #cdBack { position: absolute; left: max(18px, env(safe-area-inset-left)); top: 34px; height: 44px; padding: 0 16px; border: 0; font: 800 13px var(--ui); letter-spacing: .14em; color: #ece6e1; background: rgba(20,20,22,.95); box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); touch-action: manipulation; }
+  @media (max-height: 380px) { #cdKeys button { height: 40px; } #cdBox { height: 36px; } #codes h2 { font-size: 20px; } }`; document.head.append(st);
+  document.body.insertAdjacentHTML("beforeend", `<div class="overlay hidden" id="codes"><button id="cdBack">BACK</button><h2>CODES</h2><div id="cdBox"></div><div id="cdMsg"></div><div id="cdKeys">${CDK.map((k, i) => `<button data-i="${i}" class="${k === "ENTER" ? "go" : k.length > 1 ? "w" : ""}">${k === "ENTER" ? "REDEEM" : k}</button>`).join("")}</div></div>`);
+  const b = document.createElement("button"); b.className = "btn alt"; b.id = "codeBtn"; b.dataset.ico = "loadout"; b.textContent = "CODES"; $("loBtn2").after(b); if (MISSION || PVP.on || ROY.on) b.style.display = "none"; }
+const cdTeach = () => CDS.from === "tutend" && !LCN.used.start;   // the tutorial shows which key is next
+function cdDraw() {
+  $("cdBox").textContent = CDS.s; const m = $("cdMsg"); m.textContent = CDS.msg || (cdTeach() ? "TYPE START, THEN REDEEM" : "TYPE YOUR CODE"); m.className = CDS.msg ? (CDS.ok ? "good" : "bad") : "";
+  const t = cdTeach() ? ("START".startsWith(CDS.s) ? ("START"[CDS.s.length] || "ENTER") : "⌫") : null, pad = !!getPad();
+  [...$("cdKeys").children].forEach((e, i) => { e.classList.toggle("foc", pad && i === CDS.f); e.classList.toggle("glow", CDK[i] === t); });
+}
+function cdKey(k) {
+  if (state !== "codes" || CDS.busy) return; if (k === "ENTER") { cdRedeem(); return; }
+  CDS.msg = ""; if (k === "⌫") CDS.s = CDS.s.slice(0, -1); else if (CDS.s.length < 32) CDS.s += k === "SPACE" ? " " : k; cdDraw();
+}
+async function cdSecret(c) {
+  const hex = s => new Uint8Array(s.match(/../g).map(x => parseInt(x, 16))), k = await crypto.subtle.importKey("raw", new TextEncoder().encode(c), "PBKDF2", false, ["deriveBits"]);
+  const d = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: hex(CODE_S), iterations: 250000 }, k, 256)); return [...d].map(x => x.toString(16).padStart(2, "0")).join("") === CODE_H;
+}
+async function cdRedeem() {
+  const c = CDS.s.toLowerCase().replace(/\s+/g, ""); if (!c) return; CDS.busy = true; CDS.ok = false; CDS.msg = "CHECKING…"; cdDraw();
+  try {
+    if (c === "start") { if (LCN.used.start) CDS.msg = "YOU ALREADY USED THAT CODE"; else { LCN.used.start = 1; lcAdd(500, "", true); CDS.ok = true; CDS.msg = "+500 LINE COINS! YOU HAVE " + lcFmt(LCN.b) + " LC"; } }
+    else if (await cdSecret(c)) { LCN.own.all = 1; lcSave(); CDS.ok = true; CDS.msg = "EVERYTHING IS UNLOCKED"; }
+    else CDS.msg = "THAT CODE DOESN'T WORK";
+  } catch (e) { CDS.msg = "COULDN'T CHECK THAT CODE"; }
+  CDS.busy = false; if (CDS.ok) { CDS.s = ""; SFX.place && SFX.place(); } cdDraw();
+}
+function cdOpen() { if (state !== "menu" && state !== "tutend") return; initAudio(); CDS.from = state; CDS.s = CDS.msg = ""; CDS.f = CDK.indexOf("S"); $(state === "menu" ? "menu" : "tutend").classList.add("hidden"); state = "codes"; $("codes").classList.remove("hidden"); cdDraw(); }
+function cdBack() { if (state !== "codes") return; $("codes").classList.add("hidden"); state = CDS.from; if (state === "tutend") tutEndText(); $(state === "menu" ? "menu" : "tutend").classList.remove("hidden"); setFocus(0); }
+function cdPad(out, pressed) {
+  const sx = Math.abs(out.mx) > 0.6 ? Math.sign(out.mx) : 0, sy = Math.abs(out.my) > 0.6 ? Math.sign(out.my) : 0, n = CDK.length; let f = CDS.f;
+  if (sx && sx !== CDS.x) f = (f + sx + n) % n; if (sy && sy !== CDS.y) { f += sy * 10; if (f >= n) f = f - sy * 10 < 30 ? n - 1 : f % 10; if (f < 0) f = Math.min(n - 1, f + 40); }
+  CDS.x = sx; CDS.y = sy; if (f !== CDS.f) { CDS.f = f; cdDraw(); }
+  if (pressed(0)) cdKey(CDK[CDS.f]); if (pressed(2)) cdKey("⌫"); if (pressed(9)) cdKey("ENTER"); if (pressed(1)) cdBack();
+}
+$("cdKeys").addEventListener("click", e => { const b = e.target.closest("button"); if (b) cdKey(CDK[+b.dataset.i]); }); $("cdBack").addEventListener("click", cdBack); $("codeBtn").addEventListener("click", cdOpen);
+addEventListener("keydown", e => { if (state !== "codes") return; e.stopImmediatePropagation(); if (e.ctrlKey || e.metaKey) return; const k = e.key; if (k === "Escape") cdBack(); else if (k === "Enter") cdKey("ENTER"); else if (k === "Backspace") cdKey("⌫"); else if (k === " ") cdKey("SPACE"); else if (/^[a-z0-9]$/i.test(k)) cdKey(k.toUpperCase()); else return; e.preventDefault(); }, true);
+// ---------------------------------------------------------------- TUTORIAL: a new player learns by doing, on paper targets. Nobody shoots back
+const TUT = { on: false, i: 0, t: 0, done: 0, tg: [], a: 0, url: false, start: null };
+{ const st = document.createElement("style"); st.textContent = `
+  #tut { position: fixed; z-index: 7; left: 50%; top: max(8px, env(safe-area-inset-top)); transform: translateX(-50%); width: min(330px, 46vw); display: none; pointer-events: none; font-family: var(--ui); color: #ece6e1; background: rgba(5,5,6,.8); border-left: 3px solid var(--red); padding: 7px 12px 9px; text-align: left; }
+  body.tut.playing #tut { display: block; } #tut small { display: block; font-size: 9px; letter-spacing: .18em; opacity: .65; } #tut b { display: block; font-size: 16px; letter-spacing: .08em; margin: 1px 0 2px; } #tut span { display: block; font-size: 12px; line-height: 1.3; } #tut span.alt { color: #ffd23f; }
+  #tut i.bar { display: block; height: 3px; margin-top: 6px; background: rgba(255,255,255,.16); } #tut i.bar::before { content: ""; display: block; height: 100%; width: calc(var(--p, 0) * 100%); background: var(--red); } #tut.ok { border-left-color: #7dff9a; } #tut.ok i.bar::before { background: #7dff9a; width: 100%; } #tut.ok b { color: #7dff9a; }
+  #tutSkip { position: fixed; z-index: 8; display: none; right: calc(50% - min(165px, 23vw) - 72px); top: max(8px, env(safe-area-inset-top)); width: 64px; height: 44px; font: 800 12px var(--ui); letter-spacing: .1em; color: #ece6e1; background: rgba(5,5,6,.8); border: 1.5px solid rgba(255,255,255,.35); touch-action: none; } body.tut.playing #tutSkip { display: block; }
+  @keyframes tutglow { 0%, 100% { box-shadow: 0 0 0 3px #ffd23f, 0 0 12px 3px rgba(255,210,63,.55); } 50% { box-shadow: 0 0 0 6px #ffd23f, 0 0 34px 12px rgba(255,210,63,.9); } } .tb.tutglow { animation: tutglow .9s infinite; border-color: #ffd23f; color: #fff; }
+  .tutZone { position: fixed; z-index: 4; bottom: 12%; top: 32%; width: 34%; border: 2px dashed #ffd23f; border-radius: 22px; display: none; pointer-events: none; align-items: flex-start; padding-top: 14px; justify-content: center; font: 800 13px var(--ui); letter-spacing: .14em; color: #ffd23f; background: rgba(255,210,63,.07); } .tutZone.on { display: flex; } #tutZL { left: 5%; } #tutZR { right: 22%; }
+  .tutZone::before { content: ""; position: absolute; width: 38px; height: 38px; border-radius: 50%; background: rgba(255,210,63,.75); top: calc(50% + 14px); animation: tutdrag 1.5s ease-in-out infinite; } @keyframes tutdrag { 0%, 100% { transform: translateX(-46px); } 50% { transform: translateX(46px); } } #tutZL::before { animation-name: tutup; } @keyframes tutup { 0%, 20% { transform: translateY(26px); opacity: .4; } 70%, 100% { transform: translateY(-14px); opacity: 1; } }
+  body:not(.playing) .tutZone { display: none; } body.tut #tNpc, body.tut #tClear, body.tut #tType { display: none !important; } body.tut #touch .tb:not(.tutshow), body.tut #osd { visibility: hidden; } body.tut #touch .tb:not(.tutshow) { pointer-events: none; } #tutSkipP { display: none; } body.tut #tutSkipP { display: inline-flex; }`; document.head.append(st);
+  const add = h => { const d = document.createElement("div"); d.innerHTML = h; while (d.firstElementChild) document.body.append(d.firstElementChild); };
+  add(`<div id="tut"><small id="tutN"></small><b id="tutT"></b><span id="tutX"></span><i class="bar"></i></div><button id="tutSkip">SKIP</button><div class="tutZone" id="tutZL">PUSH UP</div><div class="tutZone" id="tutZR">DRAG HERE</div>
+  <div class="overlay hidden" id="tutwel"><div class="recTag">REC · NEW RECRUIT</div><h2 style="margin:0;font-size:30px;letter-spacing:.08em">NEW HERE?</h2><div class="sub" style="max-width:420px">Learn the controls on the training range. It takes about a minute, and nobody shoots at you.</div><div class="mgrid"><button class="btn" id="tutGo" data-ico="play">START TRAINING</button><button class="btn alt" id="tutNo" data-ico="close">SKIP</button></div><div class="hint">You can play it any time from the main menu.</div></div>
+  <div class="overlay hidden" id="tutend"><div class="recTag">REC · TRAINING DONE</div><h2 style="margin:0;font-size:30px;letter-spacing:.08em;color:#7dff9a">YOU'RE READY!</h2><div class="sub" id="tutEndX"></div><div class="mgrid"><button class="btn" id="tutCode" data-ico="loadout">GO TO CODES</button><button class="btn" id="tutOnl" data-ico="play">PLAY ONLINE</button><button class="btn alt" id="tutMenu" data-ico="menu">MAIN MENU</button><button class="btn alt" id="tutRe" data-ico="retry">DO IT AGAIN</button></div></div>`);
+  const mb = document.createElement("button"); mb.className = "btn alt"; mb.id = "tutBtn"; mb.dataset.ico = "aim"; mb.textContent = "TUTORIAL"; $("mapBtn2").after(mb);
+  const pb = document.createElement("button"); pb.className = "btn alt"; pb.id = "tutSkipP"; pb.dataset.ico = "close"; pb.textContent = "SKIP TUTORIAL"; $("resumeBtn").after(pb); }
+if (MISSION || PVP.on || ROY.on) $("tutBtn").style.display = "none";
+const tutIn = () => { const g = getPad(); if (g && g.buttons.some(b => b.pressed) || g && g.axes.some(a => Math.abs(a) > 0.35)) TUT.pad = true; if (!g) TUT.pad = false; return TUT.pad ? 1 : isTouch ? 0 : 2; };
+addEventListener("pointerdown", () => { TUT.pad = false; }, true);
+// each step: title, text for touch / controller / keyboard, what glows, start, and how far along you are (1 = done)
+const TUT_STEPS = [
+  { h: "LOOK AROUND", x: ["Drag your thumb on the right side of the screen.", "Move the right stick.", "Move the mouse."], z: "tutZR", go() { TUT.a = 0; TUT.y = player.yaw; TUT.q = player.pitch; }, p() { let d = player.yaw - TUT.y; d = Math.abs(Math.atan2(Math.sin(d), Math.cos(d))); TUT.a += Math.min(d, 0.5) + Math.min(Math.abs(player.pitch - TUT.q) || 0, 0.5); TUT.y = player.yaw; TUT.q = player.pitch; return TUT.a / 1.5; } },
+  { h: "WALK", x: ["Drag up on the left side of the screen.", "Push the left stick.", "Press W, A, S and D."], z: "tutZL", go() { TUT.a = 0; }, p(dt) { TUT.a += Math.hypot(player.vel.x, player.vel.z) * dt; return TUT.a / 4; } },
+  { h: "RUN", x: ["Push your thumb all the way up, past the ring. You keep running until you let go.", "Push the left stick all the way up and hold it.", "Hold Shift and press W."], z: "tutZL", s: "tSprint", go() { TUT.a = 0; }, p(dt) { if (W.sprinting) TUT.a += dt; return TUT.a / 1; } },
+  { h: "CROUCH", x: ["Stop, then tap CROUCH. It makes you harder to hit.", "Let go of the left stick, then click it in.", "Press Ctrl."], g: "tCrouch", go() { TUT.a = 0; }, p(dt) { if (crouchOn) TUT.a += dt; return TUT.a / 0.35; } },
+  { h: "AIM", x: ["Tap AIM to look down the sights.", "Hold LT to look down the sights.", "Hold the right mouse button."], g: "tAim", go() { TUT.a = 0; if (W.holstered) toggleHolster(); if (crouchOn) setCrouch(false); tutTargets(); }, p(dt) { if (W.holstered) tutAlt("Your gun is put away. " + ["Tap DRAW.", "Hold the right stick in.", "Press H."][tutIn()], "tHol"); if (W.aim > 0.9) TUT.a += dt; return TUT.a / 0.35; } },
+  { h: "SHOOT 3 TARGETS", x: ["Put the sights on a target and press FIRE.", "Put the sights on a target and pull RT.", "Put the sights on a target and click."], g: "tFire", go() { if (!TUT.tg.length) tutTargets(); }, p() { if (W.holstered) return tutAlt("Your gun is put away. " + ["Tap DRAW.", "Hold the right stick in.", "Press H."][tutIn()], "tHol"), tutHits() / 3; if (W.mag <= 0 && !W.reloading) return tutAlt("You're empty! " + ["Tap the reload button.", "Press X to reload.", "Press R to reload."][tutIn()], "tReload"), tutHits() / 3; const w = tutWhere(); tutAlt(w); return tutHits() / 3; } },
+  { h: "RELOAD", x: ["Tap the reload button.", "Tap X.", "Press R."], g: "tReload", go() { TUT.a = 0; if (!W.reloading && W.mag >= cur.cap) { W.mag = Math.max(1, cur.cap - 5); updateAmmo(); } }, p() { if (W.reloading) TUT.a = 1; return TUT.a && !W.reloading ? 1 : TUT.a * 0.5; } },
+  { h: "SWITCH GUNS", x: ["Tap the swap button for your other gun.", "Tap B for your other gun.", "Press 1 or 2 for your other gun."], g: "tSwap", go() { TUT.id = cur.id; }, p() { return cur.id !== TUT.id && !W.sw ? 1 : 0; } },
+  { h: "THROW A GRENADE", x: ["Hold the grenade button, then let go to throw.", "Hold B, then let go to throw.", "Hold G, then let go to throw."], g: "tGren", go() { TUT.a = 0; GR.count[GR.sel] = Math.max(2, GR.count[GR.sel] || 0); grHud(); if (SHD.up || SHD.want) shStow(); }, p() { if (GR.act) TUT.a = GR.act.thrown ? 1 : 0.5; else if (TUT.a === 0.5) TUT.a = 0; if (!GR.act && GR.count[GR.sel] <= 0) { GR.count[GR.sel] = 2; grHud(); } return TUT.a; } }
+];
+const TUT_CARD = (() => { const c = document.createElement("canvas"); c.width = 256; c.height = 420; const g = c.getContext("2d"); g.fillStyle = "#c9a878"; g.fillRect(0, 0, 256, 420); g.strokeStyle = "#3a2a18"; g.lineWidth = 5; for (const [r, f] of [[92, "#e9e2d2"], [62, "#d8402e"], [32, "#ffe27a"]]) { g.beginPath(); g.arc(128, 262, r, 0, 7); g.fillStyle = f; g.fill(); g.stroke(); } g.beginPath(); g.arc(128, 62, 30, 0, 7); g.fillStyle = "#d8402e"; g.fill(); g.stroke(); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+let tutGeo = null, tutMats = null;
+function tutTarget(x, z) {
+  if (!tutGeo) { const s = new THREE.Shape(); s.moveTo(-0.3, 0); s.lineTo(0.3, 0); s.lineTo(0.3, 0.66); s.quadraticCurveTo(0.29, 0.78, 0.13, 0.8); s.lineTo(0.12, 0.96); s.quadraticCurveTo(0, 1.1, -0.12, 0.96); s.lineTo(-0.13, 0.8); s.quadraticCurveTo(-0.29, 0.78, -0.3, 0.66); s.closePath(); tutGeo = new THREE.ShapeGeometry(s, 8); const p = tutGeo.attributes.position, u = tutGeo.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, p.getX(i) / 0.62 + 0.5, p.getY(i) / 1.05); tutMats = [new THREE.MeshStandardMaterial({ map: TUT_CARD, roughness: 0.9, side: 2 }), new THREE.MeshStandardMaterial({ color: 0x6b4d2e, roughness: 0.9 }), new THREE.MeshBasicMaterial({ color: 0x0a0806, side: 2 })]; }
+  const g = new THREE.Group(), m = new THREE.Mesh(tutGeo, tutMats[0]); m.position.y = 0.72; m.castShadow = true; g.add(m);
+  for (const s of [-0.24, 0.24]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.9, 0.025), tutMats[1]); l.position.set(s, 0.45, -0.02); l.castShadow = true; g.add(l); } const b = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.03, 0.35), tutMats[1]); b.position.y = 0.015; g.add(b);
+  g.position.set(x, 0, z); g.rotation.y = Math.atan2(player.pos.x - x, player.pos.z - z); scene.add(g); g.updateMatrixWorld(true);
+  const T = { g, m, hit: false, k: 0, x, z }; m.userData.prop = true; m.userData.tut = T; propMeshes.push(m); TUT.tg.push(T);
+}
+function tutTargets() {   // three in a row in front of you, turned to wherever there is room
+  tutClear(); const P = player.pos, eye = new V3(P.x, 1.4, P.z); let best = null;
+  for (const D of [8, 6.5, 5, 10]) { for (let k = 0; k < 24 && !best; k++) { const yaw = player.yaw + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * Math.PI / 12, fx = -Math.sin(yaw), fz = -Math.cos(yaw), L = [-2, 0, 2].map((o, i) => [P.x + fx * (D + (i === 1 ? 1 : 0)) - fz * o, P.z + fz * (D + (i === 1 ? 1 : 0)) + fx * o]);
+    if (L.every(([x, z]) => !insideProp(x, z, 0.5) && !crates.some(c => Math.hypot(c.b.position.x - x, c.b.position.z - z) < 1) && !segBlocked(eye, new V3(x, 1.2, z)) && !segBlocked(eye, new V3(x, 0.8, z)))) best = L; } if (best) break; }
+  if (!best) { P.copy(TUT.start.p); player.yaw = TUT.start.y; const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw); best = [-2, 0, 2].map(o => [P.x + fx * 5 - fz * o, P.z + fz * 5 + fx * o]); }
+  for (const [x, z] of best) tutTarget(x, z); SFX.place();
+}
+function tutClear() { for (const T of TUT.tg) { scene.remove(T.g); const i = propMeshes.indexOf(T.m); if (i >= 0) propMeshes.splice(i, 1); } TUT.tg.length = 0; }
+const tutHits = () => TUT.tg.filter(T => T.hit).length;
+function tutHit(T, p) {
+  const h = new THREE.Mesh(new THREE.CircleGeometry(0.014, 10), tutMats[2]); h.position.copy(T.g.worldToLocal(p.clone())); h.position.z += 0.004; T.g.add(h);
+  if (!T.hit) { T.hit = true; SFX.place(); }
+}
+function tutWhere() {   // which way to turn when the next target is out of sight
+  let b = null, bd = 9; for (const T of TUT.tg) if (!T.hit) { let d = Math.atan2(-(T.x - player.pos.x), -(T.z - player.pos.z)) - player.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); if (Math.abs(d) < Math.abs(bd)) { bd = d; b = T; } }
+  return b && Math.abs(bd) > 0.55 ? (bd > 0 ? "◀ Turn left to find the next target." : "Turn right to find the next target. ▶") : "";
+}
+function tutAlt(s, glow) { TUT.alt = s; TUT.altG = glow || null; }
+function tutShow() {
+  const S = TUT_STEPS[TUT.i], k = tutIn(), ok = TUT.done > 0, tx = ok ? "Nice!" : TUT.alt || S.x[k], key = TUT.i + "|" + k + ok + tx + (TUT.alt ? 1 : 0); if (key === TUT.key) return; TUT.key = key;
+  $("tut").classList.toggle("ok", ok); $("tutN").textContent = `TRAINING · ${TUT.i + 1} OF ${TUT_STEPS.length}` + (k === 1 ? " · MENU BUTTON TO SKIP" : ""); $("tutT").textContent = (ok ? "✓ " : "") + S.h; $("tutX").textContent = tx; $("tutX").classList.toggle("alt", !ok && !!TUT.alt);
+  for (const e of document.querySelectorAll(".tutglow")) e.classList.remove("tutglow"); for (const id of ["tutZL", "tutZR"]) $(id).classList.toggle("on", !ok && k === 0 && S.z === id);
+  const gl = TUT.altG || S.g; for (const e of document.querySelectorAll('#touch .tb')) e.classList.toggle('tutshow', e.id === gl || TUT_STEPS.slice(0, TUT.i + 1).some(q => q.g === e.id || q.s === e.id));   // a button turns up when you learn it
+  if (!ok && k === 0 && gl) $(gl).classList.add("tutglow");
+}
+function tutStep(i) { TUT.i = i; TUT.t = 0; TUT.done = 0; TUT.alt = ""; TUT.altG = null; TUT.key = ""; TUT_STEPS[i].go(); tutShow(); }
+function tutStart() {
+  if (MAP !== "sandbox") { const u = new URL(location.href); u.searchParams.set("map", "sandbox"); u.searchParams.set("tut", "1"); location.replace(u.toString()); return; }
+  initAudio(); for (const id of ["menu", "tutwel", "tutend", "loadout"]) $(id).classList.add("hidden"); clearNPCs(); $("toast").classList.remove("on");
+  player.pos.copy(TUT.start.p); player.yaw = TUT.start.y; player.pitch = 0; player.vel.set(0, 0, 0); if (crouchOn) setCrouch(false); applyLoadout(); grReset(); if (W.holstered) toggleHolster();
+  TUT.on = true; document.body.classList.add("tut", "playing"); state = "play"; if (!isTouch) canvas.requestPointerLock?.(); tutStep(0);
+}
+function tutStop() { TUT.on = false; tutClear(); document.body.classList.remove("tut", "playing"); for (const e of document.querySelectorAll(".tutglow")) e.classList.remove("tutglow"); for (const id of ["tutZL", "tutZR", "pause"]) $(id).classList[id === "pause" ? "add" : "remove"](id === "pause" ? "hidden" : "on"); W.trigHeld = W.padTrig = W.aimHeld = W.aimToggle = false; $("tAim").classList.remove("on"); setSprintLatch(false); if (crouchOn) setCrouch(false); life.safeUntil = timeNow + 3; if (GR.act) grenadeRelease(); if (document.pointerLockElement) document.exitPointerLock?.(); tutSave("done"); }
+function tutMenu() {
+  if (TUT.on) tutStop(); tutSave("done"); for (const id of ["tutwel", "tutend", "pause"]) $(id).classList.add("hidden");
+  if (TUT.url) { let m = "sandbox"; try { m = localStorage.getItem("bcMap") || "sandbox"; } catch (e) {} const u = new URL(location.href); u.searchParams.delete("tut"); u.searchParams.set("map", m); location.replace(u.toString()); return; }
+  grReset(); player.pos.copy(TUT.start.p); player.yaw = TUT.start.y; player.pitch = 0; if (!npcs.length) { spawnNPC(-1.4, -3.5, 0.15, NPC_TYPES[0]); spawnNPC(1.8, -6.5, -0.3, NPC_TYPES[2]); }
+  state = "menu"; $("menu").classList.remove("hidden"); setFocus(0);
+}
+function tutTick(dt) {
+  for (const T of TUT.tg) if (T.hit && T.k < 1) { T.k = Math.min(1, T.k + dt * 3.2); T.g.rotation.order = "YXZ"; T.g.rotation.x = -1.5 * T.k * T.k; }
+  if (state !== "play") return; life.safeUntil = timeNow + 1; if (placing) setPlacing(false);
+  if (TUT.done > 0) { if ((TUT.done -= dt) <= 0) { if (TUT.i + 1 < TUT_STEPS.length) tutStep(TUT.i + 1); else { tutStop(); state = "tutend"; tutEndText(); $("tutend").classList.remove("hidden"); setFocus(0); } } return; }
+  TUT.t += dt; TUT.alt = ""; TUT.altG = null; const p = clamp(TUT_STEPS[TUT.i].p(dt), 0, 1); $("tut").style.setProperty("--p", p.toFixed(2));
+  if (p >= 1 && TUT.t > 0.4) { TUT.done = TUT.i === TUT_STEPS.length - 1 ? 3.2 : 0.8; SFX.place(); } tutShow();
+}
+function tutEndText() {   // the last lesson: the START code
+  const u = LCN.used.start; $("tutCode").style.display = u ? "none" : ""; $("tutEndX").innerHTML = u ? 'You know the controls and you have <span class="lcB"></span>. Spend them in LOADOUT, and earn more in matches and missions.' : 'One last thing: <b style="color:#ffd257">free coins!</b> Go to <b>CODES</b> and type <b style="color:#ffd257">START</b> to get <b style="color:#ffd257">500 Line Coins</b>.'; lcBal();
+}
+$("tutCode").addEventListener("click", cdOpen);
+function tutBoot() {
+  TUT.start = { p: player.pos.clone(), y: player.yaw }; TUT.url = new URLSearchParams(location.search).get("tut") === "1" && MAP === "sandbox"; if (state !== "menu" || MISSION || PVP.on || ROY.on) return;
+  if (TUT.url || (TUT_NEW && MAP === "sandbox")) { state = "tutwel"; $("menu").classList.add("hidden"); $("tutwel").classList.remove("hidden"); setFocus(0); }
+}
+$("tutGo").addEventListener("click", tutStart); $("tutRe").addEventListener("click", tutStart); $("tutBtn").addEventListener("click", tutStart); $("tutNo").addEventListener("click", tutMenu); $("tutMenu").addEventListener("click", tutMenu); $("tutSkipP").addEventListener("click", tutMenu);
+$("tutSkip").addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); }); $("tutSkip").addEventListener("click", e => { e.stopPropagation(); tutMenu(); });
+$("tutOnl").addEventListener("click", () => { TUT.url = false; tutMenu(); pvOpenOnline(); });
 // ---------------------------------------------------------------- boot
 const PAR_COMPILE = !!renderer.getContext().getExtension("KHR_parallel_shader_compile");
 resize();
@@ -17065,7 +17215,7 @@ setG17Skin("orig");   // the old Glock-only skins are replaced by the loadout's 
 LO = lcClean(LO); LCN.ok = Object.assign({}, LO);
 applyLoadout(true);
 camera.rotation.set(0, 0, 0);
-state = "menu"; setFocus(0); if (pvOnlineAuto) pvOpenOnline(); if (ROY.on) ROY.lobby();
+state = "menu"; setFocus(0); if (pvOnlineAuto) pvOpenOnline(); if (ROY.on) ROY.lobby(); tutBoot();
 $("loading").classList.add("hidden");
 requestAnimationFrame(loop);
 // while you're on the menu: build the loadout stage and compile its shaders in the background, so PLAY opens it at once
