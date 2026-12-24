@@ -15636,7 +15636,7 @@ const _gbox = new THREE.Box3(), _gsz = new V3();
 const GBASE = new WeakMap(), GSIZE = new WeakMap();   // not userData: clone() copies that through JSON
 function skinMeshes(list, id) {
   for (const x of list) {
-    if (x.userData.txt) continue;
+    if (x.userData.txt || x.material.isShaderMaterial) continue;
     if (!GBASE.has(x)) { GBASE.set(x, x.material); if (!x.geometry.boundingBox) x.geometry.computeBoundingBox(); GSIZE.set(x, Math.max(1e-4, x.geometry.boundingBox.getSize(_gsz).length())); }
     const b = GBASE.get(x), s = GSIZE.get(x);
     x.material = id === "orig" ? b : Array.isArray(b) ? b.map(q => gunSkinMat(q, id, s)) : gunSkinMat(b, id, s);
@@ -17313,7 +17313,7 @@ function openLoadout(from) {
 }
 function loDeploy() {
   if (state !== "loadout") return; const lk = lcDrop();
-  $("loadout").classList.add("hidden"); applyLoadout(); grReset(); if (lk) toast(lk[0].n + " IS LOCKED · NOT BOUGHT");
+  $("loadout").classList.add("hidden"); try { applyLoadout(); } catch (e) { console.error("loadout", e); if (!LW.includes(cur) && LW[0]) try { equip(LW[0]); } catch (_) {} } grReset(); if (lk) toast(lk[0].n + " IS LOCKED · NOT BOUGHT");
   state = "play"; document.body.classList.add("playing"); $("pause").classList.add("hidden");
   if (!isTouch) canvas.requestPointerLock?.();
 }
