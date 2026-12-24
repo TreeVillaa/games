@@ -622,16 +622,18 @@ scene.add(camera);
 const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
 rt.depthTexture = new THREE.DepthTexture(4, 4);
 const postMat = new THREE.ShaderMaterial({
-  uniforms: { tLum: { value: null }, tBloom: { value: null }, uBloom: { value: 1 }, uDR: { value: new THREE.Matrix3() }, uTanH: { value: new THREE.Vector2(1, 1) }, uMB: { value: 0 }, uGain: { value: 1 }, uExpo: { value: 1 }, uEvMax: { value: 5.5 }, uOps: { value: 0 },
+  uniforms: { tGI: { value: null }, uGI: { value: 0 }, uSSR: { value: 0 }, tLum: { value: null }, tBloom: { value: null }, uBloom: { value: 1 }, uDR: { value: new THREE.Matrix3() }, uTanH: { value: new THREE.Vector2(1, 1) }, uMB: { value: 0 }, uGain: { value: 1 }, uExpo: { value: 1 }, uEvMax: { value: 5.5 }, uOps: { value: 0 },
     uGl: { value: 0 }, uBang: { value: 0 }, uGhost: { value: 0 }, tGhost: { value: null }, uAO: { value: 1 }, uCamW: { value: new THREE.Matrix4() }, uSunUV: { value: new THREE.Vector2() }, uSunK: { value: 0 }, uSunW: { value: new THREE.Vector3(0, 1, 0) }, uFogC: { value: new THREE.Color() }, uMist: { value: 0.02 }, uFL: { value: 0 }, uFLd: { value: new THREE.Vector3(0.01, -0.012, -1).normalize() },
     tDiffuse: { value: rt.texture }, uScope: { value: 0 }, uScR: { value: 0.46 }, uScOut: { value: 0.28 }, uScOff: { value: new THREE.Vector2() }, uScFade: { value: 0 }, uTime: { value: 0 }, uFx: { value: 1 }, uAspect: { value: 1 }, uK: { value: 0.2 }, uFaces: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uFaceN: { value: 0 }, uFaceD: { value: new Array(8).fill(0) }, uFaceW: { value: new Array(8).fill(0) }, tDepth: { value: rt.depthTexture }, uNear: { value: 0.02 }, uFar: { value: 1600 }, uFlash: { value: 0 }, uTexel: { value: new THREE.Vector2(1e-3, 1e-3) } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
   fragmentShader: `
-    uniform sampler2D tGhost; uniform float uGl, uBang, uGhost, uAO, uSunK, uMist, uFL; uniform mat4 uCamW; uniform vec2 uSunUV; uniform vec3 uSunW, uFogC, uFLd;
+    uniform sampler2D tGI; uniform float uGI, uSSR; uniform sampler2D tGhost; uniform float uGl, uBang, uGhost, uAO, uSunK, uMist, uFL; uniform mat4 uCamW; uniform vec2 uSunUV; uniform vec3 uSunW, uFogC, uFLd;
     uniform sampler2D tLum, tBloom; uniform float uBloom, uMB, uGain, uExpo, uEvMax, uOps; uniform mat3 uDR; uniform vec2 uTanH;
     uniform float uScope, uScR, uScFade, uScOut; uniform vec2 uScOff;
     uniform sampler2D tDiffuse; uniform float uTime, uFx, uAspect, uK; uniform vec4 uFaces[8]; uniform int uFaceN; uniform float uFaceD[8]; uniform float uFaceW[8]; uniform sampler2D tDepth; uniform float uNear, uFar, uFlash; uniform vec2 uTexel; varying vec2 vUv;
     float rand(vec2 co){ vec3 p3 = fract(vec3(co.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }   // sin-free hash: no moire rings
+    float LZ(vec2 u) { return uNear * uFar / (uFar - texture2D(tDepth, u).x * (uFar - uNear)); }
+    vec3 VP(vec2 u) { return vec3((u * 2.0 - 1.0) * uTanH, -1.0) * LZ(u); }
     void main(){
       // a video link breaking up: rows slip sideways, blocks go coarse, the picture rolls
       vec2 gv = vUv;
@@ -647,7 +649,7 @@ const postMat = new THREE.ShaderMaterial({
       float r2c = 0.25 * uAspect * uAspect + 0.25;
       float f = (1.0 - 0.35 * k + k * r2) / (1.0 - 0.35 * k + k * r2c);
       vec2 d = c * f;
-      float ca = 0.0035 * uFx * r2 * 3.0;
+      float ca = 0.0021 * uFx * r2 * 3.0;
       // the scope's lens: a touch of barrel distortion and colour fringing toward its rim
       vec2 scq = vec2(c.x * uAspect, c.y); float scr = length(scq) / uScR;
       if (uScope > 0.0 && scr < 1.0) { d *= 1.0 + 0.06 * scr * scr; ca = 0.007 * smoothstep(0.55, 1.0, scr); }
@@ -695,24 +697,21 @@ const postMat = new THREE.ShaderMaterial({
       // ---- ambient occlusion (screen space, from depth): corners, wall feet, under things. Each sample is compared with
       // where the local surface plane says it should be, so open floors and walls don't darken themselves.
       if (zb < 0.99999 && lin > 0.75) {
-        if (uAO > 0.0 && lin < 60.0) {
-          // work on the depth texels themselves (the lens resample puts sp between them, and a nearest-texel depth
-          // compared against a sub-texel plane prediction bands into moire rings)
-          vec2 spT = (floor(sp / uTexel) + 0.5) * uTexel;
-          float l0 = uNear * uFar / (uFar - texture2D(tDepth, spT).x * (uFar - uNear));
-          float lxp = uNear * uFar / (uFar - texture2D(tDepth, spT + vec2(uTexel.x, 0.0)).x * (uFar - uNear)), lxm = uNear * uFar / (uFar - texture2D(tDepth, spT - vec2(uTexel.x, 0.0)).x * (uFar - uNear));
-          float lyp = uNear * uFar / (uFar - texture2D(tDepth, spT + vec2(0.0, uTexel.y)).x * (uFar - uNear)), lym = uNear * uFar / (uFar - texture2D(tDepth, spT - vec2(0.0, uTexel.y)).x * (uFar - uNear));
-          float gx = abs(lxp - l0) < abs(l0 - lxm) ? lxp - l0 : l0 - lxm, gy = abs(lyp - l0) < abs(l0 - lym) ? lyp - l0 : l0 - lym;
-          float ddx = clamp(gx, -0.05 * l0, 0.05 * l0), ddy = clamp(gy, -0.05 * l0, 0.05 * l0);
-          float rad = clamp(0.3 / (l0 * 2.0 * uTanH.y), 0.003, 0.09), occ = 0.0, jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy + floor(fract(uTime) * 4.0) * 5.588, vec2(0.06711056, 0.00583715)))) * 6.2831;
-          for (int i = 0; i < 8; i++) {
-            float an = float(i) * 2.39996 + jit, rr = rad * sqrt((float(i) + 0.5) / 8.0);
-            vec2 q = (floor((spT + vec2(cos(an) * rr / uAspect, sin(an) * rr)) / uTexel) + 0.5) * uTexel, o = q - spT;
-            float dq = texture2D(tDepth, q).x, lq = uNear * uFar / (uFar - dq * (uFar - uNear));
-            float dif = l0 + ddx * o.x / uTexel.x + ddy * o.y / uTexel.y - lq;
-            occ += smoothstep(0.025, 0.16, dif) * (1.0 - smoothstep(0.35, 0.95, dif));
-          }
-          col *= 1.0 - occ / 8.0 * 0.72 * uAO * (1.0 - smoothstep(30.0, 60.0, lin));
+        if (uGI > 0.0) { vec4 gi = texture2D(tGI, sp); float mx = max(max(col.r, col.g), col.b); vec3 alb = (col + 0.02 * mx) / (mx * 1.02 + 1e-4);
+          col = col * mix(1.0, gi.a, uGI) + gi.rgb * alb * uGI * 0.95; }
+        float rf = 1.0 - texture2D(tDiffuse, sp).a;
+        if (uSSR > 0.0 && rf > 0.03 && lin < 90.0) {
+          vec2 st = (floor(sp / uTexel) + 0.5) * uTexel; vec3 P = VP(st);
+          vec3 xp = VP(st + vec2(uTexel.x, 0.0)) - P, xm = P - VP(st - vec2(uTexel.x, 0.0)), yp = VP(st + vec2(0.0, uTexel.y)) - P, ym = P - VP(st - vec2(0.0, uTexel.y));
+          vec3 nn = normalize(cross(abs(xp.z) < abs(xm.z) ? xp : xm, abs(yp.z) < abs(ym.z) ? yp : ym)), rd2 = reflect(normalize(P), nn);
+          float fz = (1.0 - smoothstep(0.1, 0.5, rd2.z)) * step(max(min(abs(xp.z), abs(xm.z)), min(abs(yp.z), abs(ym.z))), 0.02 + 0.06 * lin);   // not on hairline gaps
+          if (fz > 0.0) { float s2 = 0.1 * (1.0 + 0.12 * lin), tt = s2 * (0.35 + 0.65 * rand(gl_FragCoord.xy)), pt = 0.0; vec2 hq = vec2(0.0); float hit = 0.0;
+            for (int i = 0; i < 18; i++) { vec3 Q = P + nn * 0.01 * lin * 0.3 + rd2 * tt; if (Q.z > -0.8) break; vec2 q = Q.xy / (-Q.z * uTanH) * 0.5 + 0.5; if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) break;
+              float dz = -Q.z - LZ(q);
+              if (dz > 0.0) { if (dz < s2 * 1.4 + 0.12 && LZ(q) > 0.75) { float a = pt, b = tt; for (int k = 0; k < 4; k++) { float m = (a + b) * 0.5; vec3 M = P + rd2 * m; vec2 mq = M.xy / (-M.z * uTanH) * 0.5 + 0.5; if (-M.z > LZ(mq)) b = m; else a = m; hq = mq; } hit = 1.0; break; } }
+              pt = tt; tt += s2; s2 *= 1.32; }
+            if (hit > 0.0) { vec2 e = smoothstep(vec2(0.0), vec2(0.09), hq) * smoothstep(vec2(0.0), vec2(0.09), 1.0 - hq); vec2 bl = vec2(0.0025 + 0.0012 * tt / lin, 0.0); vec3 rc = (texture2D(tDiffuse, hq).rgb * 2.0 + texture2D(tDiffuse, hq + bl).rgb + texture2D(tDiffuse, hq - bl).rgb + texture2D(tDiffuse, hq + bl.yx).rgb + texture2D(tDiffuse, hq - bl.yx).rgb) / 6.0;
+              col = mix(col, min(rc, vec3(8.0)), clamp(rf * 1.1, 0.0, 0.92) * uSSR * fz * e.x * e.y); } }
         }
       }
       // ---- the air: low mist that hugs the ground (thicker the lower the ray runs), lit like the sky and brighter
@@ -752,7 +751,7 @@ const postMat = new THREE.ShaderMaterial({
       col += texture2D(tBloom, sp).rgb * 0.16 * uBloom;
       // auto exposure: the camera opens up in the dark and stops down in daylight, a beat behind
       float ev = clamp(0.18 / exp2(texture2D(tLum, vec2(0.5)).r), 0.42, uEvMax) * uExpo;
-      col *= ev;
+      col *= ev; { vec4 wb = texture2D(tLum, vec2(0.5)); float wt = clamp((wb.g - wb.b) * 0.5, -0.45, 0.45) * 0.6 * uFx; col *= exp2(vec3(-wt, 0.0, wt)); }   // warm-cold only: a lawn must not turn the sky pink
       float vig = smoothstep(1.25, 0.2, length(cc) * 1.15);
       col *= mix(1.0, vig, 0.7 * uFx + 0.12);
       col *= 1.0 + uFlash * vec3(0.55, 0.38, 0.2);
@@ -778,11 +777,11 @@ const postMat = new THREE.ShaderMaterial({
       // sensor noise: worst in the shadows and when the camera is pushing gain in the dark; a little colour in it
       float lu = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114)), gn = clamp(ev / 1.6, 1.0, 3.2);
       float g = rand(vUv * 1000.0 + fract(uTime) * 37.0) - 0.5, gc = rand(vUv * 731.0 + fract(uTime * 1.3) * 11.0) - 0.5;
-      float na = (0.018 + 0.045 * (1.0 - smoothstep(0.0, 0.45, lu))) * gn * uFx;
+      float na = (0.014 + 0.032 * (1.0 - smoothstep(0.0, 0.45, lu))) * gn * uFx;
       gl_FragColor.rgb += g * na + vec3(gc, -gc * 0.5, -gc * 0.4) * na * 0.35;
       // the cheap sensor's grade: a faint cold cast in the shadows, highlights a touch warm, a little less colour
-      gl_FragColor.rgb *= mix(vec3(0.95, 1.0, 1.03), vec3(1.02, 1.0, 0.96), smoothstep(0.15, 0.8, lu)) * (uFx > 0.5 ? 1.0 : 1.0);
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114))), 0.14 * uFx);
+      gl_FragColor.rgb *= mix(vec3(1.0, 1.0, 0.97), vec3(1.015, 1.0, 0.965), smoothstep(0.15, 0.8, lu)) * (uFx > 0.5 ? 1.0 : 1.0);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114))), 0.2 * uFx);
       { vec3 g3 = clamp(gl_FragColor.rgb, 0.0, 1.0); gl_FragColor.rgb = mix(gl_FragColor.rgb, g3 * g3 * (3.0 - 2.0 * g3), 0.2); }   // a little more contrast, blacks a touch deeper
       if (uOps > 0.0) { vec3 o3 = clamp(gl_FragColor.rgb, 0.0, 1.0); float ol = dot(o3, vec3(0.299, 0.587, 0.114));
         o3 = mix(o3, vec3(ol), 0.5); o3 *= mix(vec3(0.9, 0.99, 1.05), vec3(1.01, 1.0, 0.95), smoothstep(0.08, 0.7, ol)); o3 = max(o3 - 0.012, 0.0); o3 *= 1.0 - 0.38 * smoothstep(0.35, 1.0, length(vUv - 0.5) * 1.35); gl_FragColor.rgb = mix(gl_FragColor.rgb, o3 / (1.0 + 0.16 * o3), uOps); }
@@ -794,6 +793,151 @@ const postMat = new THREE.ShaderMaterial({
     }`,
   depthTest: false, depthWrite: false
 });
+// ================================================================ GRAPHICS 2: bounced light, real reflections, contact-hardening
+// shadows, close-up surface detail. Everything here is a layer over the maps; nothing about them changes.
+// ---- shadows: sharp where a thing touches the ground, softer the further away it is. Fewer map reads than the filter it replaces
+{ const k = "shadowmap_pars_fragment", s = THREE.ShaderChunk[k], a = s.indexOf("#elif defined( SHADOWMAP_TYPE_PCF_SOFT )"), b = s.indexOf("#elif defined( SHADOWMAP_TYPE_VSM )", a);
+  if (a > 0 && b > a) THREE.ShaderChunk[k] = s.slice(0, a) + `#elif defined( SHADOWMAP_TYPE_PCF_SOFT )
+      float tx = 1.0 / shadowMapSize.x, an = fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) ) * 6.2831853;
+      float bn = 0.0, bz = 0.0;
+      for ( int i = 0; i < 5; i ++ ) { float r = i == 0 ? 0.0 : max( 0.0024, 1.5 * tx ) * ( 0.4 + 0.2 * float( i ) ), t = an + float( i ) * 2.39996;
+        float d = unpackRGBAToDepth( texture2D( shadowMap, shadowCoord.xy + vec2( cos( t ), sin( t ) ) * r ) ); if ( d < shadowCoord.z - r * 0.28 ) { bn += 1.0; bz += d; } }
+      float pr = bn > 0.0 ? clamp( ( shadowCoord.z - bz / bn ) * 0.075, 1.2 * tx, 0.0045 ) : 1.3 * tx;
+      shadow = 0.0;
+      for ( int i = 0; i < 10; i ++ ) { float r = pr * sqrt( ( float( i ) + 0.5 ) / 10.0 ), t = an + float( i ) * 2.39996;
+        shadow += texture2DCompare( shadowMap, shadowCoord.xy + vec2( cos( t ), sin( t ) ) * r, shadowCoord.z - r * 0.28 ); }
+      shadow *= 0.1;
+    ` + s.slice(b); }
+const GX = { U: { tDet: { value: null }, uDet: { value: 1 } }, asph: null };
+// ---- one small tiling picture of "stuff surfaces have": rg = tiny bumps, b = grit / pits / scratches, a = big soft patches (evenly spread 0..1)
+function gxDetTex() {
+  const N = 256, sd = 4711; let st = sd; const R = () => (st = (st * 16807) % 2147483647) / 2147483647;
+  const fbm = L => { const o = new Float32Array(N * N); for (const [F, A] of L) { const g = Float32Array.from({ length: F * F }, R);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const X = x * F / N, Y = y * F / N, i = X | 0, j = Y | 0, a = X - i, b = Y - j, u = a * a * (3 - 2 * a), v = b * b * (3 - 2 * b), i1 = (i + 1) % F, j1 = (j + 1) % F;
+      o[y * N + x] += A * ((g[j * F + i] * (1 - u) + g[j * F + i1] * u) * (1 - v) + (g[j1 * F + i] * (1 - u) + g[j1 * F + i1] * u) * v); } } return o; };
+  const h = fbm([[8, 0.16], [16, 0.14], [32, 0.18], [64, 0.24], [128, 0.28]]), P = fbm([[3, 1], [6, 0.6], [12, 0.35], [24, 0.18]]);
+  const put = (x, y, v) => { h[(((y | 0) % N + N) % N) * N + (((x | 0) % N + N) % N)] += v; };
+  for (let i = 0; i < 260; i++) { const x = R() * N, y = R() * N, r = 0.6 + R() * R() * 3, d = -0.18 - R() * 0.2; for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) if (a * a + b * b <= r * r) put(x + a, y + b, d); }
+  for (let i = 0; i < 26; i++) { let x = R() * N, y = R() * N, a = R() * TAU; const n = 12 + R() * 60, d = -0.1 - R() * 0.16; for (let k = 0; k < n; k++) { a += (R() - 0.5) * 0.08; x += Math.cos(a); y += Math.sin(a); put(x, y, d); } }
+  const rank = new Float32Array(N * N); [...P.keys()].sort((a, b) => P[a] - P[b]).forEach((k, i) => { rank[k] = i / (N * N - 1); });
+  const D = new Uint8Array(N * N * 4), at = (x, y) => h[((y + N) % N) * N + (x + N) % N];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const j = (y * N + x) * 4; D[j] = clamp(128 - (at(x + 1, y) - at(x - 1, y)) * 210, 0, 255); D[j + 1] = clamp(128 - (at(x, y + 1) - at(x, y - 1)) * 210, 0, 255); D[j + 2] = clamp(128 + (at(x, y) - 0.5) * 330, 0, 255); D[j + 3] = rank[y * N + x] * 255; }
+  const t = new THREE.DataTexture(D, N, N, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = Math.min(ANISO, 4); t.needsUpdate = true; return t;
+}
+// what a surface is: 1 = street / yard that holds puddles, 2 = polished floor, 3 = masonry a fight has marked, 0 = anything else
+const GX_WAR = () => ["village", "mall", "docks", "city", "outpost", "rail", "prison"].includes(MAP);
+function gxKind(m) { const T = pvRealTex.T, s = m.map && m.map.source; if (!T || !s) return 0; const is = (...k) => k.some(n => T[n] && T[n].source === s);
+  return is("asph") ? 1 : is("tile", "mallfloor") ? 2 : GX_WAR() && is("cmu", "conc", "brick", "plaster", "mud") ? 3 : is("gravel", "sand", "mud", "hesco", "cmu", "conc", "brick") ? 4 : 0; }
+// adds the close-up detail to a map surface (never to people or guns: it is pinned to the world), and tells the picture pass how mirror-like each pixel is
+function gxInject(sh, m) {
+  Object.assign(sh.uniforms, GX.U); const k = m.userData.gxK, W = k >= 0; let f = sh.fragmentShader;
+  if (W) f = f.replace("#include <common>", "#include <common>\nuniform sampler2D tDet; uniform float uDet; float gxPud = 0.0; vec3 gxNw = vec3(0.0);")
+    .replace("#include <color_fragment>", `#include <color_fragment>
+      vec4 gxG = vec4(0.5);
+      if (uDet > 0.0) {
+        #ifdef FLAT_SHADED
+          vec3 gxV = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+        #else
+          vec3 gxV = normalize(vNormal);
+        #endif
+        vec3 gxW = cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz, gxA = abs((vec4(gxV, 0.0) * viewMatrix).xyz);
+        bool up = gxA.y > 0.7, sx = gxA.x > gxA.z; vec2 uvD = up ? gxW.xz : sx ? gxW.zy : gxW.xy; float dD = length(vViewPosition), fN = 1.0 - smoothstep(3.5, 13.0, dD), fM = 1.0 - smoothstep(18.0, 60.0, dD);
+        vec4 d1 = texture2D(tDet, uvD * 1.83), d2 = texture2D(tDet, uvD * 0.37 + 0.31); gxG = vec4(mix(0.5, d1.b, fN), mix(0.5, d2.b, fM), d2.a, fM);
+        diffuseColor.rgb *= (1.0 + (gxG.x - 0.5) * ${k ? "0.55" : "0.3"}) * (1.0 + (gxG.y - 0.5) * ${k ? "0.34" : "0.16"});
+        vec2 gn = (d1.rg * 2.0 - 1.0) * ${k === 0 ? "0.2" : k === 2 ? "0.1" : "0.5"} * fN + (d2.rg * 2.0 - 1.0) * ${k === 0 ? "0.08" : k === 2 ? "0.04" : "0.3"} * fM;
+        ${k === 1 ? `float bigP = texture2D(tDet, uvD * 0.043).a; if (up) { float pn = bigP * 0.8 + d2.a * 0.2; gxPud = smoothstep(0.735, 0.77, pn) * smoothstep(0.45, 0.8, skyLayer(texture2D(tSkyV, (gxW.xz - uSkyB.xy) * uSkyB.z), gxW.y + 0.2)); float dmp = smoothstep(0.62, 0.75, pn);
+          diffuseColor.rgb *= 1.0 - 0.38 * max(dmp * 0.7, gxPud); gxG.w = dmp; }` : ""}
+        ${k === 3 ? `float hot = texture2D(tDet, uvD * 0.05 + 0.6).a; if (!up && dD < 26.0) { vec2 c = floor(uvD * 2.1), q = fract(uvD * 2.1); float h1 = fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453), h2 = fract(h1 * 57.31), h3 = fract(h1 * 913.7);
+          if (h1 < 0.5 * smoothstep(0.7, 0.95, hot) + 0.012) { vec2 o = q - vec2(0.25 + 0.5 * h2, 0.25 + 0.5 * h3); float r = length(o) * (1.0 + 0.5 * (d1.b - 0.5)), R0 = 0.035 + 0.045 * h2, a = clamp(3.0 - dD * 0.1, 0.0, 1.0);
+            float hole = 1.0 - smoothstep(R0 * 0.3, R0 * 0.55, r), chip = 1.0 - smoothstep(R0 * 0.9, R0 * 1.5, r); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.3 + 0.04, chip * 0.6 * a); diffuseColor.rgb *= 1.0 - 0.85 * hole * a; gn += normalize(o + 1e-4) * chip * (1.0 - hole) * 0.8 * a; } }` : ""}
+        gn *= uDet * (1.0 - gxPud); gxNw = up ? vec3(gn.x, 0.0, gn.y) : sx ? vec3(0.0, gn.y, gn.x) : vec3(gn.x, gn.y, 0.0);
+      }`)
+    .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
+      roughnessFactor = clamp(roughnessFactor * (0.76 + 0.48 * gxG.x), 0.03, 1.0);
+      ${k === 1 ? "roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.62, uDet * gxG.w); roughnessFactor = mix(roughnessFactor, 0.045, gxPud);" : ""}
+      ${k === 2 ? "if (uDet > 0.0) roughnessFactor = min(roughnessFactor, mix(0.13, 0.4, smoothstep(0.3, 0.95, gxG.z)) + 0.2 * abs(gxG.x - 0.5));" : ""}`)
+    .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+      normal = normalize(normal + (viewMatrix * vec4(gxNw, 0.0)).xyz);${k === 1 ? " normal = normalize(mix(normal, nonPerturbedNormal, gxPud * 0.96));" : ""}`);
+  f = f.replace("#include <dithering_fragment>", `#include <dithering_fragment>
+      #if defined( OPAQUE ) && defined( STANDARD )
+      { float f0 = dot(material.specularColor, vec3(0.3333)), nv = 1.0 - clamp(dot(normal, geometryViewDir), 0.0, 1.0);
+        float gl = (1.0 - smoothstep(0.1, 0.55, roughnessFactor)) * (f0 + (1.0 - f0) * nv * nv * nv * nv * nv); gl_FragColor.a = 1.0 - ${k === 2 ? "min(gl * 1.5 + 0.02, 0.9)" : "gl"}; }
+      #endif`);
+  sh.fragmentShader = f;
+}
+// ---- light bouncing off what is near, and the soft dark where things meet: worked out at half size, smoothed, laid over the picture
+const giRT = [0, 1].map(() => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false }));
+const GI_COM = `uniform sampler2D tDepth; uniform vec2 uTx; uniform float uNear, uFar; varying vec2 vUv; float LZ(vec2 u) { return uNear * uFar / (uFar - texture2D(tDepth, u).x * (uFar - uNear)); }`;
+const giMat = new THREE.ShaderMaterial({ uniforms: { tDepth: { value: rt.depthTexture }, tSrc: { value: rt.texture }, uTx: { value: new THREE.Vector2() }, uNear: { value: 0.02 }, uFar: { value: 1600 }, uTanH: { value: new THREE.Vector2(1, 1) }, uAsp: { value: 1 }, uSunV: { value: new THREE.Vector3(0, 1, 0) }, uCS: { value: 0 } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`, depthTest: false, depthWrite: false,
+  fragmentShader: GI_COM + ` uniform sampler2D tSrc; uniform vec2 uTanH; uniform float uAsp, uCS; uniform vec3 uSunV;
+    vec3 VP(vec2 u) { return vec3((u * 2.0 - 1.0) * uTanH, -1.0) * LZ(u); }
+    void main(){
+      vec2 u0 = (floor(vUv / uTx) + 0.5) * uTx; vec3 P = VP(u0); float l = -P.z;   // uTx: one full-size pixel
+      if (l < 0.75 || l > 70.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+      vec3 xp = VP(u0 + vec2(uTx.x, 0.0)) - P, xm = P - VP(u0 - vec2(uTx.x, 0.0)), yp = VP(u0 + vec2(0.0, uTx.y)) - P, ym = P - VP(u0 - vec2(0.0, uTx.y));
+      vec3 n = normalize(cross(abs(xp.z) < abs(xm.z) ? xp : xm, abs(yp.z) < abs(ym.z) ? yp : ym));
+      vec2 px = mod(floor(gl_FragCoord.xy), 4.0); float j = (mod(px.x * 4.0 + px.y * 9.0 + px.x * px.y * 2.0, 16.0) + 0.5) / 16.0;   // a 4x4 pattern the smoothing pass takes out exactly
+      float occ = 0.0; vec3 b = vec3(0.0); float k = 0.5 / (l * uTanH.y);
+      for (int i = 0; i < 14; i++) { float fi = float(i), R = i < 8 ? 0.6 * (fi + j) / 8.0 : 0.6 + 2.2 * (fi - 8.0 + j) / 6.0, a = (fi * 0.618034 + j) * 6.2831853;
+        vec2 q = u0 + vec2(cos(a) / uAsp, sin(a)) * min(R * k, 0.35); if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) continue;
+        q = (floor(q / uTx) + 0.5) * uTx; vec3 v = VP(q) - P; float d2 = dot(v, v), c = max(dot(n, v) / sqrt(d2 + 1e-5) - 0.12, 0.0);
+        if (i < 8) occ += c * max(0.0, 1.0 - d2 / 0.5);
+        b += min(texture2D(tSrc, q).rgb, vec3(6.0)) * c / (1.0 + 0.9 * d2) * (i < 8 ? 0.6 : 1.4); }
+      float vis = clamp(1.0 - occ / 8.0 * 2.1, 0.0, 1.0);
+      if (uCS > 0.0 && l < 22.0 && dot(n, uSunV) > 0.05) { float s = 0.0, L = 0.22 + 0.02 * l; vec3 o = P + n * (0.006 + 0.003 * l);
+        for (int i = 0; i < 7; i++) { vec3 Q = o + uSunV * L * (float(i) + j) / 7.0; vec2 q = Q.xy / (-Q.z * uTanH) * 0.5 + 0.5; float z = LZ(q), g = -Q.z - z; if (g > 0.008 + 0.002 * l && g < 0.18 && z > 0.75) { s = 1.0 - float(i) / 9.0; break; } }
+        vis *= 1.0 - uCS * s * (1.0 - smoothstep(12.0, 22.0, l)); }
+      gl_FragColor = vec4(b / 14.0, mix(vis, 1.0, smoothstep(40.0, 70.0, l))); }` });
+const giBlur = new THREE.ShaderMaterial({ uniforms: { tDepth: { value: rt.depthTexture }, tSrc: { value: giRT[0].texture }, uTx: { value: new THREE.Vector2() }, uNear: { value: 0.02 }, uFar: { value: 1600 } }, vertexShader: giMat.vertexShader, depthTest: false, depthWrite: false,
+  fragmentShader: GI_COM + ` uniform sampler2D tSrc; void main(){ float l0 = LZ(vUv), w = 0.0; vec4 a = vec4(0.0);
+    for (int x = -2; x < 2; x++) for (int y = -2; y < 2; y++) { vec2 q = vUv + vec2(float(x), float(y)) * uTx; float k = exp(-abs(LZ(q) - l0) / (0.03 * l0 + 0.02)) + 1e-3; a += texture2D(tSrc, q) * k; w += k; } gl_FragColor = a / w; }` });
+function giPass() {
+  const U = postMat.uniforms; if (!GFX.post) { U.uGI.value = 0; return; }
+  const g = giMat.uniforms, W = rt.width, H = rt.height, w = Math.max(4, W >> 1), h = Math.max(4, H >> 1); for (const r of giRT) if (r.width !== w || r.height !== h) r.setSize(w, h);
+  g.uTx.value.set(1 / W, 1 / H); giBlur.uniforms.uTx.value.set(1 / w, 1 / h); const th = Math.tan(camera.fov * Math.PI / 360); g.uTanH.value.set(th * camera.aspect, th); g.uAsp.value = camera.aspect;
+  g.uSunV.value.copy(U.uSunW.value).transformDirection(camera.matrixWorldInverse); g.uCS.value = Math.min(0.55, sun.intensity * 0.3);
+  fxQuad.material = giMat; renderer.setRenderTarget(giRT[0]); renderer.render(fxScene, postCam); fxQuad.material = giBlur; renderer.setRenderTarget(giRT[1]); renderer.render(fxScene, postCam);
+  U.tGI.value = giRT[1].texture; U.uGI.value = 1;
+}
+// ---- the small stuff that ends up on the ground: grit, dead leaves, scraps of paper, cans. Swept against walls by the wind. You can't bump into it or trip on it
+function gxLitter() {
+  if (!NVM.reachList || !NVM.reachList.length || ROY.on || MAP === "house") return;
+  let st = 977; const R = () => (st = (st * 16807) % 2147483647) / 2147483647, L = NVM.reachList, sp = { stone: [], leaf: [], paper: [], can: [] };
+  const roof = (x, z, y) => { for (const p of STATIC_PROPS) if (p.bot > y + 1.7 && x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1) return true; return false; };
+  const edge = (x, z, h) => { for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (nvLayer(nvCell(x + a * 0.5, z + b * 0.5), h, 0.3) < 0) return [a, b]; return null; };
+  for (let t = 0, n = 0; t < 2600 && n < 760; t++) { const k = L[(R() * L.length) | 0]; let x = nvX(k), z = nvZ(k); const h = NVM.H[k], e = edge(x, z, h); if (!e && R() < 0.72) continue;
+    const inn = roof(x, z, h); if (inn && ["home", "elm", "motel", "airport", "subway"].includes(MAP) && R() < 0.93) continue;
+    if (h > 0.3 && !inn && R() < 0.5) continue; x += e ? e[0] * 0.34 * R() + (e[0] ? 0 : R() - 0.5) * 0.45 : (R() - 0.5) * 0.45; z += e ? e[1] * 0.34 * R() + (e[1] ? 0 : R() - 0.5) * 0.45 : (R() - 0.5) * 0.45;
+    const q = R(), ty = inn ? (q < 0.55 ? "stone" : q < 0.93 ? "paper" : "can") : MAP === "outpost" ? (q < 0.94 ? "stone" : "paper") : q < 0.5 ? "stone" : q < 0.9 ? "leaf" : q < 0.98 ? "paper" : "can";
+    const c = ty === "stone" ? 1 + (R() * 4 | 0) : ty === "leaf" ? 2 + (R() * 4 | 0) : 1; for (let i = 0; i < c; i++) sp[ty].push([x + (i ? (R() - 0.5) * 0.5 : 0), h, z + (i ? (R() - 0.5) * 0.5 : 0)]); n++; }
+  const bend = (w, d, sg, am) => { const g = new THREE.PlaneGeometry(w, d, sg, sg).rotateX(-Math.PI / 2), P = g.attributes.position; for (let i = 0; i < P.count; i++) P.setY(i, 0.004 + am * R()); g.computeVertexNormals(); return g; };
+  const lf = new THREE.BufferGeometry(); lf.setAttribute("position", new THREE.Float32BufferAttribute([0, 0.004, -0.035, 0.017, 0.012, 0, -0.017, 0.013, 0, 0, 0.005, 0.035], 3)); lf.setIndex([0, 2, 1, 1, 2, 3]); lf.computeVertexNormals();
+  const K = { stone: [new THREE.IcosahedronGeometry(0.012, 0).scale(1, 0.6, 1), [0x6d6a64, 0x89857c, 0x4c4a46, 0x9a917f], 0.9, 0], leaf: [lf, [0x6a4a26, 0x7d5a2c, 0x584024, 0x6b6a33], 0.85, 0], paper: [bend(0.15, 0.21, 3, 0.014), [0xc9c4b6, 0xb9b3a2, 0xd6d3ca, 0x9c8a6a], 0.9, 0], can: [new THREE.CylinderGeometry(0.031, 0.031, 0.115, 10).rotateZ(Math.PI / 2).translate(0, 0.031, 0), [0x8d2f2a, 0x9aa0a4, 0x2c4a6e], 0.4, 0.7] };
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new V3(0, 1, 0), s = new V3(), c = new THREE.Color(), out = [];
+  for (const k in sp) { const A = sp[k]; if (!A.length) continue; const [g, C, ro, me] = K[k], im = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ roughness: ro, metalness: me, side: k === "leaf" || k === "paper" ? 2 : 0, flatShading: k === "stone" }), A.length);
+    A.forEach((p, i) => { const f = k === "stone" ? 0.5 + R() * R() * 2.6 : k === "can" ? 1 : 0.7 + R() * 0.6; m4.compose(_gxP.set(p[0], p[1] + 0.003, p[2]), q.setFromAxisAngle(up, R() * TAU), s.set(f, f, f)); im.setMatrixAt(i, m4); im.setColorAt(i, c.set(C[(R() * C.length) | 0]).multiplyScalar(0.7 + R() * 0.5)); });
+    im.receiveShadow = true; im.raycast = () => {}; im.computeBoundingSphere(); im.name = "litter"; scene.add(im); out.push(im); }
+  GX.litter = out;
+}
+const _gxP = new THREE.Vector3();
+
+// ---- dust in the air: a couple of hundred specks drifting round the camera, only really seen where the sun catches them. One draw call, moved on the graphics chip
+function gxMotes() {
+  const N = 240, P = new Float32Array(N * 3); for (let i = 0; i < N * 3; i++) P[i] = Math.random(); const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(P, 3));
+  const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: Object.assign({ uT: { value: 0 }, uC: { value: new THREE.Vector3() }, uS: { value: 1 }, uSun: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() } }, SKYO.U),
+    vertexShader: `uniform float uT, uS; uniform vec3 uC; uniform sampler2D tSunV; uniform vec4 uSkyB; uniform float uSkyK; varying float vA, vL;
+      void main(){ vec3 B = vec3(7.0, 3.6, 7.0), w = position * B + vec3(sin(uT * 0.21 + position.y * 40.0) * 0.35 + uT * 0.05, sin(uT * 0.13 + position.x * 50.0) * 0.25 - uT * 0.012, cos(uT * 0.17 + position.z * 30.0) * 0.35);
+        w = uC + mod(w - uC, B) - B * 0.5; vec4 v = viewMatrix * vec4(w, 1.0); gl_Position = projectionMatrix * v; float d = -v.z;
+        vec4 s = uSkyK > 0.0 ? texture2D(tSunV, (w.xz - uSkyB.xy) * uSkyB.z) : vec4(1.0); vL = w.y < 1.8 ? mix(s.r, s.g, clamp((w.y - 0.4) / 1.4, 0.0, 1.0)) : mix(s.g, s.b, clamp((w.y - 1.8) / 2.8, 0.0, 1.0));
+        vA = smoothstep(0.35, 0.9, d) * (1.0 - smoothstep(2.2, 3.4, d)) * (0.35 + 0.65 * fract(position.x * 91.7)); gl_PointSize = clamp(uS * (0.0022 + 0.003 * fract(position.z * 57.3)) / max(d, 0.1), 1.0, 5.0); }`,
+    fragmentShader: `uniform vec3 uSun, uAmb; varying float vA, vL; void main(){ float r = length(gl_PointCoord - 0.5); gl_FragColor = vec4(uSun * vL + uAmb, vA * (1.0 - smoothstep(0.2, 0.5, r))); }` });
+  const p = new THREE.Points(g, m); p.frustumCulled = false; p.raycast = () => {}; p.renderOrder = 5; scene.add(p); GX.motes = p;
+}
+function gxMoteTick() {
+  const on = GFX.L.glow && GFX.L.veg >= 1 && state !== "menu" && !DRN.view && !ROY.air; if (!GX.motes) { if (!on || !SKYO.built) return; gxMotes(); } GX.motes.visible = !!on; if (!on) return;
+  const U = GX.motes.material.uniforms; U.uT.value = timeNow % 9000; U.uC.value.setFromMatrixPosition(camera.matrixWorld); U.uS.value = rt.height / Math.tan(camera.fov * Math.PI / 360) / 2; U.uSun.value.copy(sun.color).multiplyScalar(Math.min(sun.intensity, 3) * 0.055); U.uAmb.value.copy(scene.fog.color).multiplyScalar(0.07);
+}
 // ---- wet world: it has been raining. Porous surfaces soak dark and pick up a sheen, standing water collects in the low,
 // flat spots (mirror-smooth, darker, reflecting the sky). Injected into each material that says how wet it gets:
 // userData.wet = [puddles 0..1, damp 0..1, wall 0/1]. One shared uniform scales the whole lot.
@@ -866,12 +1010,12 @@ const lumRT = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { type: THREE.H
 const lumMat = new THREE.ShaderMaterial({ uniforms: { tSrc: { value: rt.texture }, tPrev: { value: null }, uK: { value: 1 } },
   vertexShader: `void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }`,
   fragmentShader: `uniform sampler2D tSrc, tPrev; uniform float uK;
-    void main(){ float s = 0.0, w = 0.0;
+    void main(){ float s = 0.0, w = 0.0; vec3 wc = vec3(0.0);
       for (int y = 0; y < 8; y++) for (int x = 0; x < 10; x++) { vec2 q = vec2((float(x) + 0.5) / 10.0, (float(y) + 0.5) / 8.0);
         float wt = 1.0 - 0.6 * length((q - 0.5) * vec2(1.0, 1.3));   // what's ahead counts most
-        vec3 c = texture2D(tSrc, q).rgb; s += log2(max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4)) * wt; w += wt; }
-      float cur = s / w, prev = texture2D(tPrev, vec2(0.5)).r;
-      gl_FragColor = vec4(mix(prev, cur, uK), 0.0, 0.0, 1.0); }`, depthTest: false, depthWrite: false });
+        vec3 c = texture2D(tSrc, q).rgb; s += log2(max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4)) * wt; w += wt; wc += (c / (dot(c, vec3(0.3333)) + 0.02)) * wt; }
+      float cur = s / w, prev = texture2D(tPrev, vec2(0.5)).r; vec4 pw = texture2D(tPrev, vec2(0.5)); wc = wc / w + 0.02;
+      gl_FragColor = vec4(mix(prev, cur, uK), mix(pw.g, clamp(log2(wc.r / wc.g), -1.0, 1.0), uK), mix(pw.b, clamp(log2(wc.b / wc.g), -1.0, 1.0), uK), 1.0); }`, depthTest: false, depthWrite: false });
 // ---- glow: bright parts, blurred at quarter resolution (two passes)
 const bloomRT = [0, 1].map(() => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false }));
 const bloomMat = new THREE.ShaderMaterial({ uniforms: { tSrc: { value: rt.texture }, uTx: { value: new THREE.Vector2() }, uPass: { value: 0 }, tLum: { value: null } },
@@ -911,7 +1055,7 @@ function postPasses(dtR) {
   const th = Math.tan(camera.fov * Math.PI / 360); postMat.uniforms.uTanH.value.set(th * camera.aspect, th);
   // only when the view actually turned this frame (a still camera pays nothing for it)
   postMat.uniforms.uMB.value = fx && GFX.L.glow && dtR > 0 && dtR < 0.1 && Math.abs(_ppq2.w) < 0.99998 ? 0.5 : 0;
-  renderer.setRenderTarget(null);
+  giPass(); renderer.setRenderTarget(null);
 }
 const postScene = new THREE.Scene();
 const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -3483,7 +3627,7 @@ function treeBark(kind) {
       for (let i = 0; i < 6; i++) { const x = R() * N, y = R() * N; g.fillStyle = "rgba(25,22,20,.85)"; g.beginPath(); g.ellipse(x, y, 10 + R() * 8, 4 + R() * 3, 0, 0, TAU); g.fill(); }
     } else {   // grey-brown ridged bark: long vertical furrows
       g.fillStyle = kind === "sumac" ? "#6e5d4e" : "#6d655b"; g.fillRect(0, 0, N, N);
-      for (let i = 0; i < 160; i++) { const x = R() * N, w = 2 + R() * 6; g.fillStyle = `rgba(${R() < 0.5 ? "40,34,28" : "150,140,125"},${0.15 + R() * 0.35})`; g.fillRect(x, 0, w, N); }
+      for (let i = 0; i < 620; i++) { let x = R() * N, y = R() * N; const dk = i % 2, n = 3 + (R() * 7 | 0), w = dk ? 1.5 + R() * 3.5 : 3 + R() * 5; g.strokeStyle = dk ? `rgba(30,25,20,${0.25 + R() * 0.45})` : `rgba(${R() < 0.3 ? "122,128,104" : "156,146,130"},${0.08 + R() * 0.2})`; g.lineWidth = w; g.lineCap = "round"; let vx = (R() - 0.5) * 3; for (let k = 0; k < n; k++) { const nx = x + vx, ny = y + 7 + R() * 8; vx = clamp(vx + (R() - 0.5) * 5, -5, 5); for (const ox of [-N, 0, N]) for (const oy of [-N, 0]) { g.beginPath(); g.moveTo(x + ox, y + oy); g.lineTo(nx + ox, ny + oy); g.stroke(); } x = nx; y = ny; } }
       for (let i = 0; i < 2500; i++) { g.fillStyle = `rgba(${R() < 0.5 ? "20,18,15" : "170,160,145"},${R() * 0.25})`; g.fillRect(R() * N, R() * N, 1 + R() * 2, 2 + R() * 7); }
     }
   });
@@ -3572,7 +3716,7 @@ TREE.mats = {};
 function treeMats(kind) {
   if (TREE.mats[kind]) return TREE.mats[kind];
   const lm = vegMat({ map: treeAtlas(), alphaTest: 0.45, roughness: 0.78 }, 0.0011);
-  const wm = vegMat({ map: treeBark(kind === "birch" ? "birch" : kind === "sumac" ? "sumac" : "grey"), vertexColors: false, side: THREE.FrontSide, roughness: 0.95 }, 0.0011);
+  const wbk = treeBark(kind === "birch" ? "birch" : kind === "sumac" ? "sumac" : "grey"), wm = vegMat({ map: wbk, bumpMap: wbk, bumpScale: kind === "birch" ? 0.6 : 2.2, vertexColors: false, side: THREE.FrontSide, roughness: 0.95 }, 0.0011);
   const dm = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: treeAtlas(), alphaTest: 0.45 });
   return TREE.mats[kind] = { lm, wm, dm };
 }
@@ -7053,6 +7197,7 @@ function pvpBoot() {
   if (!PVP.on) return;
   canDie = true; life.hp = 100; updateHP(); document.body.classList.add("pvp", "candie");
   try { nvBuild(); } catch (e) { console.warn("nav", e); }
+  try { gxLitter(); } catch (e) { console.warn("litter", e); }
   if (OPS.on) { opBoot(); return; }
   const M = PVP.M, names = pvShuffle(PV_NAMES.slice());
   if (M.teams) { for (const team of ["blue", "red"]) for (let i = 0; i < (HOST.on ? team === "blue" ? HOST.C.team + 1 : HOST.C.foes : PVP.size); i++) PVP.ents.push({ name: team === "blue" && !i ? "YOU" : names.pop(), team, me: team === "blue" && !i, kills: 0, deaths: 0, wins: 0, alive: true, n: null }); }
@@ -14563,7 +14708,7 @@ function gfxFrame() {
   camera.getWorldDirection(_cf); _sp.copy(camera.position).setFromMatrixPosition(camera.matrixWorld).addScaledVector(_sd, 500).project(camera);
   const face = _cf.dot(_sd), onS = face > 0.2 && Math.abs(_sp.x) < 1.6 && Math.abs(_sp.y) < 1.6;
   U.uSunUV.value.set(_sp.x * 0.5 + 0.5, _sp.y * 0.5 + 0.5); U.uSunK.value = onS && GFX.post ? smooth((face - 0.2) / 0.4) * Math.min(1, sun.intensity / 2) : 0;
-  U.uFL.value = TORCH.k; U.uAO.value = GFX.post ? 1 : 0;
+  U.uFL.value = TORCH.k; U.uSSR.value = GFX.L.ssr && GFX.post ? 1 : 0; GX.U.uDet.value = GFX.L.det === 0 ? 0 : 1; if (!GX.U.tDet.value) GX.U.tDet.value = gxDetTex(); if (GX.litter && GX.lv !== GFX.L.veg) { GX.lv = GFX.L.veg; for (const o of GX.litter) o.visible = GX.lv > 0; } gxMoteTick();
 }
 // ---- sky occlusion + far sun shadow. A height map of everything solid in the map is built once; from it, for every
 // 0.6 m cell at four heights, how much open sky that spot sees (horizon in 6 directions) and whether the sun reaches it.
@@ -14600,7 +14745,7 @@ function skyOccBuild() {
 }
 function skyOccPatch(m) {
   if (!m || m.userData.skyDone || !(m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial) || m.userData.noSky) return;
-  m.userData.skyDone = true;
+  m.userData.skyDone = true; m.userData.gxK = m.userData.pvDressed || m.userData.wet ? gxKind(m) : -1;
   const prev = m.onBeforeCompile, pk = m.customProgramCacheKey;
   m.onBeforeCompile = (sh, r) => {
     if (prev) prev.call(m, sh, r);
@@ -14620,8 +14765,9 @@ function skyOccPatch(m) {
       .replace("#include <aomap_fragment>", `#include <aomap_fragment>
         if (uSkyK > 0.0) { float sv = skyLayer(texture2D(tSkyV, skUV), vSkW.y), sk = mix(1.0, 0.2 + 0.8 * sv * sv, uSkyK);
           reflectedLight.indirectDiffuse *= sk; reflectedLight.indirectSpecular *= sk * mix(1.0, sv, 0.5); }`);
+    gxInject(sh, m);
   };
-  m.customProgramCacheKey = () => (pk ? pk.call(m) : "") + "|sky3";
+  m.customProgramCacheKey = () => (pk ? pk.call(m) : "") + "|sky3g" + m.userData.gxK;
   m.needsUpdate = true;
 }
 function skyOccTick() {
@@ -15221,7 +15367,7 @@ const _bvR = new THREE.Ray(), _bvM = new THREE.Matrix4(), _bva = new V3(), _bvb 
 function render() { gunBusTick();
   if (window.__bcRender) { window.__bcRender(renderer); return; }   // test hook: custom inspection renders
   gfxLevelTick();
-  if (state === "loadout" && loScene) { postMat.uniforms.uTime.value = timeNow; postMat.uniforms.uFx.value = fx ? 1 : 0; loRender(); return; }
+  if (state === "loadout" && loScene) { postMat.uniforms.uGI.value = postMat.uniforms.uSSR.value = 0; postMat.uniforms.uTime.value = timeNow; postMat.uniforms.uFx.value = fx ? 1 : 0; loRender(); return; }
   updateFaceCensor();
   postMat.uniforms.uTime.value = timeNow; postMat.uniforms.uFx.value = fx ? 1 : 0;
   gfxFrame(); skyOccTick(); attTick(); snzTick(); DRN.clean(true);
@@ -15249,13 +15395,13 @@ function setShadowRes(hi) {
 // The picture stays sharp at every level: it is the lighting work that goes, not the resolution
 const GFX_LV = {
   auto: { pr: [GFX.minPR, GFX.maxPR], aa: isTouch ? 2 : 4, sh: 2048, every: isTouch ? 2 : 1, post: 1, glow: 1, veg: 1, hi: !isTouch },
-  low: { pr: [Math.min(1.5, GFX.maxPR), Math.min(2, GFX.maxPR)], aa: 2, sh: 1024, every: 3, post: 0, glow: 0, veg: 0, flat: 1, dim: 1 },
+  low: { pr: [Math.min(1.5, GFX.maxPR), Math.min(2, GFX.maxPR)], aa: 2, sh: 1024, every: 3, post: 0, glow: 0, veg: 0, flat: 1, dim: 1, det: 0 },
   medium: { pr: [Math.min(1.75, GFX.maxPR), Math.min(2.5, GFX.maxPR)], aa: 2, sh: 2048, every: 2, post: 0, glow: 1, veg: 0.5, flat: 1 },
-  high: { pr: [Math.min(2, GFX.maxPR), GFX.maxPR], aa: 4, sh: 2048, every: 1, post: 1, glow: 1, veg: 1, hi: true, keep: true },
+  high: { pr: [Math.min(2, GFX.maxPR), GFX.maxPR], aa: 4, sh: 2048, every: 1, post: 1, glow: 1, veg: 1, ssr: 1, hi: true, keep: true },
 };
 Object.assign(GFX, { lvl: "auto", L: GFX_LV.auto, vegN: -1, shN: 0 });
-const AUTO_T = [{ every: isTouch ? 2 : 1, post: 1, glow: 1, veg: 1, flat: 0, dim: 0 }, { every: 2, post: 0, glow: 1, veg: 1, flat: 0, dim: 0 }, { every: 3, post: 0, glow: 1, veg: 0.5, flat: 1, dim: 0 }, { every: 3, post: 0, glow: 0, veg: 0, flat: 1, dim: 1 }];
-function autoTier(t, quiet) { t = clamp(t | 0, 0, 3); GFX.tier = t; Object.assign(GFX_LV.auto, AUTO_T[t]); GFX.post = AUTO_T[t].post; GFX.vegN = -1; if (!quiet) try { localStorage.setItem("llAutoT", JSON.stringify([t, Date.now()])); } catch (e) {} }
+const AUTO_T = [{ every: isTouch ? 2 : 1, post: 1, ssr: 1, glow: 1, veg: 1, flat: 0, dim: 0 }, { every: 2, post: 1, ssr: 0, glow: 1, veg: 1, flat: 0, dim: 0 }, { every: 2, post: 0, glow: 1, veg: 1, flat: 0, dim: 0 }, { every: 3, post: 0, glow: 1, veg: 0.5, flat: 1, dim: 0 }, { every: 3, post: 0, glow: 0, veg: 0, flat: 1, dim: 1 }];
+function autoTier(t, quiet) { t = clamp(t | 0, 0, 4); GFX.tier = t; Object.assign(GFX_LV.auto, AUTO_T[t]); GFX.post = AUTO_T[t].post; GFX.vegN = -1; if (!quiet) try { localStorage.setItem("llAutoT", JSON.stringify([t, Date.now()])); } catch (e) {} }
 function setGfx(k, first) {
   if (!GFX_LV[k]) k = "auto"; const L = GFX_LV[k]; GFX.lvl = k; GFX.L = L;
   for (const id of ["gfxBtn", "gfxBtn2"]) { const b = $(id); if (b) b.textContent = "GRAPHICS: " + k.toUpperCase(); }
@@ -15321,7 +15467,7 @@ function gfxTick(now) {
     GFX.good = 0; if (++GFX.bad < 2 && avg < GFX.base * 1.6) return; GFX.bad = 0; GFX.ceilT = now + 40000 * 2 ** Math.min(GFX.fails++, 4);
     if (GFX.hiShadow) { setShadowRes(false); GFX.ceil = pixelRatio; GFX.skip = 1; return; }
     if (GFX.lvl === "auto" && pixelRatio > 2.01) { GFX.ceil = 2; GFX.fails = 2; gfxApply(2); return; }
-    if (GFX.lvl === "auto" && GFX.tier < 3 && pixelRatio <= Math.max(GFX.minPR, Math.min(2, GFX.maxPR)) + 0.01) { autoTier(GFX.tier + (avg > GFX.base * 1.9 ? 2 : 1)); GFX.skip = 2; return; }
+    if (GFX.lvl === "auto" && GFX.tier < 4 && pixelRatio <= Math.max(GFX.minPR, Math.min(2, GFX.maxPR)) + 0.01) { autoTier(GFX.tier + (avg > GFX.base * 1.9 ? 2 : 1)); GFX.skip = 2; return; }
     if (GFX.lvl !== "auto" && pixelRatio <= GFX.minPR + 0.01 && GFX.post && !GFX.L.keep) { GFX.post = 0; GFX.skip = 1; return; }   // last resort: AO and light shafts off
     if (pixelRatio <= GFX.minPR + 0.01 && GFX.lvl === "auto" && !GFX.flat) { gfxShade(true, false); GFX.skip = 2; return; }   // still not enough: the light leaf shader, never a blurrier picture
     GFX.ceil = pixelRatio - 0.05; if (pixelRatio > GFX.minPR) gfxApply(pixelRatio - (avg > GFX.base * 1.6 ? 0.25 : 0.1));
