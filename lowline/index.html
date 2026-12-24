@@ -6548,7 +6548,7 @@ function pvHit(n, z, hp, dir, part, weak) {
     if (k === "leg" || k === "foot") { P.hp = Math.min(P.hp, 25); return false; }   // the NPC's own leg wound: down, bleeding out
     P.hp = 0; P.kill = true; return false;
   }
-  const dmg = (k === "head" ? 120 : k === "chest" || k === "stomach" ? rr(34, 38) : k === "shoulder" ? 30 : rr(22, 26)) * (weak ? 0.5 : 1);
+  const dmg = (k === "head" ? 120 : k === "chest" || k === "stomach" ? rr(34, 38) : k === "shoulder" ? 30 : rr(22, 26)) * (weak ? 0.5 : 1) * (by === PVP.me ? xgDmg() : 1);
   P.hp -= dmg; P.hurtT = timeNow; P.lastBy = by; P.lastPart = k; if (!P.cov) P.covChk = 0;
   if (by && P.E && !(P.tgt && P.vis)) { P.alertE = by; P.alertT = timeNow; }
   if (P.hp > 0) { try { n.joltHit(k, z.side || 1); } catch (e) {} if (Math.random() < 0.5) n.scream(0.5); return true; }
@@ -11916,7 +11916,7 @@ function fire(auto) {
   if (placing) { if (!auto) placeNPC(); return; }
   if (W.holstered) { if (!auto) toggleHolster(); return; }
   if (W.holK > 0.05) return;
-  if (W.reloading && cur.pump && W.mag > 0) { W.sgStop = true; return; }   // a shot asked for: finish this shell and come up
+  if (W.reloading && cur.tube && W.mag > 0) { W.sgStop = true; return; }   // a shot asked for: finish this shell and come up
   if (W.reloading || W.sw) return;
   if (cur.pump && W.pump) return;
   if (cur.bolt && W.boltT >= 0) return;   // still working the bolt
@@ -11945,18 +11945,18 @@ function fire(auto) {
   }
   if (cur.pump) W.pump = { t: -0.16, hull: true };   // rack it: the hull comes out on the way back
   if (cur.bolt) W.boltT = 0;
-  else {
+  else if (!cur.rev && !cur.pump) {
   // casing out of the ejection port
   const c = casings[caseK]; caseK = (caseK + 1) % casings.length;
   const en = cur.epNode || cur.gun; _ep.copy(cur.ep); en.localToWorld(_ep);
   en.getWorldQuaternion(_gq);
-  c.m.geometry = cur.caseGeo; c.m.material = brassMat; c.r = cur.caseR; c.snd = cur.id;
+  c.m.geometry = cur.caseGeo; c.m.material = cur.caseMat || brassMat; c.r = cur.caseR; c.snd = cur.caseMat ? "m870" : cur.id;
   c.m.position.copy(_ep); c.m.quaternion.copy(_gq); c.m.visible = true; c.rest = false; c.bounces = 0;
   cur.eject(c.v).applyQuaternion(_gq).add(player.vel);
   c.w.set(rr(-30, 30), rr(-10, 10), rr(15, 40));
   smoke.spawn(_ep, _w.set(0, 0.3, 0).add(player.vel), 0.02, 0.12, 0.8, 0.25, 0.3, 2);
   }
-  if (cur.pump) for (let i = 0; i < 5; i++) {   // a shotgun's big cloud
+  if (cur.pellets) for (let i = 0; i < 5; i++) {   // a shotgun's big cloud
     _w.copy(_d).multiplyScalar(rr(1.2, 3.4)).add(_v.set(rr(-0.35, 0.35), rr(0, 0.4), rr(-0.35, 0.35))).add(player.vel);
     smoke.spawn(_v.copy(_mz).addScaledVector(_d, rr(0.05, 0.25)), _w, rr(0.06, 0.09), rr(0.5, 0.9), rr(1.2, 2.2), rr(0.12, 0.2), 0.25, 2.8);
   }
@@ -12005,7 +12005,7 @@ function fire(auto) {
 let lastShot = null;
 // the round the player just fired (which gun): a sniper's .308 puts a man down with one round in the head or the body, armour or not
 let PLAYER_ROUND = null;
-const sniperRound = () => !!(PLAYER_ROUND && PLAYER_ROUND.id === "msr" && PLAYER_ROUND.t === timeNow && SHOT_BY === "player");
+const sniperRound = () => !!(PLAYER_ROUND && (PLAYER_ROUND.id === "msr" || PLAYER_ROUND.id === "awm" || PLAYER_ROUND.id === "m82") && PLAYER_ROUND.t === timeNow && SHOT_BY === "player");
 function shootNPC(h, o, d, weak) {
   const npc = h.object.userData.npc, part = h.object.userData.part, wasAlive = npc.alive, wasDown = !npc.alive;
   if (npc.opx) { if (SHOT_BY !== "npc") opShot(npc); return; }
@@ -12038,11 +12038,11 @@ function shootNPC(h, o, d, weak) {
 
 function startReload() {
   if (W.reloading || W.sw || state !== "play" || placing || W.holstered || GR.act || KN.act || (vmS.wall || 0) > 0.6) return;
-  if (W.mag === W.cap) { toast(cur.pump ? "Tube full" : "Magazine full"); return; }
+  if (W.mag === W.cap) { toast(cur.tube ? "Tube full" : cur.rev ? "Cylinder full" : "Magazine full"); return; }
   if (cur.pump && W.pump) return;
   W.reloading = true; W.rT = 0; W.rEmpty = W.mag === 0; W.magDropped = false; W.magShown = false; W.inserted = false; W.released = false; W.ev = {};
-  if (cur.pump) startReloadSG();
-  if (cur.kit) cur.kit.play(W.rEmpty ? "ReloadEmpty" : "Reload");
+  if (cur.tube) startReloadSG();
+  if (cur.kit) cur.kit.play(W.rEmpty && !cur.rev ? "ReloadEmpty" : "Reload");
   if (!recRl(cur.id)) SFX.cloth(0.5);
 }
 // reload choreography (seconds), timed from a real reload video: snap the gun ~70 deg onto its side
@@ -12175,7 +12175,7 @@ function updateReloadAK(dt) {
 }
 function updateReload(dt) {
   if (cur.kit) return updateReloadG17(dt);
-  if (cur.pump) return updateReloadSG(dt);
+  if (cur.tube) return updateReloadSG(dt);
   if (cur !== WEAPONS[0]) { sgShell.visible = false; return updateReloadAK(dt); }
   if (!W.reloading) { lh.position.copy(LH_PIVOT); lh.rotation.set(0, 0, 0); return { p: _kp.set(0, 0, 0), r: _kr.set(0, 0, 0) }; }
   W.rT += dt; const t = W.rT, end = cur.rEnd(W.rEmpty);
@@ -12268,14 +12268,14 @@ const endPtr = e => {
 };
 window.addEventListener("pointerup", endPtr); window.addEventListener("pointercancel", endPtr);
 const SNZ = { mags: [3, 6, 10, 16], i: 1 };
-const snzOn = () => !!(state === "play" && cur && cur.id === "msr" && W.scoped);
+const snzOn = () => !!(state === "play" && cur && (cur.id === "msr" || cur.snz) && W.scoped);
 function snzSet(d) {
   const n = clamp(SNZ.i + d, 0, SNZ.mags.length - 1); if (n === SNZ.i) return;
   SNZ.i = n; try { SFX.click(d > 0 ? 2900 : 2200, 0.22); } catch (e) {}
   $("snzL").textContent = SNZ.mags[n] + "\u00d7";
 }
 function snzTick() {
-  const w = WEAPONS.find(x => x.id === "msr"); if (w) w.zoom = 1.08 / SNZ.mags[SNZ.i];
+  const w = cur && cur.snz ? cur : WEAPONS.find(x => x.id === "msr"); if (w) w.zoom = 1.08 / SNZ.mags[SNZ.i];
   document.body.classList.toggle("snz", snzOn());
 }
 function tbtn(id, down, up) {
@@ -12624,6 +12624,7 @@ function buildG17() {
       if (this.altMags) {   // another pistol in the hand: the kit's mags only show while they're out of the grip
         N.Mag1_j.visible = rel && !this.mag1Gone && this.t > 0.45 && this.t < 0.72;
         N.Mag2_j.visible = rel && this.t >= 0.55 && this.t < 1.45;
+        if (this.rev) { N.Mag1_j.visible = N.Mag2_j.visible = false; xgRevArm(this); }
       } else {
         N.Mag1_j.visible = rel && !this.mag1Gone && this.t < 2.1;
         N.Mag2_j.visible = !rel || this.t >= 0.55;
@@ -12650,7 +12651,7 @@ function dropMagG17() {
 function updateReloadG17(dt) {
   if (!W.reloading) return { p: _kp.set(0, 0, 0), r: _kr.set(0, 0, 0) };
   W.rT += dt; const t = W.rT;
-  if (!W.magDropped && t >= 0.72) { W.magDropped = true; SFX.magOut(); dropMagG17(); g17.mag1Gone = true; }
+  if (!W.magDropped && t >= 0.72) { W.magDropped = true; SFX.magOut(); if (cur.rev) xgDump(); else dropMagG17(); g17.mag1Gone = true; }
   if (t >= 1.28 && t - dt < 1.28 && REC_FOLEY.gMagSlip) foley("gMagSlip", 0.9);   // the mag sliding up the grip, before it clicks home
   if (!W.inserted && t >= 1.5) { W.inserted = true; SFX.magIn(); W.mag = W.cap; updateAmmo(); }
   if (W.rEmpty && !W.released && t >= g17.reT) { W.released = true; W.slideLocked = false; SFX.slideRelease(); }
@@ -12817,7 +12818,7 @@ function pistolSkin(name, T, sights, trigF, matFor, muzzleF) {
   node.visible = false; PISTOL_SKINS.push(node);
   return { node, flashNode, epNode, ads, adsRot, T };
 }
-function setPistolSkin(node) { for (const m of KIT_GLOCK) m.visible = !node; for (const n of PISTOL_SKINS) { n.visible = n === node; if (n.userData.more) for (const o of n.userData.more) o.visible = n === node; } g17.altMags = !!node; }
+function setPistolSkin(node) { for (const m of KIT_GLOCK) m.visible = !node; for (const n of PISTOL_SKINS) { n.visible = n === node; if (n.userData.more) for (const o of n.userData.more) o.visible = n === node; } g17.altMags = !!node; g17.rev = node && XG[node.userData.xg] && XG[node.userData.xg].rev ? node.userData.xg : null; }
 // 92-pattern 9mm: the model is yawed ~3.9 degrees in the file and drawn thin; straightened and widened
 const M9 = pistolSkin("9mm", { s: 0.2833, xs: 1.75, yaw: Math.atan2(0.05, 0.74) },
   [[-0.0298, -0.4045, 0.2473], [0.0105, 0.1378, 0.2585]],
@@ -13348,10 +13349,10 @@ const m870 = (() => {
 const AK_OWN = [ak.gun.children[0], ak.gun.children[1], ak.bolt.children[0], ak.trig.children[0], ak.mag.children[0]];
 function setRifleSkin(id) {
   const sk = id === "m4" ? m4 : id === "m4c" ? m4c : id === "mp5" ? mp5 : id === "hk416" ? hk416 : id === "lr1" ? lr1 : id === "lr5" ? lr5 : id === "bren2" ? bren2 : id === "msr" ? msr : null, sg = id === "m870";
-  for (const o of AK_OWN) o.visible = !sk && !sg;
+  const xg = xgShow(id); for (const o of AK_OWN) o.visible = !sk && !sg && !xg;
   for (const r of [m4, m4c, mp5, hk416, lr1, lr5, bren2, msr]) r.body.visible = r.mag.visible = r === sk;
   m870.body.visible = m870.pump.visible = m870.trig.visible = sg;
-  handMagA.geometry = sk ? sk.magGeo : akMagGeo; handMagA.material = sk ? sk.magMat : M.akMag;
+  handMagA.geometry = xg ? xg.magGeo : sk ? sk.magGeo : akMagGeo; handMagA.material = xg ? xg.magMat : sk ? sk.magMat : M.akMag;
 }
 
 // ---------------------------------------------------------------- the same gloved arms (G17 kit) on the AK
@@ -13451,11 +13452,11 @@ function sgEject(hull) {
   smoke.spawn(_ep, _sgv.set(0, 0.3, 0).add(player.vel), 0.025, 0.16, 1.1, 0.2, 0.3, 2);
 }
 function updatePump(dt) {
-  const P = W.pump; if (!P || cur.id !== "m870") { m870.pump.position.z = 0; if (cur.pump) cur.guardOff.copy(cur.guardBase); return; }
+  const P = W.pump; if (!P || !cur.pump) { m870.pump.position.z = 0; xgPump(0); if (cur.pump) cur.guardOff.copy(cur.guardBase); return; }
   P.t += dt; const t = P.t;
   // a hard rack: 0.15 s back, a beat, 0.13 s forward
   const k = t < 0 ? 0 : t < 0.15 ? smooth(t / 0.15) : t < 0.19 ? 1 : t < 0.32 ? 1 - smooth((t - 0.19) / 0.13) : 0;
-  const tr = 0.088 * k; m870.pump.position.z = tr; cur.guardOff.copy(cur.guardBase); cur.guardOff.z += tr;
+  const tr = 0.088 * k; m870.pump.position.z = tr; xgPump(tr); cur.guardOff.copy(cur.guardBase); cur.guardOff.z += tr;
   if (!P.b && t >= 0) { P.b = true; foley("sgPumpBack", 1, 0.14); vmS.pv.z += 0.06; vmS.rv.x += 0.25; }
   if (!P.e && t >= 0.13) { P.e = true; sgEject(P.hull); }
   if (!P.f && t >= 0.27) { P.f = true; foley("sgPumpFwd", 1.1, 0.18); vmS.pv.z -= 0.05; vmS.rv.x -= 0.35; rec.vz += 0.08; }
@@ -13493,7 +13494,7 @@ function updateReloadSG(dt) {
   lhA.position.copy(LHA_PIV).add(_sgv.fromArray(pose[0])); lhA.rotation.set(pose[1][0], pose[1][1], pose[1][2]);
   const gp = _lp(Z, SG_GUN, gk);
   if (t >= W.sgEnd) { W.reloading = false; sgShell.visible = false; lhA.position.copy(LHA_PIV); lhA.rotation.set(0, 0, 0);
-    if (W.rEmpty && W.mag > 0) W.pump = { t: 0.05, hull: false };   // the tube was empty: rack one into the chamber
+    if (W.rEmpty && W.mag > 0 && cur.pump) W.pump = { t: 0.05, hull: false };   // the tube was empty: rack one into the chamber
   }
   return { p: _kp.fromArray(gp[0]), r: _kr.fromArray(gp[1]) };
 }
@@ -13503,6 +13504,291 @@ const OLD_HIP = new V3(0.105, -0.112, -0.34);
 const HIP_AK = new V3(0.05, -0.12, -0.23),   // canted low ready: low and central, rolled over to the left, muzzle into the middle of the view
       ADS_AK = new V3(0, -0.0547, -0.16), AK_KICK = new V3(0, -0.03, 0.22);
 const caseGeoAK = new THREE.CylinderGeometry(0.0057, 0.0063, 0.039, 12); caseGeoAK.rotateX(Math.PI / 2);
+// ================================================================ the gun rack: 30 more guns, each drawn from its real measurements in
+// code (centimetres: x forward, y up from the bore, z to the right) and only built when somebody picks it up. No maker's marks.
+const XG = {}, XG_M = {};
+function xgMat(k) {
+  if (XG_M[k]) return XG_M[k];
+  if (!xgMat.t) { const n = g3Noise(G3N, 5, 31); xgMat.t = g3Tex(G3N, (x, y) => { const i = y * G3N + x, s = g3Fine[y * G3N + ((x >> 4) << 4)] > 0.985 ? 22 : 0, v = 214 + n[i] * 20 + g3Fine[i] * 9 + s; return [v, v, v]; }, true); xgMat.t.anisotropy = 8; }
+  const V2 = v => new THREE.Vector2(v, v), t = xgMat.t, D = {
+    steel: { color: 0x2a2c2f, roughness: 0.5, metalness: 0.62, normalMap: NRM_GRAIN, normalScale: V2(0.08), clearcoat: 0.15, clearcoatRoughness: 0.45 }, park: { color: 0x2c2d2c, roughness: 0.78, metalness: 0.45, normalMap: NRM_STIPPLE, normalScale: V2(0.12) },
+    blue: { color: 0x262c38, roughness: 0.26, metalness: 0.9, normalMap: NRM_GRAIN, normalScale: V2(0.04), clearcoat: 0.45, clearcoatRoughness: 0.16 }, inox: { color: 0xb4b5b4, roughness: 0.34, metalness: 0.92, normalMap: NRM_GRAIN, normalScale: V2(0.06) },
+    bare: { color: 0x8d8d8a, roughness: 0.36, metalness: 0.9, normalMap: NRM_GRAIN, normalScale: V2(0.1) }, alloy: { color: 0x36383c, roughness: 0.64, metalness: 0.32, normalMap: NRM_GRAIN, normalScale: V2(0.12) },
+    poly: { color: 0x27282a, roughness: 0.86, metalness: 0, normalMap: NRM_STIPPLE, normalScale: V2(0.4) }, tan: { color: 0x7d7058, roughness: 0.8, metalness: 0.04, normalMap: NRM_STIPPLE, normalScale: V2(0.18) }, green: { color: 0x3f4433, roughness: 0.82, metalness: 0, normalMap: NRM_STIPPLE, normalScale: V2(0.3) },
+    bake: { color: 0x4e2013, roughness: 0.4, metalness: 0, normalMap: NRM_GRAIN, normalScale: V2(0.12), clearcoat: 0.3, clearcoatRoughness: 0.3 }, smoke: { color: 0x3d3a34, roughness: 0.3, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.2 },
+    wood: { map: WALNUT, color: 0xb8a294, roughness: 0.52, metalness: 0, normalMap: WALNUT_N, normalScale: V2(0.5), clearcoat: 0.35, clearcoatRoughness: 0.35 }, rub: { color: 0x17181a, roughness: 0.95, metalness: 0, normalMap: NRM_STIPPLE, normalScale: V2(0.8) },
+    hole: { color: 0x060607, roughness: 0.95, metalness: 0 }, brass: { color: 0xb98b3c, roughness: 0.3, metalness: 0.9 }, white: { color: 0xe9e7dc, roughness: 0.6, metalness: 0, emissive: 0x77756c, emissiveIntensity: 0.4 }, red: { color: 0xb3261b, roughness: 0.5, metalness: 0 }, glass: { color: 0x1b2a4a, roughness: 0.06, metalness: 0.6, clearcoat: 1 } }[k];
+  const m = new THREE.MeshPhysicalMaterial(Object.assign({ map: k === "white" || k === "red" || k === "glass" || k === "hole" ? null : t, vertexColors: true }, D)); if (k !== "smoke" && D.roughness > 0.45 && k !== "hole") m.roughnessMap = ROUGH_VAR; if (k === "wood") m.userData.wood = true;
+  return XG_M[k] = m;
+}
+const XG_EDGE = { steel: 2.1, park: 1.9, blue: 1.7, alloy: 1.8, inox: 1.12, bare: 1.15, poly: 1.3, rub: 1.1, tan: 1.14, green: 1.18, bake: 1.2, wood: 1.12 };
+function xgShape(P, C = THREE.Shape) {   // corners [x, y, radius]
+  const s = new C(), n = P.length; for (let i = 0; i < n; i++) { const p = P[i], a = P[(i + n - 1) % n], b = P[(i + 1) % n], la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]), r = Math.min(p[2] || 0, la * 0.48, lb * 0.48);
+    if (r < 0.01) { i ? s.lineTo(p[0], p[1]) : s.moveTo(p[0], p[1]); continue; } const x0 = p[0] + (a[0] - p[0]) / la * r, y0 = p[1] + (a[1] - p[1]) / la * r; i ? s.lineTo(x0, y0) : s.moveTo(x0, y0); s.quadraticCurveTo(p[0], p[1], p[0] + (b[0] - p[0]) / lb * r, p[1] + (b[1] - p[1]) / lb * r); }
+  s.closePath(); return s;
+}
+// ---- the finish: every gun gets its own paint map, worked out from its shape. Both sides are drawn as a height map; hollows and joints go dark,
+// proud edges wear through to metal, panel lines are cut in, and there's a little dust and handling on top
+const XG_FIN = { steel: [5, 1], park: [4.5, 0.8], blue: [6, 0.9], alloy: [4.5, 0.75], inox: [1.7, 0.4], poly: [3.8, 0.4], rub: [3.5, 0.05], tan: [2, 0.4], green: [2.4, 0.4], bake: [2.4, 0.35], wood: [2.2, 0.3], smoke: [2.4, 0.2], bare: [1.8, 0.3] };   // [headroom over the base colour, how easily it wears]
+const XG_LIN = (() => { const t = new Uint8Array(1025); for (let i = 0; i <= 1024; i++) { const v = i / 1024; t[i] = 255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055); } return t; })(), XG_LRU = [];
+function xgBlur(h, W, H, r) { const o = new Float32Array(W * H), t = new Float32Array(W * H), k = 1 / (2 * r + 1);
+  for (let y = 0; y < H; y++) { let s = 0, b = y * W; for (let i = -r; i <= r; i++) s += h[b + Math.min(W - 1, Math.max(0, i))]; for (let x = 0; x < W; x++) { t[b + x] = s * k; s += h[b + Math.min(W - 1, x + r + 1)] - h[b + Math.max(0, x - r)]; } }
+  for (let x = 0; x < W; x++) { let s = 0; for (let i = -r; i <= r; i++) s += t[Math.min(H - 1, Math.max(0, i)) * W + x]; for (let y = 0; y < H; y++) { o[y * W + x] = s * k; s += t[Math.min(H - 1, y + r + 1) * W + x] - t[Math.max(0, y - r) * W + x]; } } return o; }
+function xgAtlas(B) {   // -> { uv(x, y, z, n, mat) , tex, bake() }
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const p in B.q) if (p !== "text") for (const m in B.q[p]) { const P = B.q[p][m].P; for (let i = 0; i < P.length; i += 3) { const x = -P[i + 2] * 100, y = P[i + 1] * 100; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+  const L = x1 - x0, W = L < 40 ? 1024 : 1600, S = (W - 16) / L, h1 = Math.ceil((y1 - y0) * S) + 16, ST = 96, H = h1 * 2 + ST, px = x => (x - x0) * S + 8, py = y => (y1 - y) * S + 8, cv = document.createElement("canvas"), tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.channel = 1; tex.anisotropy = 8; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter;
+  const mats = Object.keys(XG_FIN), A = { tex, on: false, uv(x, y, z, nz, w) { return w || Math.abs(nz) > 0.22 ? [px(x) / W, 1 - (py(y) + ((nz || z) > 0 ? h1 : 0)) / H] : [px(x) / W, 1 - (2 * h1 + 6 + clamp((z + 4) / 8, 0, 1) * (ST - 12)) / H]; } };
+  A.bake = () => {
+    if (A.on) return; A.on = true; cv.width = W; cv.height = H; const g = cv.getContext("2d", { willReadFrequently: true }), im = g.createImageData(W, H), D = im.data, NG = g3Grain, NM = g3Mottle, NF = g3Fine, wood = WALNUT.image.getContext("2d").getImageData(0, 0, G3N, G3N).data;
+    for (let sd = 0; sd < 2; sd++) {
+      const N = W * h1, h = new Float32Array(N).fill(-9), id = new Uint8Array(N), sg = sd ? 1 : -1;
+      for (const p in B.q) if (p !== "text") for (const m in B.q[p]) { const P = B.q[p][m].P, k = mats.indexOf(m) + 1; for (let i = 0; i < P.length; i += 9) {
+        const ax = px(-P[i + 2] * 100), ay = py(P[i + 1] * 100), az = P[i] * 100 * sg, bx = px(-P[i + 5] * 100), by = py(P[i + 4] * 100), bz = P[i + 3] * 100 * sg, cx = px(-P[i + 8] * 100), cy = py(P[i + 7] * 100), cz = P[i + 6] * 100 * sg, d = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay); if (Math.abs(d) < 1e-6) continue;
+        const X0 = Math.max(0, Math.ceil(Math.min(ax, bx, cx) - 0.5)), X1 = Math.min(W - 1, Math.floor(Math.max(ax, bx, cx) + 0.5)), Y0 = Math.max(0, Math.ceil(Math.min(ay, by, cy) - 0.5)), Y1 = Math.min(h1 - 1, Math.floor(Math.max(ay, by, cy) + 0.5));
+        for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) { const u = ((x - ax) * (cy - ay) - (cx - ax) * (y - ay)) / d, v = ((bx - ax) * (y - ay) - (x - ax) * (by - ay)) / d; if (u < -0.02 || v < -0.02 || u + v > 1.02) continue; const z = az + u * (bz - az) + v * (cz - az), j = y * W + x; if (z > h[j]) { h[j] = z; id[j] = k; } } } }
+      const f = new Float32Array(N); for (let i = 0; i < N; i++) f[i] = h[i] < -8 ? -0.6 : Math.max(-0.6, h[i]);
+      const b1 = xgBlur(f, W, h1, Math.max(1, Math.round(0.07 * S))), b2 = xgBlur(xgBlur(f, W, h1, Math.round(0.2 * S)), W, h1, Math.round(0.16 * S)), b3 = xgBlur(xgBlur(f, W, h1, Math.round(0.75 * S)), W, h1, Math.round(0.5 * S));
+      const mc = document.createElement("canvas"); mc.width = W; mc.height = h1; const q = mc.getContext("2d", { willReadFrequently: true }); q.fillStyle = "#000"; q.fillRect(0, 0, W, h1); q.lineJoin = "round"; q.strokeStyle = "#f00"; for (const [P, w, s, cl] of B.lines || []) if (!s || s === sg) { q.lineWidth = Math.max(1.3, w * S); q.beginPath(); P.forEach((p, i) => i ? q.lineTo(px(p[0]), py(p[1])) : q.moveTo(px(p[0]), py(p[1]))); if (cl) q.closePath(); q.stroke(); }
+      let sr = 77 + sd * 31; const rn = () => (sr = (sr * 16807) % 2147483647) / 2147483647; q.lineCap = "round"; for (let i = 0; i < L * 2.2; i++) { q.strokeStyle = "rgba(0,255,0," + (0.15 + rn() * 0.45).toFixed(2) + ")"; q.lineWidth = 0.6 + rn() * 0.7; const x = rn() * W, y = rn() * h1, l = (0.2 + rn() * rn() * 2.2) * S, a = (rn() - 0.5) * 0.7 + (rn() < 0.2 ? 1.4 : 0); q.globalCompositeOperation = "lighter"; q.beginPath(); q.moveTo(x, y); q.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); q.stroke(); } const mk = q.getImageData(0, 0, W, h1).data;
+      for (let y = 0; y < h1; y++) for (let x = 0; x < W; x++) { const j = y * W + x, i = (y + sd * h1) * W + x, k = id[j]; let mn = k ? mats[k - 1] : null, F = mn ? XG_FIN[mn] : XG_FIN.steel; const c = ((y >> 1) & 255) * 256 + ((x >> 1) & 255), c2 = ((y >> 3) & 255) * 256 + ((x >> 2) & 255), fi = NF[(y & 255) * 256 + (x & 255)], cl = NM[c2], z = f[j];
+        const o1 = clamp((b2[j] - z) * 2.6, 0, 1), o2 = clamp((b3[j] - z) * 0.85, 0, 1), up = z - b1[j], ed = clamp((up - 0.012) / 0.07, 0, 1), wn = clamp((NG[c] * 0.6 + cl * 0.5 - 0.42) * 4, 0, 1), base = 1 / F[0];
+        let v = base * (1 - 0.72 * o1) * (1 - 0.66 * o2) * (0.72 + 0.42 * cl + 0.1 * (fi - 0.5)) * (1 + 0.75 * ed); const w = ed * wn * F[1] + mk[j * 4 + 1] / 255 * F[1] * 0.35 * (1 - o1) * clamp(0.4 + (1 - o2), 0, 1); v += (1 - v) * w * 0.8; const ln = mk[j * 4] / 255; v *= 1 - 0.88 * ln; if (y > 1 && !ln && mk[(j - W * 2) * 4] > 90) v *= 1.35;
+        const t = i * 4; if (mn === "wood") { const wy = (y / S * 14 + NM[c2] * 6) & 255, wx = (x / S * 3.2) & 255, r = (wx * 256 + wy) * 4, g0 = (wood[r] - 40) / 70, n = v * (0.62 + 0.55 * g0); D[t] = XG_LIN[clamp(n * 1024, 0, 1024) | 0]; D[t + 1] = XG_LIN[clamp(n * (0.9 + w * 0.3) * 1024, 0, 1024) | 0]; D[t + 2] = XG_LIN[clamp(n * (0.82 + w * 0.5) * 1024, 0, 1024) | 0]; }
+        else { const n = XG_LIN[clamp(v * 1024, 0, 1024) | 0]; D[t] = D[t + 1] = D[t + 2] = n; } D[t + 3] = 255; }
+    }
+    for (let y = 0; y < ST; y++) for (let x = 0; x < W; x++) { const t = ((2 * h1 + y) * W + x) * 4, v = 0.27 * (0.9 + 0.18 * g3Mottle[(((y >> 1) & 255) << 8) + ((x >> 2) & 255)] + 0.08 * g3Fine[((y & 255) << 8) + (x & 255)]); D[t] = D[t + 1] = D[t + 2] = XG_LIN[v * 1024 | 0]; D[t + 3] = 255; }
+    g.putImageData(im, 0, 0); tex.needsUpdate = true;
+  };
+  A.touch = () => { A.bake(); const i = XG_LRU.indexOf(A); if (i >= 0) XG_LRU.splice(i, 1); XG_LRU.push(A); while (XG_LRU.length > 7) { const o = XG_LRU.shift(); o.on = false; o.tex.dispose(); o.tex.image.width = o.tex.image.height = 1; } };   // only the last few stay painted: phones don't have the memory for all thirty
+  return A;
+}
+const XG_WOODC = 0x4a2a18;
+function xgPaint(k, A) { const m = xgMat(k).clone(), F = XG_FIN[k]; m.map = A.tex; if (k === "wood") m.color.set(XG_WOODC); m.color.multiplyScalar(F[0]); m.userData = { ...xgMat(k).userData }; return m; }
+class XGB {   // collects triangles by part and material
+  constructor() { this.q = {}; this.p = "body"; this.tint = 1; }
+  add(mat, g, o = {}) {   // g is in gun centimetres already
+    if (g.index) g = g.toNonIndexed(); const A = g.attributes.position, n = A.count, P = A.array, v = new V3(); if (o.f) for (let i = 0; i < n; i++) { v.fromArray(P, i * 3); o.f(v); v.toArray(P, i * 3); }
+    const F = new Float32Array(n), a = new V3(), b = new V3(), c = new V3(), N = new Float32Array(n * 3), M = new Map(), key = i => Math.round(P[i * 3] * 400) + "," + Math.round(P[i * 3 + 1] * 400) + "," + Math.round(P[i * 3 + 2] * 400), un = [];
+    for (let t = 0; t < n; t += 3) { a.fromArray(P, t * 3); b.fromArray(P, t * 3 + 3); c.fromArray(P, t * 3 + 6); b.sub(a); c.sub(a); b.cross(c); un.push(b.clone()); }
+    for (let i = 0; i < n; i++) { const k = key(i); let l = M.get(k); if (!l) M.set(k, l = []); l.push((i / 3) | 0); }
+    const nn = un.map(u => u.clone().normalize()); for (let i = 0; i < n; i++) { const t = (i / 3) | 0; a.set(0, 0, 0); for (const j of M.get(key(i))) if (nn[j].dot(nn[t]) > 0.72) a.add(un[j]); a.normalize(); a.toArray(N, i * 3); }
+    const Q = ((this.q[this.p] = this.q[this.p] || {})[mat] = this.q[this.p][mat] || { P: [], N: [], U: [], C: [], M: [] }), E = XG_EDGE[mat] || 1, ax = o.ax, tint = (o.t || 1) * this.tint;
+    for (let i = 0; i < n; i++) { const t = (i / 3) | 0, x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], m = nn[t], nx = N[i * 3], ny = N[i * 3 + 1], nz = N[i * 3 + 2];
+      Q.P.push(z / 100, y / 100, -x / 100); Q.N.push(nz, ny, -nx);
+      const aa = Math.abs(m.x), ab = Math.abs(m.y), ac = Math.abs(m.z), w = mat === "wood"; let u0, v0; if (ac >= aa && ac >= ab) { u0 = y; v0 = x; } else if (ab >= aa) { u0 = z; v0 = x; } else { u0 = z; v0 = y; } Q.U.push(u0 / 4, v0 / (w ? 16 : 4));
+      if (i % 3 === 0) Q.M.push(m.z); const e = ax ? Math.abs(ax === "z" ? m.z : m.x) : 0, ed = e > 0.17 && e < 0.985 ? 1 : 0, wob = 0.5 + 0.5 * Math.sin(x * 2.1 + Math.sin(y * 3.3 + z) * 2), k = tint * (1 + ed * (E - 1) * (0.2 + 0.3 * wob)) * (m.y < -0.5 ? 0.82 : 1); Q.C.push(k, k, k); }
+    g.dispose(); return this;
+  }
+  E(mat, P, z0, z1, o = {}) {   // a side profile, z0..z1 thick
+    const b = Math.min(o.b === undefined ? 0.08 : o.b, (z1 - z0) * 0.49), s = xgShape(P); for (const h of o.h || []) s.holes.push(xgShape(h, THREE.Path));
+    const g = new THREE.ExtrudeGeometry(s, { depth: z1 - z0 - 2 * b, bevelEnabled: b > 0, bevelSize: b, bevelThickness: b, bevelOffset: -b, bevelSegments: o.s || 2, curveSegments: 5 }); g.translate(0, 0, z0 + b); return this.add(mat, g, { ...o, ax: "z" });
+  }
+  S(mat, P, w, o) { return this.E(mat, P, -w, w, o); }
+  X(mat, P, x0, x1, o = {}) {   // a cross-section [z, y, r], from x0 to x1
+    const b = Math.min(o.b === undefined ? 0.08 : o.b, (x1 - x0) * 0.49), s = xgShape(P); for (const h of o.h || []) s.holes.push(xgShape(h, THREE.Path));
+    const g = new THREE.ExtrudeGeometry(s, { depth: x1 - x0 - 2 * b, bevelEnabled: b > 0, bevelSize: b, bevelThickness: b, bevelOffset: -b, bevelSegments: 2, curveSegments: 5 }); g.translate(0, 0, b); g.rotateY(Math.PI / 2); g.scale(1, 1, 1); g.translate(x0, 0, 0);   // (z, y, x) -> x forward, z mirrored: sections are symmetric, or drawn for it
+    const A = g.attributes.position; return this.add(mat, g, { ...o, ax: "x" });
+  }
+  R(hw, y0, y1, r = 0.15, r2 = r) { return [[-hw, y0, r], [hw, y0, r], [hw, y1, r2], [-hw, y1, r2]]; }
+  box(mat, x0, x1, y0, y1, z0, z1, b = 0.05, o) { return this.E(mat, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], z0, z1, { b, ...o }); }
+  L(mat, P, y = 0, z = 0, seg = 24, o) { const g = new THREE.LatheGeometry(P.map(p => new THREE.Vector2(Math.max(p[1], 1e-4), p[0])), seg); g.rotateZ(-Math.PI / 2); g.translate(0, y, z); return this.add(mat, g, o); }   // round, along the bore
+  pin(mat, x, y, r, z0, z1, seg = 14) { const c = Math.min(0.06, r * 0.3), g = new THREE.LatheGeometry([[0, z0], [r - c, z0], [r, z0 + c], [r, z1 - c], [r - c, z1], [0, z1]].map(p => new THREE.Vector2(Math.max(p[0], 1e-4), p[1])), seg); g.rotateX(Math.PI / 2); g.translate(x, y, 0); return this.add(mat, g); }   // round, across
+  pins(l, w, m = "bare") { for (const [x, y, r] of l) this.pin(m, x, y, r || 0.22, -w, w); return this; }
+  sph(mat, x, y, z, r) { const g = new THREE.SphereGeometry(r, 14, 10); g.translate(x, y, z); return this.add(mat, g); }
+  rod(mat, pts, r, seg = 8) { const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new V3(...p)), false, "catmullrom", 0.15), pts.length * 6, r, seg); return this.add(mat, g); }
+  // things every gun has
+  bore(x, r, y = 0) { return this.L("hole", [[x - 0.3, 0], [x + 0.012, 0], [x + 0.012, r], [x - 0.3, r]].reverse(), y); }
+  rail(x0, x1, y, m = "alloy", hw = 1.05) { this.X(m, [[-0.75, y - 0.1], [0.75, y - 0.1], [0.75, y + 0.35], [hw, y + 0.6], [0.8, y + 0.62], [-0.8, y + 0.62], [-hw, y + 0.6], [-0.75, y + 0.35]], x0, x1, { b: 0.03 }); const n = Math.floor((x1 - x0) / 1.0); for (let i = 0; i < n; i++) this.X(m, [[-hw, y + 0.58], [hw, y + 0.58], [0.82, y + 0.92], [-0.82, y + 0.92]], x0 + 0.12 + i, x0 + 0.68 + i, { b: 0.04 }); return this; }
+  slot(x0, x1, y0, y1, w, m = "hole", s) { const r = Math.min(x1 - x0, y1 - y0) / 2, P = [[x0, y0, r], [x1, y0, r], [x1, y1, r], [x0, y1, r]]; if (s !== -1) this.E(m, P, w - 0.1, w + 0.012, { b: 0 }); if (s !== 1) this.E(m, P, -w - 0.012, -w + 0.1, { b: 0 }); return this; }
+  ribs(m, x0, n, p, w, y0, y1, z, slant = 0) { for (let i = 0; i < n; i++) { const x = x0 + i * p; for (const s of [-1, 1]) this.E(m, [[x, y0], [x + w, y0], [x + w + slant, y1], [x + slant, y1]], s > 0 ? z - 0.05 : -z - 0.05, s > 0 ? z + 0.05 : -z + 0.05, { b: 0.03, s: 1 }); } return this; }
+  guard(m, x0, x1, y0, y1, w = 0.55, t = 0.35, r = 1.1) { return this.S(m, [[x0, y0], [x0, y1 + 0.6, 0.5], [x0 + 0.8, y1, r], [x1 - 0.4, y1, r], [x1, y1 + 0.9, 0.6], [x1, y0]], w, { b: 0.08, h: [[[x0 + t, y0 - t * 0.8], [x1 - t, y0 - t * 0.8], [x1 - t, y1 + t + 0.6, 0.6], [x1 - 0.6, y1 + t, r], [x0 + 0.9, y1 + t, r], [x0 + t, y1 + t + 0.4, 0.4]]] }); }
+  trig(m, x, y, l = 2.3, w = 0.34) { return this.S(m, [[x - 0.35, y], [x + 0.35, y], [x + 0.5, y - l * 0.4, 0.8], [x + 0.2, y - l * 0.72, 0.8], [x + 0.55, y - l, 0.12], [x + 0.25, y - l - 0.08, 0.1], [x - 0.28, y - l * 0.72, 0.8], [x - 0.05, y - l * 0.35, 0.8]], w, { b: 0.07 }); }
+  arGrip(m = "poly", w = 1.42) { this.S(m, [[-4.5, -3.2], [-4.9, -5, 0.8], [-5.6, -6.5, 1], [-7.8, -12.4, 0.8], [-8.6, -13, 0.4], [-11.6, -12.1, 0.6], [-11.4, -11, 1], [-9.3, -6.2, 2], [-9.8, -4.4, 0.8], [-9.8, -3.2]], w, { b: 0.5, s: 4 }); for (let i = 0; i < 9; i++) { const y = -6.6 - i * 0.55, x = -6 - i * 0.2; for (const s of [-1, 1]) this.E(m, [[x - 3.1, y], [x - 0.35, y + 0.14], [x - 0.35, y + 0.36], [x - 3.1, y + 0.22]], s > 0 ? w - 0.08 : -w - 0.08, s > 0 ? w + 0.08 : -w + 0.08, { b: 0.03, s: 1 }); } return this; }
+  mag(m, xc, w, y0, len, curv, t, o = {}) {   // the magazine: w long, t wide, curv = how fast it bends forward
+    const pt = (s, d) => { const a = s * curv, cx = curv ? (1 - Math.cos(a)) / curv : 0, y = curv ? Math.sin(a) / curv : s; return [xc + cx + d * Math.cos(a) + (o.lean || 0) * s, y0 - y + d * Math.sin(a)]; }, strip = (a, b, s0, s1, n = 12) => { const P = []; for (let i = 0; i <= n; i++) P.push(pt(s0 + (s1 - s0) * i / n, b)); for (let i = n; i >= 0; i--) P.push(pt(s0 + (s1 - s0) * i / n, a)); return P; }, h = w / 2, n = curv ? 12 : 1, p0 = this.p; this.p = "mag";
+    this.S(m, strip(-h, h, 0, len, n), t / 2, { b: 0.16, s: 3 }); for (const s of [-1, 1]) for (const c of o.ribs || [-0.27, 0.02, 0.3]) this.E(m, strip(c * w - 0.22, c * w + 0.22, o.r0 || 3, len - 1.4, n), s > 0 ? t / 2 - 0.1 : -t / 2 - 0.16, s > 0 ? t / 2 + 0.16 : -t / 2 + 0.1, { b: 0.08 });
+    if (o.win) this.E("brass", strip(-0.18 * w, -0.05 * w, 4, len - 2, n), -t / 2 - 0.02, t / 2 + 0.02, { b: 0 });
+    this.S(m, strip(-h - 0.22, h + 0.25, len - 0.5, len + (o.base || 0.35), 2), t / 2 + 0.16, { b: 0.1 }); this.box("brass", xc - h + 0.4, xc + h - 0.5, y0 - 0.1, y0 + 0.55, -t / 2 + 0.45, t / 2 - 0.45, 0.2); this.p = p0; return this;
+  }
+  hider(x, l, r = 1.1, m = "park", y = 0) { this.L(m, [[x, 0], [x, r * 0.9], [x + 0.15, r], [x + 0.6, r], [x + 0.8, r * 0.9], [x + l - 0.2, r], [x + l, r * 0.86], [x + l, 0.4]], y); this.bore(x + l, 0.42, y); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + 0.5, g = new THREE.BoxGeometry(l * 0.55, 0.1, 0.3); g.translate(x + l * 0.6, r * 0.975, 0); g.rotateX(a); g.translate(0, y, 0); this.add("hole", g); } return this; }
+  barrel(m, x0, x1, r, y = 0) { this.L(m, [[x0, 0], [x0, r], [x1 - 0.1, r], [x1, r - 0.1], [x1, 0.3]], y); return this.bore(x1, 0.3, y); }
+  post(m, x, y0, y1, w = 0.1) { return this.S(m, [[x - 0.12, y0], [x + 0.12, y0], [x + 0.1, y1], [x - 0.1, y1]], w, { b: 0.02 }); }
+  peep(m, x, y, r = 0.62, t = 0.5, d = 0.4) { return this.add(m, (() => { const g = new THREE.TorusGeometry(r, 0.17, 8, 22); g.scale(1, 1, 1.5); g.rotateY(Math.PI / 2); g.translate(x, y, 0); return g; })()).box(m, x - t / 2, x + t / 2, y - r - d - 0.5, y - r + 0.05, -0.32, 0.32); }
+  hood(m, x, y, r = 0.85) { const g = new THREE.TorusGeometry(r, 0.13, 8, 24); g.scale(1, 1, 3.2); g.rotateY(Math.PI / 2); g.translate(x, y, 0); this.add(m, g); return this.post(m, x, y - r, y, 0.09); }
+  flip(m, x, y, rear) { this.S(m, [[x - 0.7, y - 0.05], [x + 0.7, y - 0.05], [x + 0.6, y + 0.7, 0.2], [x - 0.6, y + 0.7, 0.2]], 1.05); for (const s of [-1, 1]) this.E(m, [[x - 0.4, y + 0.4], [x + 0.4, y + 0.4], [x + 0.25, y + 2.5, 0.3], [x - 0.25, y + 2.5, 0.3]], s > 0 ? 0.6 : -0.85, s > 0 ? 0.85 : -0.6); if (rear) this.peep(m, x, y + 1.9, 0.42, 0.4, 0.4); else this.post(m, x, y + 0.6, y + 1.9, 0.1); return this; }   // folding irons, 1.9 over the rail
+  scope(x0, x1, y, rO = 2.7, rE = 2.1, m = "park", by = 0) { const a = x0 + 6.5, b = x1 - 7.5; this.L(m, [[x0, rE - 0.35], [x0, rE], [x0 + 4.8, rE], [a, 1.35], [b, 1.35], [b + 2.6, rO], [x1, rO], [x1, rO - 0.35]], y, 0, 36); this.L("glass", [[x0 + 0.5, 0], [x0 + 0.5, rE - 0.3]].reverse(), y, 0, 30).L("glass", [[x1 - 0.8, rO - 0.3], [x1 - 0.8, 0]].reverse(), y, 0, 30); this.L("hole", [[x0 + 0.45, rE - 0.32], [x0 + 0.01, rE - 0.32]], y, 0, 30); const c = (a + b) / 2; this.X(m, this.R(1.6, y - 1.5, y + 1.5, 0.6), c - 1.4, c + 1.4, { b: 0.2 }); { const g = new THREE.CylinderGeometry(1.05, 1.1, 1.8, 28); g.translate(c, y + 2.2, 0); this.add(m, g); } this.pin(m, c, y, 1.05, 1.4, 3.1, 28); for (const x of [a + 1, b - 1]) this.X(m, this.R(1.75, y - 1.75, y + 1.75, 0.9), x - 0.8, x + 0.8, { b: 0.15 }).X(m, [[-1.3, by - 0.6, 0.1], [1.3, by - 0.6, 0.1], [1.3, by + 0.3, 0.2], [0.8, by + 0.6, 0.3], [0.8, y - 1.5], [-0.8, y - 1.5], [-0.8, by + 0.6, 0.3], [-1.3, by + 0.3, 0.2]], x - 1, x + 1, { b: 0.12 }); return this; }
+  bipod(x, y, l = 20) { this.box("park", x - 1.6, x + 1.2, y - 1.2, y + 0.3, -1.6, 1.6, 0.2); for (const s of [-1, 1]) { this.rod("park", [[x, y - 0.6, s * 1.5], [x + l * 0.6, y - 1.2, s * 1.9], [x + l, y - 1.6, s * 2]], 0.42).sph("rub", x + l, y - 1.6, s * 2, 0.75); } return this; }   // folded forward under the barrel
+  text(s, x, y, z, h, c = "#c9c9c4") { (this.q.text = this.q.text || []).push([s, x, y, z, h, c, this.p]); return this; }
+  ln(P, w = 0.07, s = 0, cl) { (this.lines = this.lines || []).push([P, w, s, cl]); return this; }   // a panel line cut into the sides
+  lb(x0, x1, y0, y1, w, s) { return this.ln([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], w, s, true); }
+  done() { const out = {}, S = this.sh || [0, 0, 0], A = this.atlas = xgAtlas(this), PM = {}; for (const p in this.q) { if (p === "text") continue; const G = out[p] = new THREE.Group(); for (const m in this.q[p]) { const Q = this.q[p][m], g = new THREE.BufferGeometry(), t = p === "mag" ? null : 0; g.setAttribute("position", new THREE.Float32BufferAttribute(Q.P, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(Q.N, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(Q.U, 2)); g.setAttribute("color", new THREE.Float32BufferAttribute(Q.C, 3)); if (XG_FIN[m]) { const n = Q.P.length / 3, U = new Float32Array(n * 2), M = Q.M; for (let i = 0; i < n; i++) { const q = A.uv(-Q.P[i * 3 + 2] * 100, Q.P[i * 3 + 1] * 100, Q.P[i * 3] * 100, M[(i / 3) | 0], m === "wood"); U[i * 2] = q[0]; U[i * 2 + 1] = q[1]; const c = !(m === "wood" || Math.abs(M[(i / 3) | 0]) > 0.22) ? 1 / XG_FIN[m][0] / 0.27 : 1; for (let j = 0; j < 3; j++) Q.C[i * 3 + j] *= c; } g.setAttribute("uv1", new THREE.Float32BufferAttribute(U, 2)); g.setAttribute("color", new THREE.Float32BufferAttribute(Q.C, 3)); }
+      g.translate(...S); g.computeBoundingBox(); G.add(new THREE.Mesh(g, XG_FIN[m] ? PM[m] = PM[m] || xgPaint(m, A) : xgMat(m))); } }
+    for (const [s, x, y, z, h, c, p] of this.q.text || []) { const cv = document.createElement("canvas"), g = cv.getContext("2d"); g.font = "600 44px Arial"; const w = Math.ceil(g.measureText(s).width) + 8; cv.width = w; cv.height = 56; g.font = "600 44px Arial"; g.fillStyle = c; g.textBaseline = "middle"; g.fillText(s, 4, 29); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+      const W = h * w / 56, q = new THREE.PlaneGeometry(W / 100, h / 100); q.rotateY(z > 0 ? Math.PI / 2 : -Math.PI / 2); q.translate(S[0] + z / 100, S[1] + y / 100, S[2] - x / 100); const m = new THREE.Mesh(q, new THREE.MeshStandardMaterial({ map: t, transparent: true, opacity: 0.75, depthWrite: false, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2 })); m.userData.txt = true; (out[p] || out.body).add(m); }
+    return out; }
+}
+// ---- long guns, on the AK's hands: trigger at x = -2, magazine at about x = 5, support hand at about x = 22
+const XG_L = (o, build) => ({ k: "r", gz: 0.03, gy: -0.027, hp: 0.041, zoom: 0.82, eye: 0.16, build, ...o });
+const xgAR = (B, m, o = {}) => {   // AR upper and lower
+  B.X(m, [[-1.35, -1.6], [1.35, -1.6], [1.55, -0.6, 0.4], [1.5, 1.0, 0.8], [0.9, 1.9, 0.3], [-0.9, 1.9, 0.3], [-1.5, 1.0, 0.8], [-1.55, -0.6, 0.4]], -10.2, 10.6, { b: 0.1 }).rail(-10, 10.4, 1.9, m);
+  B.S(m, [[10.3, -1.4], [10.3, -3.0, 0.4], [8.9, -3.3, 0.3], [8.7, -6.6, 0.3], [2.1, -6.3, 0.3], [1.8, -4.0, 0.5], [-4.6, -3.7, 0.4], [-9.4, -3.8, 0.8], [-12.2, -1.7, 0.6], [-12.2, 0.3, 0.5], [-10.4, 0.5, 0.3], [-10.2, -1.4]], 1.28, { b: 0.18, s: 3 });
+  for (const s of [-1, 1]) B.E(m, [[2.7, -3.9, 0.2], [8.1, -4, 0.2], [8.0, -6, 0.2], [2.8, -5.8, 0.2]], s > 0 ? 1.24 : -1.36, s > 0 ? 1.36 : -1.24);
+  B.box("hole", 1.4, 6.9, -0.75, 0.85, 1.3, 1.535, 0).box("bare", 1.5, 6.8, -0.65, 0.75, 1.3, 1.56, 0.08).box(m, 1.3, 7.0, -1.25, -0.85, 1.45, 1.75, 0.1).S(m, [[-1.4, -0.7], [0.6, -0.7], [0.4, 0.9, 0.3], [-0.6, 0.9, 0.2]], 0.1).E(m, [[-1.6, -0.9], [0.9, -0.9], [0.7, 0.7, 0.2], [-0.4, 0.7, 0.2]], 1.3, 2.05, { b: 0.2 }).L("steel", [[-7.2, 0.3], [-7.2, 0.55], [-3.6, 0.55], [-3.6, 0.3]], 0.1, 1.75, 14);
+  B.ln([[-10.2, -1.5], [10.4, -1.5]]).L("alloy", [[-13.6, 0], [-13.6, 1.35], [-10, 1.35], [-10, 0]].reverse().reverse(), -0.2).ln([[-9.8, 0.9], [0.8, 0.9]], 0.05).lb(-8.4, -4.2, -3.3, -2.0, 0.04, 1).lb(3, 7.8, -5.7, -4.2, 0.05).ln([[8.6, -1.6], [8.6, -3.2]], 0.05).ln([[1.9, -3.9], [8.8, -3.9]], 0.05).ln([[-10, 1.75], [10.4, 1.75]], 0.05);
+  B.S("steel", [[-12.4, 1.25, 0.1], [-9.6, 1.25], [-9.6, 1.75], [-12.4, 1.75, 0.1]], 1.7, { b: 0.1 }); B.E("steel", [[-0.6, -2.3, 0.2], [1.6, -2.3, 0.2], [1.6, -4.1, 0.3], [0.8, -4.1, 0.2], [0.6, -3.0, 0.3], [-0.6, -3.0, 0.2]], -1.55, -1.2); B.pin("steel", 1.0, -3.0, 0.42, 1.2, 1.55); B.E("steel", [[-7, -2.2, 0.3], [-6.2, -2.2, 0.3], [-4.8, -2.7, 0.15], [-4.9, -3.0, 0.12], [-6.8, -2.9, 0.3]], -1.62, -1.2);
+  B.pins([[9.6, -2.3, 0.36], [-8.9, -2.5, 0.36], [-3.6, -2.6, 0.18], [-0.9, -2.5, 0.18]], 1.34); B.guard(m, -4.6, 1.95, -3.3, -6.5, 0.5, 0.3, 1.2).trig("steel", -1.9, -3.4, 2.4).arGrip(o.grip || "poly"); return B; };
+const xgTubeStock = (B, m, o = {}) => { const e = o.end || -33; B.L("alloy", [[e + 2, 0], [e + 2, 1.42], [-12.3, 1.42], [-12.3, 0]].reverse().reverse(), -0.5).L("steel", [[-13.1, 1.3], [-13.1, 1.95], [-12.2, 1.95], [-12.2, 1.3]], -0.5);
+  B.S(m, [[e + 12.5, 1.55, 0.6], [e + 12.5, -1.9, 0.5], [e + 9, -2.9, 1], [e + 3.4, -8.4, 1.4], [e + 0.2, -11.2, 0.5], [e, 1.3, 0.5], [e + 1, 1.75, 0.4]], 1.75, { b: 0.45, s: 4, h: [[[e + 8.3, -3.6, 0.5], [e + 3.4, -7.7, 0.7], [e + 2.6, -7.5, 0.4], [e + 2.6, -3.6, 0.5]]] }).S("rub", [[e + 0.3, 1.45, 0.3], [e + 0.3, -11.3, 0.3], [e - 1, -11, 0.5], [e - 1.3, -4, 4], [e - 1, 1.3, 0.4]], 1.8, { b: 0.35, s: 3 }); for (const s of [-1, 1]) B.slot(e + 3, e + 11, -0.9, -0.3, 1.75, "hole", s); return B; };
+const xgMlok = (B, m, x0, x1, hw, y0, y1, n, o = {}) => { B.X(m, [[-hw * 0.62, y0], [hw * 0.62, y0], [hw, y0 + (y1 - y0) * 0.27, 0.3], [hw, y0 + (y1 - y0) * 0.72, 0.3], [hw * 0.55, y1, 0.2], [-hw * 0.55, y1, 0.2], [-hw, y0 + (y1 - y0) * 0.72, 0.3], [-hw, y0 + (y1 - y0) * 0.27, 0.3]], x0, x1, { b: 0.12 }); const p = (x1 - x0 - 1.4) / n, c = (y0 + y1) / 2; for (let i = 0; i < n; i++) B.slot(x0 + 1 + i * p, x0 + 0.4 + (i + 1) * p, c - 0.42, c + 0.42, hw); if (o.rail !== 0) B.rail(x0, x1, y1, m); return B; };
+const xgAKr = (B, o) => {   // stamped AK receiver, dust cover, guard, grip
+  B.ln([[-12.6, -0.5], [9.4, -0.5]], 0.09).ln([[-12.4, 1.35], [8.4, 1.35]], 0.05).lb(3.4, 8.8, -3.0, -2.2, 0.05).ln([[-12.4, -3.05], [2, -3.05]], 0.04); for (const x of [-9.6, -7.8, -6, -4.2, -2.4]) B.ln([[x, -0.1], [x, 1.9]], 0.16).ln([[x + 0.5, -0.1], [x + 0.5, 1.9]], 0.05);
+  B.S("steel", [[9.5, -0.4], [9.5, -3.4, 0.3], [8.4, -3.7, 0.2], [2.0, -3.7], [-4.6, -3.7, 0.2], [-12.6, -3.4, 0.4], [-13, -0.4]], 1.45, { b: 0.12 }).X("steel", [[-1.5, -0.5], [1.5, -0.5], [1.5, 1.0, 0.9], [0.8, 2.05, 0.6], [-0.8, 2.05, 0.6], [-1.5, 1.0, 0.9]], -12.6, 9.5, { b: 0.12 });
+  B.box("hole", 0.2, 6.6, -0.45, 0.55, 1.2, 1.512, 0).box("bare", 0.3, 6.5, -0.35, 0.5, 1.2, 1.53, 0.08); B.E("steel", [[-10.6, -1.3, 0.3], [-9.6, -0.9, 0.2], [0.6, -1.6, 0.2], [0.8, -2.0, 0.2], [-9.8, -2.1, 0.3]], 1.4, 1.62); for (const x of [-2.6, 1.0, 7.2]) B.pins([[x, -2.9, 0.18]], 1.5); B.pins([[8.4, -1.0, 0.26], [-11.4, -2.6, 0.26], [-5, -1.7, 0.2], [3, -1.1, 0.2]], 1.5);
+  B.guard("steel", -4.7, 2.0, -3.5, -6.6, 0.75, 0.2, 0.9).trig("steel", -1.9, -3.4, 2.4).S("steel", [[2.3, -3.5], [1.5, -3.5], [1.3, -5.6, 0.2], [1.75, -5.8, 0.2]], 0.7);
+  if (o.wgrip) B.S(o.wgrip, [[-4.7, -3.4], [-5.2, -5.5, 1], [-6.6, -11.6, 0.8], [-7.4, -12.6, 0.5], [-10.3, -11.9, 0.6], [-9.1, -6.4, 2], [-9.4, -3.4]], 1.4, { b: 0.5, s: 4 }); else B.arGrip("poly", 1.38);
+  B.p = "bolt"; B.rod("bare", [[4.4, 0.05, 1.3], [4.4, 0.1, 2.6], [4.7, 0.5, 3.4]], 0.34).sph("bare", 4.75, 0.55, 3.45, 0.42); B.p = "body"; return B; };
+const xgScar = (B, H) => {
+  const m = "tan", F = H ? 28 : 26; B.X(m, [[-1.5, -1.7], [1.5, -1.7], [1.95, -1.1, 0.4], [1.95, 1.9, 0.5], [1.2, 2.55, 0.3], [-1.2, 2.55, 0.3], [-1.95, 1.9, 0.5], [-1.95, -1.1, 0.4]], -14, F, { b: 0.14 }).rail(-13.8, F - 0.2, 2.5, m);
+  B.ln([[-14, -1.55], [10.4, -1.55]], 0.09).ln([[11.6, -1.2], [11.6, 2.4]], 0.08).ln([[F - 1.6, -1.2], [F - 1.6, 2.4]], 0.06).ln([[-14, 2.0], [F, 2.0]], 0.05).lb(2.9, 8, -5.8, -4.4, 0.05).ln([[-19, -2.6], [-19, 3]], 0.09).ln([[-20, -0.3], [-33.4, -0.3], [-33.4, -8.2], [-26, -6.8]], 0.06).ln([[-34.6, -10], [-34.6, 1.8]], 0.08); for (const x of [2.4, 3.6, 4.8, 6, 7.2]) B.ln([[x, -3.1], [x, -4]], 0.05);
+  for (const s of [-1, 1]) { B.slot(-11.5, 8.2, 1.2, 1.75, 1.95, "hole", s); for (let i = 0; i < 9; i++) B.box("alloy", 13 + i * 1.25, 13.7 + i * 1.25, -1, 1, s > 0 ? 1.9 : -2.5, s > 0 ? 2.5 : -1.9, 0.08); B.box("alloy", 12.6, F - 2.2, -0.7, 0.7, s > 0 ? 1.85 : -2.2, s > 0 ? 2.2 : -1.85); for (const x of [-12.2, 10.4]) B.pin("steel", x, 0.4, 0.38, s > 0 ? 1.8 : -2.03, s > 0 ? 2.03 : -1.8); }
+  B.box("alloy", 13, F - 1, -2.25, -1.6, -1, 1); for (let i = 0; i < 11; i++) B.box("alloy", 13.4 + i * 1.1, 14 + i * 1.1, -2.6, -2.1, -1.05, 1.05, 0.06);
+  B.box("hole", 1.4, H ? 8.4 : 7.4, -0.8, 0.9, 1.6, 1.962, 0).box("bare", 1.5, H ? 8.3 : 7.3, -0.7, 0.8, 1.6, 1.98, 0.1);
+  B.S(m, [[H ? 11.2 : 10, -1.5], [H ? 11.2 : 10, -3.2, 0.5], [H ? 9.8 : 8.9, -3.6, 0.3], [H ? 9.7 : 8.7, -6.6, 0.3], [1.9, -6.3, 0.3], [1.6, -3.9, 0.5], [-5, -3.7, 0.4], [-9.6, -4.0, 0.8], [-13.8, -3.2, 0.8], [-13.8, -1.5]], 1.45, { b: 0.25, s: 3 }).guard(m, -4.8, 1.8, -3.3, -6.6, 0.55, 0.35, 1.2).trig("steel", -1.9, -3.4, 2.4).arGrip("tan");
+  B.E("steel", [[-7, -2.4, 0.3], [-6.2, -2.4, 0.3], [-4.8, -2.9, 0.15], [-4.9, -3.2, 0.12], [-6.8, -3.1, 0.3]], -1.8, -1.35).pins([[-3.4, -2.7, 0.2], [0.6, -2.6, 0.2], [9.2, -2.4, 0.3]], 1.5);
+  B.S(m, [[-14, 2.4, 0.5], [-14, -2.5, 0.5], [-18.5, -2.7, 1.5], [-24.5, -8.2, 1.6], [-36, -10.2, 0.6], [-36.6, 1.6, 0.7], [-34, 2.4, 0.6], [-22, 3.4, 1.5], [-16, 3.2, 1]], 1.75, { b: 0.55, s: 4 }).S("rub", [[-36.3, 1.6, 0.4], [-36.3, -10.8, 0.4], [-37.5, -10.4, 0.5], [-37.8, -4, 4], [-37.5, 1.4, 0.4]], 1.75, { b: 0.35 }); B.box("hole", -14.15, -13.95, -2, 2.2, -1.78, 1.78, 0); for (const s of [-1, 1]) { B.slot(-31, -19, 0.4, 0.9, 1.75, "hole", s); B.box(m, -30, -19.5, 2.2, 4.0, s > 0 ? 0.7 : -1.4, s > 0 ? 1.4 : -0.7, 0.2); }
+  const M = H ? 48 : 45; B.barrel("park", F - 1, M - 5.5, 0.85).hider(M - 6, 6, 1.1).S("park", [[F + 0.6, -1.1, 0.3], [F + 0.6, 2.4, 0.3], [F + 4, 2.4, 0.3], [F + 4.4, -1.1, 0.4]], 1.05, { b: 0.15 }).L("park", [[F + 4, 0], [F + 4, 0.55], [F + 5.4, 0.55], [F + 5.4, 0]], 1.5);
+  B.flip("steel", F + 2.3, 2.4).flip("steel", -12, 3.4, 1); B.p = "bolt"; B.pin("steel", 8.2, 1.45, 0.42, -3.6, -1.7).pin("rub", 8.2, 1.45, 0.55, -3.9, -2.4); B.p = "body";
+  H ? B.mag("park", 5.4, 7.0, -4.6, 14.5, 0, 2.3, { lean: 0.05 }) : B.mag("park", 5.3, 6.1, -4.6, 17.5, 0.014, 2.05); B.text(H ? "MK17  7.62x51" : "MK16  5.56x45", -9.8, 0.35, -1.965, 0.62, "#4a3d28"); };
+const xgBoltSight = [-9, 5.2, 9, 5.2];
+Object.assign(XG, {
+  scarl: { n: "FN SCAR-L", cal: "5.56×45mm", sh: "SCAR-L", cap: 30, lc: 32000, s: "hk416", r: 1.02, gap: 0.098, rec: 0.75, spr: 0.007, ...XG_L({ rs: [-12, 5.3], fs: [28.3, 5.3], muz: [45, 0] }, B => xgScar(B, 0)) },
+  scarh: { n: "FN SCAR-H", cal: "7.62×51mm", sh: "SCAR-H", cap: 20, lc: 42000, s: "ak", r: 0.92, gap: 0.105, rec: 1.15, spr: 0.0075, dmg: 1.35, ...XG_L({ rs: [-12, 5.3], fs: [30.3, 5.3], muz: [48, 0] }, B => xgScar(B, 1)) },
+  ak12: { n: "AK-12", cal: "5.45×39mm", sh: "AK-12", cap: 30, lc: 26000, s: "ak", r: 1.07, gap: 0.086, rec: 0.8, spr: 0.0085, ...XG_L({ rs: [-10.6, 4.6], fs: [35.9, 4.6], muz: [50, 0] }, B => { xgAKr(B, {}); B.rail(-12, 8.4, 1.95, "steel"); xgMlok(B, "poly", 10, 29.5, 2.0, -2.6, 2.0, 4).box("steel", 9.3, 10.4, -2.7, 2.2, -1.9, 1.9);
+    B.barrel("park", 28, 44.5, 0.78).L("park", [[29, 0], [29, 0.75], [35, 0.75], [35, 0]], 1.9).S("park", [[33.8, -1, 0.3], [33.8, 2.8, 0.3], [35.2, 3.4, 0.3], [36.6, 3.4, 0.3], [37.6, 1.4, 0.5], [37.6, -1, 0.3]], 0.9).hood("park", 35.9, 4.5).hider(43.5, 6.5, 1.25).peep("steel", -10.6, 4.6, 0.45, 0.6, 0.3); B.mag("poly", 5.0, 5.8, -3.2, 18.5, 0.028, 2.2, { win: 0 }); xgTubeStock(B, "poly", { end: -34 }); B.text("5.45x39", -9, -2.75, -1.465, 0.6); }) },
+  aks74u: { n: "AKS-74U", cal: "5.45×39mm", sh: "74U", cap: 30, lc: 17000, s: "ak", r: 1.1, gap: 0.088, rec: 0.85, spr: 0.012, ...XG_L({ rs: [-4.2, 3.6], fs: [26.7, 3.6], muz: [36, 0], gz: 0.065 }, B => { xgAKr(B, { wgrip: "bake" });
+    B.X("wood", [[-1.6, -2.6, 0.7], [1.6, -2.6, 0.7], [2.0, -0.9, 0.6], [1.75, 0.5, 0.4], [-1.75, 0.5, 0.4], [-2.0, -0.9, 0.6]], 9.9, 22.6, { b: 0.35 }).X("wood", [[-1.6, 0.7, 0.3], [1.6, 0.7, 0.3], [1.35, 2.3, 0.8], [-1.35, 2.3, 0.8]], 10.2, 21, { b: 0.3 }); for (const s of [-1, 1]) for (let i = 0; i < 2; i++) B.slot(12 + i * 4.4, 15 + i * 4.4, 1.0, 1.45, 1.52, "hole", s); B.box("steel", 9.2, 10.1, -2.6, 2.3, -1.8, 1.8).box("steel", 22.4, 23.3, -2.5, 1.2, -1.75, 1.75);
+    B.barrel("park", 22, 30, 0.8).S("park", [[24.6, -1, 0.3], [24.6, 2.2, 0.3], [25.9, 2.9, 0.3], [27.6, 2.9, 0.3], [28.4, -1, 0.3]], 0.95).hood("park", 26.7, 3.5, 0.7).L("park", [[28.6, 0], [28.6, 1.4], [32.6, 1.4], [33.2, 1.15], [36, 1.5], [36, 1.2], [33.4, 0.5]]).bore(33.6, 0.5); B.S("steel", [[-5.6, 1.9], [-2.6, 1.9], [-3.2, 3.0, 0.3], [-5.2, 3.0, 0.3]], 0.85); for (const s of [-1, 1]) B.box("steel", -4.6, -3.8, 2.9, 3.7, s > 0 ? 0.14 : -0.62, s > 0 ? 0.62 : -0.14);
+    B.mag("bake", 5.0, 5.7, -3.2, 18, 0.03, 2.2, { ribs: [-0.2, 0.18] }); for (const s of [-1, 1]) B.rod("steel", [[-13, -0.8, s * 1.1], [-14.6, -0.9, s * 1.1], [-35, -1.2, s * 0.9], [-36, -1.6, s * 0.8]], 0.42).rod("steel", [[-13.2, -2.8, s * 1.1], [-20, -4.0, s * 1.0], [-34.6, -9.4, s * 0.8], [-36, -9.8, s * 0.8]], 0.42); B.S("steel", [[-35, 0.2, 0.5], [-35, -10.6, 0.5], [-36.6, -10.8, 0.6], [-37, -5, 4], [-36.6, 0.2, 0.6]], 1.4, { b: 0.3 }).box("steel", -14.2, -12.9, -3.3, 0.2, -1.4, 1.4, 0.2); }) },
+  g36c: { n: "HK G36C", cal: "5.56×45mm", sh: "G36C", cap: 30, lc: 27000, s: "m4", r: 1.06, gap: 0.08, rec: 0.72, spr: 0.009, ...XG_L({ rs: [-11.4, 7.0], fs: [18.6, 7.0], muz: [34, 0], gz: 0.06 }, B => { B.ln([[-13.4, -1.7], [10.4, -1.7]], 0.09).ln([[-13.2, 1.5], [10.4, 1.5]], 0.05).lb(3, 8.4, -6, -4.7, 0.06).ln([[-11, -0.6], [0.2, -0.6], [0.8, 0.9], [-11, 0.9]], 0.06, 0, true).ln([[-15.4, 1.6], [-15.4, -2.8]], 0.08).ln([[-35.8, 1.4], [-35.8, -9.2]], 0.08);
+    B.X("poly", [[-1.6, -2.0, 0.3], [1.6, -2.0, 0.3], [1.95, -1, 0.5], [1.85, 1.6, 0.8], [1.0, 2.4, 0.4], [-1.0, 2.4, 0.4], [-1.85, 1.6, 0.8], [-1.95, -1, 0.5]], -13.6, 10.5, { b: 0.25 }).S("poly", [[10.4, -1.8], [10.4, -3.8, 0.6], [9.2, -4.4, 0.4], [9.0, -7, 0.4], [1.9, -6.7, 0.4], [1.7, -4, 0.5], [-5, -3.8, 0.4], [-9.8, -4.0, 0.8], [-13.4, -3.2, 0.8], [-13.4, -1.8]], 1.5, { b: 0.3, s: 3 });
+    B.S("poly", [[-12.8, 2.2], [-12.4, 4.5, 0.4], [19.4, 4.5, 0.3], [20.2, 2.2]], 0.95, { b: 0.2, h: [[[-10.2, 2.6, 0.4], [-9.6, 3.8, 0.4], [8.2, 3.8, 0.4], [8.6, 2.6, 0.4]], [[10.6, 2.6, 0.4], [10.6, 3.8, 0.4], [17.6, 3.8, 0.4], [18, 2.6, 0.4]]] }).rail(-12.4, 19.4, 4.4, "poly"); for (const [x, r] of [[-11.4, 1], [18.6, 0]]) { for (const s of [-1, 1]) B.E("poly", [[x - 0.7, 5.2], [x + 0.7, 5.2], [x + 0.35, 7.6, 0.3], [x - 0.35, 7.6, 0.3]], s > 0 ? 0.55 : -0.85, s > 0 ? 0.85 : -0.55); r ? B.peep("steel", x, 7, 0.42, 0.4, 0.5) : B.post("steel", x, 5.2, 7.0); }
+    xgMlok(B, "poly", 10.4, 22.6, 2.1, -2.9, 2.0, 3, { rail: 0 }).barrel("park", 22, 30, 0.8).hider(29.4, 4.6, 1.1); B.box("hole", 1.4, 7.2, -0.7, 0.9, 1.6, 1.96, 0).box("bare", 1.5, 7.1, -0.6, 0.8, 1.6, 1.99, 0.1).guard("poly", -4.8, 1.8, -3.5, -6.8, 0.6, 0.4, 1.2).trig("steel", -1.9, -3.5, 2.4).arGrip("poly"); B.pins([[-3.4, -2.8, 0.25], [9.4, -2.9, 0.3], [-12, -2.4, 0.3]], 1.6).E("red", [[-6.6, -2.6, 0.2], [-6, -2.6, 0.2], [-5, -3, 0.1], [-6.4, -3.2, 0.2]], -1.7, -1.4);
+    B.mag("smoke", 5.4, 6.6, -5, 17.5, 0.026, 2.2, { win: 1, ribs: [0.34] }); B.S("poly", [[-13.6, 1.8, 0.4], [-13.6, -2.8, 0.4], [-18, -3.4, 1.5], [-34, -9.6, 1.5], [-37, -9.8, 0.6], [-37.4, 1.2, 0.6], [-36, 1.8, 0.5]], 1.4, { b: 0.4, s: 4, h: [[[-17, 0, 0.7], [-34.6, 0, 0.8], [-34.6, -7.6, 0.8], [-33.4, -7.7, 1], [-17, -1.7, 0.7]]] }).S("rub", [[-37.2, 1.3, 0.4], [-37.2, -10, 0.4], [-38.3, -9.6, 0.5], [-38.3, 1, 0.4]], 1.5, { b: 0.3 }); }) },
+  fal: { n: "FN FAL", cal: "7.62×51mm", sh: "FAL", cap: 20, lc: 30000, s: "ak", r: 0.88, gap: 0.11, rec: 1.25, spr: 0.008, dmg: 1.35, ...XG_L({ rs: [-10.8, 4.0], fs: [40.6, 4.0], muz: [58, 0], gz: 0.02 }, B => { B.ln([[-13.8, -0.8], [10.6, -0.8]], 0.09).ln([[8.8, -0.9], [8.8, -3.6]], 0.06).lb(-9.6, -5.4, -3.6, -1.2, 0.05).ln([[-12.4, 1.2], [8.4, 1.2]], 0.05).ln([[-16.6, 0.9], [-16.6, -3.2]], 0.07).ln([[12.8, 1.4], [12.8, -2.7]], 0.06).ln([[32.4, 1.4], [32.4, -2.7]], 0.06);
+    B.S("steel", [[11, -0.6], [11, -3.6, 0.4], [9.6, -4.1, 0.3], [2.0, -4.1], [-4.6, -3.9, 0.3], [-10.6, -4.2, 0.8], [-14.4, -3.4, 0.6], [-14.4, 0.8, 0.8], [-13, 2.0, 0.6], [8.6, 2.2, 0.5], [11, 1.8, 0.4]], 1.5, { b: 0.3, s: 3 }).box("hole", 1.2, 8, -0.4, 1.1, 1.3, 1.512, 0).box("bare", 1.3, 7.9, -0.3, 1.0, 1.3, 1.54, 0.1).slot(-12.5, 0, -0.6, -0.42, 1.5);
+    B.X("poly", [[-1.4, -2.9, 0.8], [1.4, -2.9, 0.8], [2.1, -0.6, 0.8], [1.7, 1.6, 0.6], [-1.7, 1.6, 0.6], [-2.1, -0.6, 0.8]], 11.1, 34, { b: 0.3 }); for (const s of [-1, 1]) for (let i = 0; i < 5; i++) B.slot(14 + i * 3.7, 16.4 + i * 3.7, 0.0, 0.5, 2.02, "hole", s); B.barrel("park", 33, 52, 0.85).L("park", [[11, 0], [11, 0.75], [40, 0.75], [40, 0]], 1.95).S("park", [[36.6, -1, 0.3], [36.6, 2.7, 0.3], [39.5, 3.0, 0.2], [41.6, 3.0, 0.2], [42.4, -1, 0.3]], 0.95); for (const s of [-1, 1]) B.E("park", [[39.5, 2.8], [41.6, 2.8], [41.2, 5.0, 0.4], [40, 5.0, 0.4]], s > 0 ? 0.55 : -0.8, s > 0 ? 0.8 : -0.55); B.post("park", 40.6, 2.8, 4.0).hider(50, 8, 1.15);
+    B.S("steel", [[-11.8, 1.8], [-9.8, 1.8], [-10.2, 3.1, 0.2], [-11.5, 3.1, 0.2]], 0.9).peep("steel", -10.8, 4.0, 0.42, 0.4, 0.4).guard("steel", -4.8, 2, -3.7, -6.8, 0.65, 0.22, 1).trig("steel", -1.9, -3.6, 2.4).arGrip("poly").pins([[9.7, -3, 0.3], [-3.5, -3, 0.2], [-13.2, -1.6, 0.4]], 1.56).E("steel", [[-7, -2.4, 0.3], [-6.2, -2.4, 0.3], [-4.8, -2.9, 0.15], [-4.9, -3.2, 0.12], [-6.8, -3.1, 0.3]], -1.85, -1.4).E("steel", [[8, 2.2, 0.3], [10.4, 2.2, 0.3], [10.6, 1.4, 0.2], [2.4, 1.0, 0.4], [1.2, 1.5, 0.4]], 1.45, 1.9, { b: 0.15 });
+    B.mag("park", 5.6, 7.2, -3.8, 14.5, 0, 2.4, { ribs: [-0.3, 0.05, 0.36], lean: 0.03 }); B.S("poly", [[-14.2, 0.9, 0.5], [-14.2, -3.4, 0.5], [-19, -3.8, 1.5], [-39, -10.6, 0.8], [-40.4, -10.6, 0.4], [-40.8, 0, 0.5], [-22, 1.2, 3]], 1.7, { b: 0.6, s: 4 }).S("rub", [[-40.5, 0.1, 0.4], [-40.5, -10.8, 0.4], [-42, -10.4, 0.5], [-42, -0.2, 0.4]], 1.75, { b: 0.3 }); B.p = "bolt"; B.pin("steel", 7, 1.5, 0.4, -3.4, -1.4).sph("steel", 7, 1.5, -3.4, 0.55); B.p = "body"; B.text("7.62  NATO", -9, -1.6, -1.512, 0.6); }) },
+  mcx: { n: "SIG MCX", cal: ".300 BLK", sh: "MCX", cap: 30, lc: 36000, s: "hk416", r: 0.95, gap: 0.075, rec: 0.78, spr: 0.0072, ...XG_L({ rs: [-8.6, 4.75], fs: [28, 4.75], muz: [38, 0], gy: -0.024 }, B => { xgAR(B, "alloy"); xgMlok(B, "alloy", 10.6, 30, 1.95, -2.4, 1.9, 4); B.barrel("park", 29, 34, 0.85).hider(33, 5, 1.1).flip("steel", 28, 2.8).flip("steel", -8.6, 2.8, 1); B.mag("poly", 5.3, 6.1, -4.7, 17.5, 0.014, 2.05, { win: 1, ribs: [0.3] });
+    B.box("alloy", -13.2, -12, -1.7, 1.2, -1.2, 1.2, 0.2).rod("alloy", [[-13, 0.2, 0], [-30, 0.2, 0], [-31.5, -0.4, 0]], 0.75, 12).rod("alloy", [[-13, -1.4, 0], [-22, -2.4, 0], [-31.5, -6.8, 0]], 0.5, 10).S("poly", [[-31, 1.4, 0.5], [-31, -9.4, 0.5], [-32.5, -9.9, 0.6], [-33, -4, 4], [-32.5, 1.6, 0.6]], 1.5, { b: 0.35 }).S("poly", [[-19, 0.9, 0.3], [-19, 1.7, 0.4], [-29, 1.7, 0.4], [-29, 0.9, 0.3]], 1.1, { b: 0.3 }); B.text("CAL 300 BLK", -6.6, 0.3, -1.6, 0.55); }) },
+  m16a4: { n: "Colt M16A4", cal: "5.56×45mm", sh: "M16", cap: 30, lc: 21000, s: "m4", r: 0.97, gap: 0.07, rec: 0.72, spr: 0.0065, ...XG_L({ rs: [-8.2, 6.6], fs: [45.4, 6.6], muz: [62, 0], gy: -0.03 }, B => { xgAR(B, "alloy"); B.S("alloy", [[-10.6, 2.6], [-10.6, 4.4, 0.4], [-9.4, 5.6, 0.3], [-6.4, 5.8, 0.3], [-4.6, 4.9, 1], [4.6, 5.1, 1], [7.4, 4.0, 0.8], [7.4, 2.6]], 0.75, { b: 0.2, h: [[[-5.6, 3.3, 0.5], [-3.8, 4.1, 0.8], [4, 4.3, 0.8], [5.4, 3.3, 0.5]]] }); for (const s of [-1, 1]) B.E("alloy", [[-10, 5.4], [-6.2, 5.4], [-6.8, 7.6, 0.4], [-9.4, 7.6, 0.4]], s > 0 ? 0.65 : -0.95, s > 0 ? 0.95 : -0.65); B.peep("steel", -8.2, 6.6, 0.4, 0.4, 0.3).pin("steel", -7.4, 6.4, 0.65, 0.9, 1.5);
+    B.L("poly", [[10.6, 1.4], [10.6, 2.4], [11.6, 2.55], [39.4, 2.15], [39.8, 1.5]], -0.1, 0, 32); for (let i = 0; i < 26; i++) B.L("poly", [[12.4 + i * 1.02, 2.2], [12.45 + i * 1.02, 2.68 - i * 0.0135], [12.95 + i * 1.02, 2.68 - i * 0.0135], [13 + i * 1.02, 2.2]], -0.1, 0, 28); B.L("steel", [[9.9, 1.6], [9.9, 2.3], [10.8, 2.3], [10.8, 1.6]], -0.1).L("steel", [[39.6, 1], [39.6, 2.2], [40.2, 2.2], [40.2, 1]], -0.1);
+    B.barrel("park", 39, 57, 0.85).S("park", [[42, -1.1, 0.2], [42, 1.2, 0.4], [44.7, 5.2, 0.3], [46.2, 5.2, 0.3], [48.4, 1, 0.4], [48.4, -1.1, 0.2]], 0.62, { b: 0.12, h: [[[43.6, 1.4, 0.3], [45.1, 3.9, 0.3], [45.8, 3.9, 0.3], [47, 1.4, 0.3]]] }); for (const s of [-1, 1]) B.E("park", [[44.7, 4.9], [46.2, 4.9], [46, 7.4, 0.3], [44.9, 7.4, 0.3]], s > 0 ? 0.5 : -0.75, s > 0 ? 0.75 : -0.5); B.post("park", 45.4, 5, 6.6).hider(56.5, 5.5, 1.1);
+    B.mag("park", 5.3, 6.1, -4.7, 17.5, 0.014, 2.05); B.S("poly", [[-12.2, 1.4, 0.4], [-12.2, -2.2, 0.6], [-17, -3.3, 2], [-37, -10.6, 0.6], [-38.4, -10.6, 0.4], [-38.6, 1.4, 0.4]], 1.7, { b: 0.5, s: 4 }).S("park", [[-38.2, 1.4, 0.3], [-38.2, -10.8, 0.3], [-39.2, -10.6, 0.4], [-39.2, 1.2, 0.3]], 1.7, { b: 0.2 }); B.text("M16A4  CAL 5.56 MM", -8.4, -1.5, -1.3, 0.5); }) },
+  // submachine guns
+  ump45: { n: "HK UMP45", cal: ".45 ACP", sh: "UMP", cap: 25, lc: 16000, s: "mp5", r: 0.86, gap: 0.1, rec: 0.68, spr: 0.0095, cs: 9, ...XG_L({ rs: [-10, 4.7], fs: [22.4, 4.7], muz: [30, 0], gz: 0.06, gy: -0.03 }, B => { B.ln([[-13.2, -2.0], [10.8, -2.0]], 0.09).ln([[-13, 1.6], [23.6, 1.6]], 0.06).lb(-11, 0.6, -1.2, 1.0, 0.06).lb(3.6, 8.8, -6.2, -3.6, 0.06).ln([[11.2, 1.4], [11.2, 2.4]], 0.07).ln([[-32.2, 1.6], [-32.2, -9]], 0.08);
+    B.X("poly", [[-1.5, -2.6, 0.3], [1.5, -2.6, 0.3], [1.85, -1.6, 0.4], [1.85, 1.2, 0.5], [1.1, 2.5, 0.4], [-1.1, 2.5, 0.4], [-1.85, 1.2, 0.5], [-1.85, -1.6, 0.4]], -13.4, 24, { b: 0.25 }); B.X("poly", [[-1.4, -3.6, 0.5], [1.4, -3.6, 0.5], [2.1, -2, 0.5], [2.1, 0.4, 0.5], [-2.1, 0.4, 0.5], [-2.1, -2, 0.5]], 11, 23.4, { b: 0.35 }); for (const s of [-1, 1]) for (let i = 0; i < 3; i++) B.slot(12.6 + i * 3.5, 15 + i * 3.5, -1.5, -0.8, 2.1, "hole", s); B.S("poly", [[10, -2.2], [9.6, -7.2, 0.4], [2.6, -7.0, 0.4], [1.8, -3.9, 0.5], [-5, -3.8, 0.4], [-9.8, -4, 0.8], [-13.2, -3.2, 0.8], [-13.2, -2.2]], 1.5, { b: 0.3, s: 3 });
+    B.rail(-9, -1, 2.45, "poly").box("hole", 2, 7, -0.6, 1.0, 1.5, 1.862, 0).box("bare", 2.1, 6.9, -0.5, 0.9, 1.5, 1.89, 0.1).guard("poly", -4.8, 1.9, -3.5, -6.8, 0.6, 0.4, 1.2).trig("steel", -1.9, -3.5, 2.4).arGrip("poly"); B.barrel("park", 23.6, 30, 0.9).S("steel", [[21.2, 2.3], [23.4, 2.3], [23, 3.4, 0.3], [21.7, 3.4, 0.3]], 0.9).hood("steel", 22.4, 4.5, 0.75).S("steel", [[-11, 2.3], [-9, 2.3], [-9.4, 3.6, 0.3], [-10.6, 3.6, 0.3]], 0.9).peep("steel", -10, 4.7, 0.42, 0.4, 0.4).pins([[-12, -1.4, 0.4], [9.2, -2.6, 0.35], [-3.4, -2.9, 0.22]], 1.9);
+    B.mag("smoke", 5.9, 4.6, -5.2, 19.5, 0, 2.5, { ribs: [0.32], win: 1 }); B.S("poly", [[-13.4, 2, 0.4], [-13.4, -2.6, 0.5], [-17, -3, 1.5], [-31.5, -9.6, 1.2], [-33.5, -9.6, 0.5], [-33.8, 1.6, 0.6], [-32, 2.1, 0.5]], 1.2, { b: 0.35, s: 4, h: [[[-17, 0.4, 0.6], [-31, 0.4, 0.8], [-31, -7.4, 0.8], [-17, -1.4, 0.6]]] }).S("rub", [[-33.4, 1.7, 0.4], [-33.4, -9.8, 0.4], [-34.5, -9.4, 0.4], [-34.5, 1.4, 0.4]], 1.35, { b: 0.3 }); B.p = "bolt"; B.pin("steel", 13.6, 1.5, 0.4, -3.3, -1.6); B.p = "body"; B.text("CAL .45", -7, 0.4, -1.865, 0.6); }) },
+  vector: { n: "KRISS Vector", cal: ".45 ACP", sh: "VECTOR", cap: 25, lc: 29000, s: "mp5", r: 1.05, gap: 0.052, rec: 0.42, spr: 0.0095, cs: 9, ...XG_L({ rs: [-9.4, 6.4], fs: [17.4, 6.4], muz: [31, -0.4], gz: 0.075, gy: -0.03 }, B => { B.ln([[-12.4, 2.6], [20.2, 2.6]], 0.07).ln([[1.6, 2.5], [1.6, -3.6]], 0.08).ln([[-12, -1.9], [1.4, -1.9]], 0.07).lb(4.2, 9.0, -8.6, -6.6, 0.06).ln([[-31.2, 1.8], [-31.2, -7]], 0.07);
+    B.S("poly", [[20.4, 3.3, 0.5], [20.4, 1.1, 0.5], [18.8, 1.0, 0.3], [18.6, -2.9, 0.6], [12.4, -3.6, 0.8], [10.2, -6.6, 0.8], [9.8, -9.4, 0.4], [2.6, -9.2, 0.4], [1.9, -4, 0.5], [-5, -3.8, 0.4], [-9.8, -4, 0.8], [-12.6, -2.6, 0.7], [-12.8, 2.6, 0.7], [-11.8, 3.4, 0.4]], 1.85, { b: 0.4, s: 3 }).rail(-12, 20, 3.3, "alloy");
+    for (const s of [-1, 1]) { B.E("poly", [[17.4, 0.2, 0.4], [17.2, -2.2, 0.4], [12, -2.6, 0.6], [9.2, -6.0, 0.6], [3.4, -6.0, 0.6], [3.4, -1.2, 0.6], [8, 0.4, 0.6]], s > 0 ? 1.8 : -2.02, s > 0 ? 2.02 : -1.8, { b: 0.15 }); B.slot(-10.6, -4, 0.2, 0.7, 1.85, "hole", s); for (const [x, y] of [[-11, -1.4], [11, 1.8], [4.6, -8], [16.4, 2.2]]) B.pin("steel", x, y, 0.34, s > 0 ? 1.75 : -1.95, s > 0 ? 1.95 : -1.75); } B.box("hole", 1.6, 6.6, 0.8, 2.3, 1.5, 1.862, 0).box("bare", 1.7, 6.5, 0.9, 2.2, 1.5, 1.89, 0.1);
+    B.L("poly", [[18.4, 0], [18.4, 1.7], [23.8, 1.6], [23.9, 0]], -0.4).barrel("park", 23.6, 31, 0.85, -0.4).hider(27, 4, 1.05, "park", -0.4).guard("poly", -4.8, 1.9, -3.5, -6.8, 0.6, 0.4, 1.2).trig("steel", -1.9, -3.5, 2.4).arGrip("poly").flip("steel", 17.4, 4.3).flip("steel", -9.4, 4.3, 1); B.mag("poly", 6.1, 4.0, -7, 18, 0, 2.6, { ribs: [] });
+    B.box("poly", -14.2, -12.4, -2.4, 2.4, -1.4, 1.4, 0.3).S("poly", [[-14, 2.0, 0.5], [-14, 0.2, 0.4], [-28, 0, 0.6], [-29, -6.4, 0.8], [-32, -7.4, 0.6], [-32.6, 2, 0.6]], 1.1, { b: 0.35, s: 4 }).S("rub", [[-32.2, 2.1, 0.4], [-32.2, -7.8, 0.4], [-33.4, -7.4, 0.4], [-33.4, 1.8, 0.4]], 1.4, { b: 0.3 }); B.p = "bolt"; B.box("steel", 12.4, 14, 1.9, 2.4, -3.4, -1.7, 0.15); B.p = "body"; B.text(".45 ACP", -9.6, 1.7, -1.87, 0.7); }) },
+  thompson: { n: "Thompson M1A1", cal: ".45 ACP", sh: "TOMMY", cap: 30, lc: 23000, s: "mp5", r: 0.78, gap: 0.086, rec: 0.75, spr: 0.0115, cs: 9, ...XG_L({ rs: [-11.4, 3.4], fs: [37.6, 3.4], muz: [39, 0], gz: 0.02, gy: -0.03 }, B => { B.ln([[-13.8, -0.9], [12.2, -0.9]], 0.05).ln([[9.2, -1.6], [9.2, -3.6]], 0.06).lb(-9, 1.2, -3.2, -1.9, 0.04).ln([[8.6, 1.6], [8.6, -1.3]], 0.06).ln([[-39.4, -1.4], [-38.9, -12]], 0.06);
+    B.S("blue", [[12.4, -1.4], [12.4, 1.8, 0.4], [-13.6, 1.8, 0.4], [-14.2, 0.6, 0.4], [-14.2, -1.4]], 1.75, { b: 0.35, s: 3 }).S("blue", [[10.6, -1.3], [10.4, -3.8, 0.4], [2.2, -4.2, 0.3], [-4.8, -3.8, 0.4], [-14.0, -3.4, 0.4], [-14.0, -1.3]], 1.45, { b: 0.2 }).slot(-12.5, 11, -1.42, -1.3, 1.76).box("hole", 2.4, 7.4, -0.2, 1.5, 1.4, 1.762, 0).box("bare", 2.5, 7.3, -0.1, 1.4, 1.4, 1.79, 0.1).slot(-9, 2, 0.5, 0.95, 1.75, "hole", 1);
+    B.X("wood", [[-1.7, -2.9, 1], [1.7, -2.9, 1], [2.15, -0.9, 0.9], [1.7, 0.6, 0.6], [-1.7, 0.6, 0.6], [-2.15, -0.9, 0.9]], 13.4, 31, { b: 0.55 }); for (const s of [-1, 1]) for (const y of [-1.3, -0.7]) B.slot(15, 29.4, y - 0.09, y + 0.09, 2.13, "hole", s); B.barrel("blue", 12, 39, 0.95).S("blue", [[36.6, 0.8], [38.6, 0.8], [38, 3.3, 0.2], [37.4, 3.4, 0.1]], 0.13).L("blue", [[36.4, 0.9], [36.4, 1.15], [38.6, 1.15], [38.6, 0.9]]).S("blue", [[-12.6, 1.7], [-10.2, 1.7], [-10.8, 2.4, 0.2], [-12, 2.4, 0.2]], 0.95).peep("blue", -11.4, 3.4, 0.36, 0.3, 0.2); for (const s of [-1, 1]) B.E("blue", [[-12.4, 1.8], [-10.4, 1.8], [-11.1, 4.3, 0.2], [-11.7, 4.3, 0.2]], s > 0 ? 0.7 : -0.9, s > 0 ? 0.9 : -0.7);
+    B.guard("blue", -4.8, 1.8, -3.7, -6.8, 0.6, 0.22, 1.2).trig("blue", -1.9, -3.6, 2.4).S("wood", [[-4.7, -3.7], [-5.3, -5.6, 0.8], [-6.2, -7.4, 1.4], [-7.9, -12.4, 0.8], [-9, -13, 0.6], [-11.6, -12.1, 0.6], [-9.6, -6.4, 2], [-9.9, -3.7]], 1.5, { b: 0.6, s: 4 }).pins([[-6.4, -2.5, 0.5], [-2.8, -2.5, 0.5]], 1.6, "blue"); B.mag("park", 5.6, 3.9, -3.6, 21, 0, 2.3, { ribs: [0], lean: -0.02 });
+    B.S("wood", [[-13.8, -0.4, 0.5], [-13.8, -3.6, 0.5], [-20, -4.6, 2], [-38.6, -12.4, 0.8], [-40.6, -12.2, 0.4], [-41.2, -1.4, 0.6], [-24, -1.4, 4]], 1.85, { b: 0.7, s: 5 }).S("blue", [[-40.4, -1.3, 0.3], [-40.0, -12.6, 0.3], [-41, -12.4, 0.4], [-41.5, -1.6, 0.3]], 1.85, { b: 0.12 }); B.p = "bolt"; B.pin("blue", 1.6, 0.72, 0.42, 1.6, 3.6).sph("blue", 1.6, 0.72, 3.6, 0.62); B.p = "body"; B.text("SUBMACHINE GUN  CAL .45  M1A1", -8, -0.5, -1.762, 0.5); }) },
+  evo3: { n: "CZ Scorpion EVO 3", cal: "9×19mm", sh: "EVO 3", cap: 30, lc: 19000, s: "mp5", r: 1.1, gap: 0.053, rec: 0.48, spr: 0.01, cs: 9, ...XG_L({ rs: [-8.8, 5.3], fs: [25.6, 5.3], muz: [31.5, 0], gz: 0.045 }, B => { B.ln([[-12.2, -1.9], [10.8, -1.9]], 0.09).ln([[-12, 1.2], [10.8, 1.2]], 0.05).lb(3.4, 7.6, -6.6, -3.6, 0.06).ln([[-10.6, -1.2], [0.4, -1.2], [1.0, 0.0], [-10.6, 0.0]], 0.06, 0, true).ln([[-31.2, 1.3], [-31.2, -8.4]], 0.08);
+    B.X("poly", [[-1.3, -2.4, 0.3], [1.3, -2.4, 0.3], [1.75, -1.2, 0.3], [1.75, 1.0, 0.3], [1.1, 2.5, 0.3], [-1.1, 2.5, 0.3], [-1.75, 1.0, 0.3], [-1.75, -1.2, 0.3]], -12.4, 11, { b: 0.2 }).S("poly", [[11, -2.2], [10, -3.4, 0.5], [8.4, -7.4, 0.5], [2.8, -7.2, 0.4], [1.8, -4, 0.5], [-5, -3.8, 0.4], [-9.4, -4.2, 0.8], [-12.2, -3, 0.6], [-12.2, -2.2]], 1.45, { b: 0.3, s: 3 }); xgMlok(B, "poly", 11, 27, 1.95, -2.7, 2.5, 3, { rail: 0 }).rail(-12, 26.8, 2.45, "poly");
+    B.barrel("park", 26.6, 29, 0.85).hider(28, 3.5, 1.05).flip("steel", 25.6, 3.4).flip("steel", -8.8, 3.4, 1).box("hole", 1.8, 6.6, -0.6, 0.9, 1.4, 1.762, 0).box("bare", 1.9, 6.5, -0.5, 0.8, 1.4, 1.79, 0.1).guard("poly", -4.8, 1.9, -3.5, -6.8, 0.6, 0.4, 0.6).trig("steel", -1.9, -3.5, 2.4).arGrip("poly").pins([[-11.2, -1.2, 0.36], [9.4, -2.8, 0.34], [-3.4, -2.9, 0.22]], 1.8).slot(-10.4, -1, 0.4, 0.62, 1.75);
+    B.mag("smoke", 5.6, 3.9, -5.4, 18.5, 0.022, 2.4, { win: 1, ribs: [0.3] }); B.S("poly", [[-12.4, 1.6, 0.4], [-12.4, -2.4, 0.4], [-16, -2.8, 1], [-30, -8.8, 1], [-32, -9, 0.5], [-32.6, 1.2, 0.6], [-31, 1.7, 0.5]], 1.2, { b: 0.35, s: 4, h: [[[-15.6, 0.2, 0.5], [-29.8, 0.2, 0.6], [-29.8, -6.6, 0.7], [-15.6, -1.2, 0.5]]] }).S("rub", [[-32.2, 1.3, 0.4], [-32.2, -9.2, 0.4], [-33.3, -8.8, 0.4], [-33.3, 1, 0.4]], 1.35, { b: 0.3 }); B.p = "bolt"; B.pin("steel", 16, 1.6, 0.36, -3.2, -1.6); B.p = "body"; B.text("9x19  EVO 3", -7, -0.4, -1.762, 0.6); }) },
+  // machine gun
+  m249: { n: "M249 SAW", cal: "5.56×45mm · BELT", sh: "M249", cap: 100, lc: 48000, s: "m4", r: 0.9, gap: 0.075, rec: 0.95, spr: 0.012, rl: 3.4, ...XG_L({ rs: [-9.6, 6.0], fs: [43.4, 6.0], muz: [58, 0], sway: 1.5, gz: 0.02, gy: -0.034 }, B => { B.ln([[-13, 0.6], [12, 0.6]], 0.06).ln([[0.6, 0.7], [0.6, 2.5]], 0.07).ln([[9.4, 0.7], [9.4, 2.5]], 0.07).lb(-12, -5.8, -3, -1.2, 0.05).ln([[-36.4, 1.8], [-36.4, -10]], 0.08).lb(2, 9.4, -14, -8, 0.08);
+    B.S("park", [[13, -0.6], [13, -3.8, 0.4], [2.2, -4.0, 0.3], [-4.8, -3.8, 0.4], [-13.4, -3.4, 0.5], [-13.8, -0.6]], 1.9, { b: 0.2 }).S("park", [[12.4, -0.6], [12.4, 1.7, 0.4], [10.8, 2.6, 0.5], [-9.6, 2.9, 0.5], [-13, 1.8, 0.8], [-13.6, -0.6]], 2.1, { b: 0.35, s: 3 }).rail(-7, 9, 2.8, "park").slot(-11, 11, -0.72, -0.55, 2.0).pins([[11.4, 1.4, 0.4], [-11.6, -2.2, 0.4], [-3.4, -2.8, 0.25]], 2.15); B.box("hole", 2.6, 8, 0.0, 1.5, -2.115, -1.6, 0).box("hole", 2.4, 7.8, -2.9, -1.3, 1.6, 1.915, 0);
+    for (let i = 0; i < 9; i++) { const a = i / 8, y = 0.7 - Math.pow(a, 1.7) * 7.2, z = -2.2 - Math.sin(a * 2.2) * 1.5; const g = new THREE.CylinderGeometry(0.17, 0.48, 1.0, 10); g.rotateZ(-Math.PI / 2); g.translate(7.7, y, z); B.add("bare", g); const h = new THREE.CylinderGeometry(0.48, 0.48, 3.6, 10); h.rotateZ(Math.PI / 2); h.translate(5.4, y, z); B.add("brass", h); }
+    B.X("poly", [[-1.7, -3.4, 0.8], [1.7, -3.4, 0.8], [2.3, -1.4, 0.7], [2.1, 0.2, 0.4], [-2.1, 0.2, 0.4], [-2.3, -1.4, 0.7]], 13.2, 33, { b: 0.4 }); for (let i = 0; i < 8; i++) for (const s of [-1, 1]) B.slot(15 + i * 2.2, 16 + i * 2.2, -2, -0.6, 2.2, "hole", s); B.barrel("park", 12, 53, 1.05).L("park", [[13, 0], [13, 0.9], [41, 0.9], [41, 0]], -2.1).X("park", [[-1.7, 0.4], [1.7, 0.4], [1.3, 2.2, 0.8], [-1.3, 2.2, 0.8]], 14, 31, { b: 0.12 }); for (let i = 0; i < 6; i++) B.box("hole", 15.4 + i * 2.6, 17 + i * 2.6, 2.0, 2.212, -0.6, 0.6, 0);
+    B.S("park", [[39.6, -2.8, 0.3], [39.6, 1.4, 0.3], [42.4, 4.6, 0.3], [44.4, 4.6, 0.3], [44.8, -2.8, 0.3]], 0.75); for (const s of [-1, 1]) B.E("park", [[42.4, 4.3], [44.4, 4.3], [44, 6.8, 0.4], [42.8, 6.8, 0.4]], s > 0 ? 0.6 : -0.85, s > 0 ? 0.85 : -0.6); B.post("park", 43.4, 4.4, 6).hider(52, 6, 1.2).bipod(37, -2.9, 16).rod("park", [[33.6, 1, 0], [33.6, 3.6, 0.4], [32.4, 4.8, 1.6], [25, 4.8, 2.4]], 0.45).rod("poly", [[31.6, 4.8, 1.8], [24.8, 4.8, 2.4]], 0.95, 12);
+    B.S("park", [[-10.8, 2.6], [-8.4, 2.6], [-8.8, 4.8, 0.3], [-10.4, 4.8, 0.3]], 0.9).peep("park", -9.6, 6, 0.42, 0.4, 0.4).guard("park", -4.8, 1.9, -3.6, -6.8, 0.6, 0.25, 1).trig("steel", -1.9, -3.6, 2.4).arGrip("poly"); B.p = "mag"; B.S("green", [[0.6, -4.2, 0.4], [10.6, -4.2, 0.4], [10.9, -14.6, 1.2], [9.8, -15.6, 1], [1.4, -15.6, 1], [0.3, -14.6, 1.2]], 3.6, { b: 0.7, s: 4 }).S("green", [[0.3, -5.6, 0.2], [10.9, -5.6, 0.2], [10.9, -6.6, 0.2], [0.3, -6.6, 0.2]], 3.75, { b: 0.2 }); B.p = "body";
+    B.S("poly", [[-13.6, 1.8, 0.4], [-13.6, -3.2, 0.4], [-19, -3.6, 2], [-36, -10.8, 0.8], [-38, -10.8, 0.4], [-38.6, 2, 0.5]], 1.7, { b: 0.45, s: 4, h: [[[-19, -0.4, 0.8], [-34, -0.4, 1], [-34, -7.6, 1.2], [-20, -2, 0.9]]] }).S("park", [[-38.2, 2.1, 0.3], [-37.8, -11, 0.3], [-39, -10.8, 0.4], [-39.4, 1.8, 0.3]], 1.75, { b: 0.2 }); B.p = "bolt"; B.box("steel", 8.4, 9.6, -1.5, -0.9, 1.8, 3.6, 0.15); B.p = "body"; }) },
+  // shotguns, laid on the 870's bore, tube and loading port
+  m590: { n: "Mossberg 590", cal: "12 GA · PUMP", sh: "590", cap: 8, lc: 16000, s: "m870", r: 1.06, sg: "pump", gap: 0.12, ...XG_L({ rs: [-9, 5.05], fs: [58, 4.6], muz: [62, 2.13], eye: 0.2, zoom: 0.88 }, B => xgShot(B, 0)) },
+  m1014: { n: "Benelli M4", cal: "12 GA · SEMI", sh: "M1014", cap: 7, lc: 34000, s: "m870", r: 1.12, sg: "semi", gap: 0.24, ...XG_L({ rs: [-9.4, 6.3], fs: [52, 6.3], muz: [58, 2.13], eye: 0.18, zoom: 0.86, grip: 1 }, B => xgShot(B, 1)) },
+  saiga: { n: "Saiga-12", cal: "12 GA · MAG", sh: "SAIGA", cap: 8, lc: 38000, s: "m870", r: 1.18, sg: "mag", gap: 0.26, ...XG_L({ rs: [-3.6, 3.6], fs: [44, 3.6], muz: [52, 0], zoom: 0.86 }, B => { xgAKr(B, {}); xgMlok(B, "poly", 9.4, 28, 2.15, -2.8, 2.1, 3, { rail: 0 }).barrel("park", 26, 50, 1.25).L("park", [[27, 0], [27, 0.85], [32, 0.85], [32, 0]], 2.2).S("park", [[31, -1.3, 0.3], [31, 3, 0.4], [33.4, 3, 0.4], [34, -1.3, 0.3]], 1.4).S("park", [[42.8, 0.8], [45.2, 0.8], [44.6, 2.6, 0.3], [43.4, 2.6, 0.3]], 0.9).hood("park", 44, 3.5, 0.75).hider(49, 3.4, 1.55).S("steel", [[-5, 1.9], [-2, 1.9], [-2.8, 2.9, 0.3], [-4.6, 2.9, 0.3]], 0.9); for (const s of [-1, 1]) B.box("steel", -4, -3.2, 2.8, 3.7, s > 0 ? 0.15 : -0.7, s > 0 ? 0.7 : -0.15); B.mag("poly", 5.4, 7.2, -3.2, 17.5, 0.012, 3.0, { ribs: [-0.25, 0.1, 0.34] }); xgTubeStock(B, "poly", { end: -34 }); B.text("12 GA", -9, -2.75, -1.465, 0.7); }) },
+  // long-range rifles: bolt or semi, with a real scope you can zoom
+  awm: { n: "AWM", cal: ".338 MAGNUM", sh: "AWM", cap: 5, lc: 90000, s: "msr", snd: "de", r: 0.68, bolt: 1, scope: 1, gap: 0.2, rec: 1.5, ...XG_L({ rs: [-12, 6.2], fs: [22, 6.2], muz: [78, 0], eye: 0.085, gz: 0.02, gy: -0.034 }, B => { B.ln([[-22.4, 1.2], [-22.4, -8.6]], 0.09).ln([[-38.4, 0.4], [-38.4, -11.4]], 0.08).ln([[12.2, -0.8], [12.2, -4]], 0.08).ln([[-36, -2.4], [-27, -2.4], [-27, -8.6], [-36, -9.4]], 0.06, 0, true).ln([[14, -2.0], [29.4, -1.6]], 0.08);
+    B.S("green", [[31, -0.7, 0.6], [31, -3.2, 1.2], [12, -4.2, 1], [9.6, -5.2, 0.5], [2, -5.2, 0.4], [1.2, -4.1, 0.4], [-4.8, -4.1, 0.6], [-5.6, -6.6, 1.2], [-8.0, -12.8, 0.9], [-11.6, -12.4, 0.9], [-12.2, -8.2, 1.6], [-16, -7.4, 1.6], [-28, -11.4, 1.6], [-40.6, -11.8, 0.6], [-41, 0.4, 0.8], [-24, 1.0, 1.5], [-13.4, -0.7, 1]], 2.1, { b: 0.75, s: 5, h: [[[-10.6, -3.6, 0.9], [-9.6, -6.2, 1.2], [-13.4, -5.8, 1.6], [-16.8, -4.2, 1.2], [-15.4, -2.8, 1]]] }).S("rub", [[-40.8, 0.4, 0.4], [-40.8, -12, 0.4], [-42.6, -11.8, 0.5], [-42.8, 0.2, 0.5]], 2.05, { b: 0.4 }).S("green", [[-23, 0.6, 0.4], [-23, 2.3, 0.7], [-36, 2.3, 0.7], [-36, 0.4, 0.4]], 1.5, { b: 0.5, s: 4 });
+    B.L("park", [[-13, 0], [-13, 1.5], [-12.4, 1.75], [13.6, 1.75], [14, 1.5], [14, 0]].reverse().reverse(), 0, 0, 32).rail(-11.6, 13, 1.55, "park").box("hole", 1, 8.6, -0.6, 1.3, 0.8, 1.77, 0).box("bare", 1.1, 8.5, -0.5, 1.15, 0.8, 1.5, 0.3).L("park", [[13.4, 1.5], [15, 1.45], [30, 1.15], [70, 0.95], [70, 0]].reverse().reverse()).L("park", [[69.4, 0.9], [69.6, 1.5], [77.6, 1.5], [78, 1.3], [78, 0.45]]).bore(78, 0.45); for (let i = 0; i < 3; i++) for (const s of [-1, 1]) B.box("hole", 71 + i * 2.2, 72.3 + i * 2.2, -0.75, 0.75, s > 0 ? 0.9 : -1.515, s > 0 ? 1.515 : -0.9, 0); for (let i = 0; i < 6; i++) for (const s of [-1, 1]) B.slot(32 + i * 5.6, 36 + i * 5.6, -0.12, 0.12, 1.07 - i * 0.025, "hole", s);
+    B.scope(-14, 20, 6.2, 2.7, 2.1, "park", 2.3).guard("park", -4.8, 1.6, -4.0, -7.0, 0.6, 0.25, 1).trig("steel", -1.9, -3.9, 2.3).bipod(27, -3.2, 20).pins([[10.6, -3.2, 0.34], [-7.4, -2.6, 0.3], [24, -2.4, 0.34]], 2.12); B.mag("park", 5.8, 7.4, -4.8, 6.2, 0, 2.6, { ribs: [], base: 0.4 }); B.p = "bolt"; B.L("bare", [[-15.5, 0], [-15.5, 0.75], [-9, 0.75], [-9, 0]].reverse().reverse()); B.rod("bare", [[-9.8, 0, 1.2], [-9.9, -0.9, 2.6], [-10.6, -2.2, 3.9]], 0.4).sph("rub", -10.8, -2.6, 4.2, 0.85); B.p = "body"; }) },
+  svd: { n: "Dragunov SVD", cal: "7.62×54mmR", sh: "SVD", cap: 10, lc: 55000, s: "ak", r: 0.8, scope: 1, gap: 0.22, rec: 1.5, dmg: 2.4, ...XG_L({ rs: [-9, 6.4], fs: [22, 6.4], muz: [76, 0], eye: 0.085, gz: 0.01, gy: -0.03 }, B => { B.ln([[22, 1.2], [22, -2.3]], 0.06).ln([[-15, -0.9], [-15, -3.5]], 0.07); xgAKr(B, { wgrip: "wood" });
+    B.X("wood", [[-1.4, -2.5, 0.9], [1.4, -2.5, 0.9], [1.95, -0.4, 0.8], [1.7, 1.4, 0.7], [-1.7, 1.4, 0.7], [-1.95, -0.4, 0.8]], 10, 34, { b: 0.45 }); for (const s of [-1, 1]) for (let i = 0; i < 3; i++) for (const y of [-0.9, 0.35]) B.slot(13 + i * 6.8, 17.6 + i * 6.8, y - 0.3, y + 0.3, 1.86, "hole", s); B.box("steel", 9.2, 10.2, -2.5, 1.7, -1.7, 1.7).box("steel", 33.8, 35, -2.2, 1.6, -1.6, 1.6).barrel("park", 34, 70, 0.8).L("park", [[34, 0], [34, 0.75], [46, 0.75], [46, 0]], 1.8).S("park", [[43, -1, 0.3], [43, 2.6, 0.4], [46.6, 2.6, 0.4], [47.4, -1, 0.3]], 0.9).S("park", [[62, -0.8], [62, 1.6, 0.4], [64.4, 1.6, 0.4], [64.8, -0.8]], 0.85).hood("park", 63.2, 2.4, 0.7).hider(68.5, 7.5, 1.05);
+    B.box("steel", -7.6, 4, 1.4, 2.6, -2.2, -1.4, 0.2).box("steel", -6, 2.6, 2.4, 5.4, -1.9, -0.9, 0.25).scope(-13, 19, 6.4, 1.9, 1.9, "park", 5); B.mag("park", 5.4, 7.6, -3.3, 8.6, 0.02, 2.4, { ribs: [-0.28, 0.02, 0.3], r0: 2 }); B.S("wood", [[-12.8, -0.8, 0.4], [-12.8, -3.4, 0.4], [-17, -4.2, 1.5], [-39, -11.4, 0.8], [-40.6, -11.4, 0.4], [-41, -0.6, 0.6], [-22, -0.6, 3]], 1.65, { b: 0.55, s: 4, h: [[[-20, -2.0, 0.8], [-34, -2.2, 1], [-34, -7.6, 1.2], [-20, -3.6, 0.8]]] }).S("rub", [[-40.6, -0.5, 0.3], [-40.6, -11.6, 0.3], [-41.8, -11.2, 0.4], [-41.8, -0.8, 0.4]], 1.7, { b: 0.25 }).S("rub", [[-24, -0.9, 0.3], [-24, 1.5, 0.7], [-34, 1.5, 0.7], [-34, -0.9, 0.3]], 1.4, { b: 0.45, s: 4 }); }) },
+  m82: { n: "Barrett M82", cal: ".50 BMG", sh: "M82", cap: 10, lc: 120000, s: "msr", snd: "de", r: 0.58, scope: 1, gap: 0.55, rec: 2.1, ...XG_L({ rs: [-12, 7.2], fs: [22, 7.2], muz: [92, 0], eye: 0.085, sway: 1.6, gz: 0.03, gy: -0.036 }, B => { B.ln([[-35.6, 0.2], [33.4, 0.2]], 0.05).ln([[-24, 2.6], [-24, -1.3]], 0.08).ln([[12.4, 2.6], [12.4, -1.3]], 0.08).lb(3.4, 10.6, -5, -2, 0.07).lb(-22, -12, -3.6, -1.8, 0.06); for (let i = 0; i < 6; i++) B.ln([[-33 + i * 1.4, -3.6], [-33 + i * 1.4, -1.8]], 0.12);
+    B.X("park", [[-1.8, -1.4, 0.2], [1.8, -1.4, 0.2], [2.1, 0.4, 0.5], [2.1, 2.0, 0.5], [1.4, 2.7, 0.4], [-1.4, 2.7, 0.4], [-2.1, 2.0, 0.5], [-2.1, 0.4, 0.5]], -36, 34, { b: 0.18 }).S("park", [[34, -1.2], [34, -3.2, 0.5], [13, -3.8, 0.4], [11.8, -5.4, 0.4], [2, -5.2, 0.4], [1.4, -4, 0.4], [-4.8, -3.8, 0.4], [-34, -4.2, 0.5], [-36, -1.2]], 1.95, { b: 0.2 }).rail(-16, 14, 2.65, "park"); for (const s of [-1, 1]) { for (let i = 0; i < 6; i++) B.slot(15 + i * 3.1, 16.6 + i * 3.1, 0.2, 1.4, 2.08, "hole", s); B.slot(-34, 33, -1.4, -1.22, 1.96, "hole", s); }
+    B.box("hole", 1.6, 11, -0.6, 1.4, 1.7, 2.112, 0).box("bare", 1.7, 10.9, -0.5, 1.3, 1.7, 2.14, 0.12).L("park", [[33, 0], [33, 1.6], [35, 1.6], [36, 1.35], [84, 1.15], [84, 0]].reverse().reverse()); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; B.L("hole", [[38, 0.22], [80, 0.22]], Math.cos(a) * 1.12, Math.sin(a) * 1.12, 6); }
+    B.E("park", [[83, -1.7, 0.3], [83, 1.7, 0.3], [86.6, 1.5, 0.2], [87.2, 2.0, 0.3], [91.4, 1.7, 0.4], [92, 1.1, 0.3], [92, -1.1, 0.3], [91.4, -1.7, 0.4], [87.2, -2.0, 0.3], [86.6, -1.5, 0.2]], -2.4, 2.4, { b: 0.3 }).bore(92, 0.65); for (const s of [-1, 1]) for (const x of [84, 88.2]) B.box("hole", x, x + 2, -1.0, 1.0, s > 0 ? 2 : -2.415, s > 0 ? 2.415 : -2, 0);
+    B.scope(-14, 22, 7.2, 3.0, 2.2, "park", 3.4).guard("park", -4.8, 1.9, -3.7, -6.9, 0.65, 0.25, 1).trig("steel", -1.9, -3.7, 2.4).arGrip("poly").bipod(30, -3.4, 22).pins([[12.6, -2.6, 0.4], [-33, -2.8, 0.4], [-10, -2.6, 0.3]], 2.0).S("rub", [[-36, 2.8, 0.6], [-36, -5.6, 0.8], [-38.6, -5.4, 0.8], [-39, 2.6, 0.8]], 2.2, { b: 0.6, s: 4 }).rod("park", [[-30, -4, 0], [-30, -8, 0], [-29.8, -9, 0]], 0.7).sph("rub", -29.8, -9.2, 0, 1.0).rod("park", [[13, 3, -1.6], [14, 6, -2.6], [22, 6.2, -2.6], [23, 3, -1.6]], 0.4); B.mag("park", 6.4, 10.2, -4.4, 12.5, 0, 3.2, { ribs: [-0.3, 0, 0.3] }); B.p = "bolt"; B.pin("bare", 5.6, 0.4, 0.5, 2, 4.2); B.p = "body"; B.text("CAL .50", -10, 0.9, -2.115, 0.8); }) }
+});
+function xgShot(B, semi) {   // tube-fed shotguns: bore 2.13 cm over the rifle line, tube under it
+  const y = 2.13, m = semi ? "alloy" : "park", M = semi ? 58 : 62; B.S(m, [[12.6, 3.9, 0.5], [12.8, -1.6, 0.4], [10.6, -3.2, 0.5], [-9.6, -3.4, 0.8], [-12.4, -1.8, 1], [-12.6, 1.6, 1.6], [-9.4, 4.1, 1], [-6, 4.2, 0.3]], 1.85, { b: 0.45, s: 4 }); B.box("hole", 0.4, 7.8, 0.9, 3.2, 1.6, 1.862, 0).box("bare", 0.5, 7.7, 1.0, 3.1, 1.6, 1.89, 0.15).box("hole", 1.6, 9.2, -3.42, -3.0, -1.0, 1.0, 0).box("bare", 1.7, 8.8, -3.45, -3.1, -0.9, 0.9, 0.05);
+  B.ln([[-9, 3.6], [12.4, 3.6]], 0.06).ln([[10.8, 3.8], [10.8, -2.6]], 0.07).lb(-8, -0.8, -2.4, 0.2, 0.05).ln([[-39.6, -0.6], [-38.8, -11.4]], 0.07).ln([[-13.4, -5], [-13, 0.8]], 0.07);
+  B.barrel("park", 12, M, 1.12, y).L("park", [[12.6, 0], [12.6, 1.28], [M - 9, 1.28], [M - 8.4, 1.0], [M - 8.4, 0]].reverse().reverse(), -0.5, 0, 26); for (let i = 0; i < 5; i++) B.L("park", [[M - 10.4 + i * 0.4, 1.2], [M - 10.3 + i * 0.4, 1.38], [M - 10.1 + i * 0.4, 1.38], [M - 10 + i * 0.4, 1.2]], -0.5, 0, 20); B.S("park", [[M - 13, -1.4, 0.3], [M - 13, 3.2, 0.5], [M - 11.4, 3.2, 0.5], [M - 11.4, -1.4, 0.3]], 0.55, { b: 0.15 }); B.guard(m, -4.8, 2.2, -3.1, -6.8, 0.6, 0.3, 1.3).trig("steel", -1.9, -3.1, 2.7).pins([[-3.4, -2.6, 0.22], [3.4, -2.4, 0.22]], 1.9);
+  if (semi) { B.rail(-7, 12, 4.1, m); B.X("poly", [[-1.6, -2.4, 0.9], [1.6, -2.4, 0.9], [2.3, -0.4, 0.8], [2.2, 1.9, 0.6], [1.4, 3.2, 0.5], [-1.4, 3.2, 0.5], [-2.2, 1.9, 0.6], [-2.3, -0.4, 0.8]], 12.9, 39, { b: 0.45 }); for (const s of [-1, 1]) for (let i = 0; i < 9; i++) B.slot(17 + i * 2.2, 18 + i * 2.2, -1.4, 0.8, 2.28, "hole", s); B.L("park", [[39, 0], [39, 0.8], [45, 0.8], [45.4, 0.5]], 0.8, 0.0);
+    B.S("steel", [[50.6, y + 0.8], [53.4, y + 0.8], [52.8, 4.6, 0.3], [51.2, 4.6, 0.3]], 0.75); for (const s of [-1, 1]) B.E("steel", [[51.2, 4.4], [52.8, 4.4], [52.5, 7, 0.3], [51.5, 7, 0.3]], s > 0 ? 0.55 : -0.8, s > 0 ? 0.8 : -0.55); B.post("steel", 52, 4.5, 6.3).S("steel", [[-10.6, 3.8], [-8.2, 3.8], [-8.6, 5.3, 0.3], [-10.2, 5.3, 0.3]], 1).peep("steel", -9.4, 6.3, 0.5, 0.4, 0.3).arGrip("poly"); xgTubeStock(B, "poly", { end: -36 }); B.p = "bolt"; B.pin("bare", 6.4, 2, 0.42, 1.6, 3.6); B.p = "body"; B.text("12 GA 3 IN", -7.8, 1.2, -1.865, 0.7); }
+  else { B.S("white", [[57.6, y + 1], [58.4, y + 1], [58.2, 4.5, 0.2], [57.8, 4.5, 0.2]], 0.16).S("steel", [[57, y + 0.9], [59, y + 0.9], [58.6, 3.7, 0.2], [57.4, 3.7, 0.2]], 0.35); for (const s of [-1, 1]) B.E("steel", [[-9.8, 3.8], [-8, 3.8], [-8.2, 5.1, 0.2], [-9.6, 5.1, 0.2]], s > 0 ? 0.24 : -0.9, s > 0 ? 0.9 : -0.24); B.X("steel", [[-1.45, 2.6], [1.45, 2.6], [1.3, 3.9, 0.7], [-1.3, 3.9, 0.7]], 14, 46, { b: 0.1 }); for (let i = 0; i < 8; i++) { B.box("hole", 16 + i * 3.6, 18.2 + i * 3.6, 3.7, 3.912, -0.55, 0.55, 0); for (const s of [-1, 1]) B.slot(16 + i * 3.6, 18.2 + i * 3.6, 2.95, 3.35, 1.41, "hole", s); }
+    B.S("poly", [[-11.6, 1.4, 1], [-10.6, -3.2, 1], [-14.5, -5.4, 2], [-19, -6.2, 2], [-39.6, -12, 0.8], [-41.2, -11.8, 0.4], [-42, -0.4, 0.6], [-24, 0.4, 4], [-14.6, 0.9, 2]], 1.85, { b: 0.7, s: 5 }).S("rub", [[-41.6, -0.3, 0.4], [-40.9, -12.2, 0.4], [-42.6, -12, 0.5], [-43.4, -0.6, 0.5]], 1.85, { b: 0.35 }).box("steel", -10.4, -8.4, 3.9, 4.35, -0.5, 0.5, 0.12); B.p = "pump"; B.X("poly", [[-1.5, -2.5, 0.8], [1.5, -2.5, 0.8], [2.15, -0.9, 0.8], [1.9, 0.9, 0.5], [-1.9, 0.9, 0.5], [-2.15, -0.9, 0.8]], 22.6, 40, { b: 0.4 }); for (let i = 0; i < 14; i++) B.X("poly", [[-1.55, -2.62, 0.8], [1.55, -2.62, 0.8], [2.25, -0.9, 0.8], [2.0, 0.6, 0.4], [-2.0, 0.6, 0.4], [-2.25, -0.9, 0.8]], 24 + i * 1.08, 24.6 + i * 1.08, { b: 0.12 }); for (const s of [-1, 1]) B.box("steel", 9, 23, -0.4, 0.2, s > 0 ? 1.4 : -1.7, s > 0 ? 1.7 : -1.4, 0.05); B.p = "body"; B.text("12 GA 3 IN", -5.8, 1.2, -1.865, 0.7); }
+}
+// ---- putting the rack on the two arm rigs
+for (const id in XG) { const x = XG[id]; GUN_SND[id] = { ...GUN_SND[x.snd || x.s], seed: 5100000 + id.length * 9176 + id.charCodeAt(0) * 331 + id.charCodeAt(id.length - 1) * 7, seedK: 4001 + id.charCodeAt(1) * 13 }; REC_FOR[id] = REC_FOR[x.snd || x.s]; if (x.k === "r") REC_AKRL[id] = 1; }
+const XG_B = {}, XG_O = new V3(0, -0.0148, 0.0244), XG_KEEP = { hole: 1, brass: 1, white: 1, red: 1, glass: 1, bare: 1, rub: 1 };
+const xgOpt = k => Object.keys(XG).filter(id => XG[id].k === k).map(id => [id, XG[id].n.toUpperCase()]);
+const xgAds = (rs, fs, eye, y) => { const qa = new THREE.Quaternion().setFromUnitVectors(fs.clone().sub(rs).normalize(), new V3(0, 0, -1)); return { adsRot: new V3().setFromEuler(new THREE.Euler().setFromQuaternion(qa, "XYZ")), ads: new V3(0, y, -eye).sub(rs.clone().applyQuaternion(qa)) }; };
+const XG_PF = (() => {   // the Glock kit at rest: where the pistols' bore line, slide and trigger sit
+  const N = g17.N, sp = new THREE.Object3D(); sp.rotation.y = Math.PI; sp.scale.setScalar(100); N.Main_j.add(sp); g17.gun.updateMatrixWorld(true); const W0 = sp.matrixWorld.clone(), off = LP9.flashNode.position.clone().sub(new V3(0, 0.002, -0.0945)), rel = o => new THREE.Matrix4().copy(o.matrixWorld).invert().multiply(W0), ig = new THREE.Matrix4().copy(g17.gun.matrixWorld).invert().multiply(W0);
+  const r = { off, slide: rel(N.Slide_j), trig: rel(N.Trigger), ig }; N.Main_j.remove(sp); return r; })();
+const xgFix = G => { G.traverse(m => { if (m.isMesh) { m.frustumCulled = false; for (const k in XG_KEEP) if (m.material === XG_M[k]) m.userData.txt = true; } }); return G; };
+for (const id in XG) if (XG[id].k === "p") {   // the light parts of each pistol now; its shape when it's picked
+  const X = XG[id], o = XG_PF.off, node = X.node = new THREE.Object3D(), pt = (x, y, z = 0) => new V3(z / 100, y / 100, -x / 100).add(o); node.rotation.y = Math.PI; node.scale.setScalar(100); node.visible = false; node.userData.xg = id; node.userData.more = []; g17.N.Main_j.add(node); PISTOL_SKINS.push(node);
+  X.flashNode = new THREE.Object3D(); X.flashNode.position.copy(pt(X.muz[0], X.muz[1] + 0.02)); X.epNode = new THREE.Object3D(); X.epNode.position.copy(pt(1.1, 0.9, 1.2)); node.add(X.flashNode, X.epNode);
+  Object.assign(X, xgAds(pt(...X.rs).applyMatrix4(XG_PF.ig), pt(...X.fs).applyMatrix4(XG_PF.ig), 0.27, -0.0012));
+} else { const X = XG[id], pt = a => new V3(0, a[1] / 100, -a[0] / 100).add(XG_O); X.flashPos = pt(X.muz); Object.assign(X, xgAds(pt(X.rs), pt(X.fs), X.eye, X.scope ? 0 : -0.0006)); }
+function xgGet(id) {
+  if (XG_B[id]) { XG_B[id].atlas.touch(); return XG_B[id]; } const X = XG[id], B = new XGB(), R = XG_B[id] = { id }; B.sh = X.k === "p" ? XG_PF.off.toArray() : XG_O.toArray(); X.build(B); const G = B.done(); R.atlas = B.atlas; for (const k in G) xgFix(G[k]);
+  if (X.k === "p") {
+    const n = X.node, vis = n.visible, hang = (g, par, m) => { const h = new THREE.Group(); m.decompose(h.position, h.quaternion, h.scale); h.add(g); h.visible = vis; par.add(h); n.userData.more.push(h); }; n.add(G.body); if (G.slide) hang(G.slide, g17.N.Slide_j, XG_PF.slide); if (G.trig) hang(G.trig, g17.N.Trigger, XG_PF.trig);
+    if (G.cyl) { const s = B.sh, rr_ = 0.0185, cr = R.crane = new THREE.Group(), ro = R.cyl = new THREE.Group(); cr.position.set(s[0], s[1] + B.cylC / 100 - rr_, s[2]); ro.position.set(0, rr_, 0); for (const m of G.cyl.children) m.geometry.translate(-s[0], -s[1], -s[2]); ro.add(G.cyl); cr.add(ro); n.add(cr); }
+    if (G.ham) { const p = new V3(0, B.hamP[1] / 100, -B.hamP[0] / 100).add(XG_PF.off), h = R.ham = new THREE.Group(); h.position.copy(p); for (const m of G.ham.children) m.geometry.translate(-p.x, -p.y, -p.z); h.add(G.ham); n.add(h); }
+    R.parts = [n, ...n.userData.more];
+  } else {
+    R.body = G.body; R.mag = G.mag || new THREE.Group(); R.bolt = G.bolt || new THREE.Group(); R.pump = G.pump || new THREE.Group(); R.mag.position.copy(AK_LUG).negate(); R.bolt.position.copy(ak.bolt.position).negate(); ak.gun.add(R.body, R.pump); ak.mag.add(R.mag); (X.bolt ? ak.gun : ak.bolt).add(R.bolt); if (X.bolt) R.bolt.position.set(0, 0, 0);
+    let best = null; for (const m of R.mag.children) if (!best || m.geometry.attributes.position.count > best.geometry.attributes.position.count) best = m; R.magGeo = best ? best.geometry : new THREE.BufferGeometry(); R.magMat = best ? best.material : xgMat("poly"); R.parts = [R.body, R.mag, R.bolt, R.pump]; for (const o of R.parts) o.visible = false;
+  }
+  R.atlas.touch(); try { skinGun(gunParts(id), id === LO.pistol ? LO.pskin : id === LO.rifle ? LO.rskin : "orig"); } catch (e) {}
+  return R;
+}
+const xgLong = id => XG[id] && XG[id].k === "r" ? xgGet(id) : null;
+function xgShow(id) { const s = xgLong(id); for (const k in XG_B) if (XG[k].k === "r") for (const o of XG_B[k].parts) o.visible = k === id; return s; }
+const xgPump = z => { const R = XG_B[cur.id]; if (R && R.pump) R.pump.position.z = z; };
+const xgDmg = () => cur && XG[cur.id] && XG[cur.id].dmg || 1;
+const xgModel = (id, r) => { const S = xgGet(id), c = o => { const q = o.clone(true), A = [], B = []; o.traverse(x => A.push(x)); q.traverse(x => B.push(x)); A.forEach((x, i) => { if (GBASE.has(x)) B[i].material = GBASE.get(x); if (x.userData.txt) B[i].userData.txt = true; }); q.visible = true; return q; }; for (const o of [r.gun.children[0], r.gun.children[1], r.bolt.children[0], r.trig.children[0], r.mag.children[0]]) if (o) o.visible = false; r.gun.add(c(S.body), c(S.pump)); (XG[id].bolt ? r.gun : r.bolt).add(c(S.bolt)); r.mag.add(c(S.mag)); };
+// the revolver's reload: the cylinder swings out, the empties fall, the speedloader goes in from the left hand
+const xgLoader = (() => { const g = new THREE.Group(); let on = 0; return { get() { if (!on) { on = 1; const B = new XGB(); B.L("rub", [[-0.9, 0], [-0.9, 0.7], [-0.2, 0.75], [-0.2, 1.65], [0.5, 1.65], [0.5, 0]].reverse().reverse()); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU, y = Math.cos(a) * 1.2, z = Math.sin(a) * 1.2; B.L("brass", [[0.4, 0], [0.4, 0.5], [3.3, 0.48], [3.3, 0]].reverse().reverse(), y, z, 12).L("bare", [[3.3, 0.46], [3.9, 0.36], [4.3, 0.1], [4.3, 0]], y, z, 12); } g.add(B.done().body); g.traverse(m => m.frustumCulled = false); vm.add(g); } return g; } }; })();
+const _xa = new V3(), _xb = new V3(), _xc = new V3(), _xq = new THREE.Quaternion();
+function xgRevArm(K) {   // the kit reaches for the bottom of the grip: carry that hand over to the cylinder instead
+  const R = XG_B[K.rev], N = K.N, rel = K.clip.name === "Reload" || K.clip.name === "ReloadEmpty", t = rel ? K.t : 0, L = xgLoader.get(); L.visible = false; if (!R || !R.crane) return;
+  const op = rel ? smooth(clamp((t - 0.32) / 0.22, 0, 1)) * (1 - smooth(clamp((t - 1.66) / 0.2, 0, 1))) : 0; R.crane.rotation.z = op * 1.3; const w = rel ? smooth(clamp((t - 0.7) / 0.5, 0, 1)) * (1 - smooth(clamp((t - 1.6) / 0.35, 0, 1))) : 0;
+  if (w > 0) { const A = N.LeftArm, p = A.parent; R.cyl.updateWorldMatrix(true, false); N.LeftHand.updateWorldMatrix(true, false); R.cyl.getWorldPosition(_xa); K.gun.getWorldQuaternion(_xq); _xb.set(-0.035, -0.035, 0.085).applyQuaternion(_xq).add(_xa).sub(N.LeftHand.getWorldPosition(_xc)); p.updateWorldMatrix(true, false); _xa.setFromMatrixScale(p.matrixWorld); const q = p.getWorldQuaternion(new THREE.Quaternion()).invert(); A.position.addScaledVector(_xb.applyQuaternion(q).divideScalar(_xa.x || 1), w); }
+  if (rel && t > 0.95 && t < 1.5) { R.cyl.updateWorldMatrix(true, false); const k = 1 - smooth(clamp((t - 1.12) / 0.32, 0, 1)); L.visible = true; _xa.set(0, 0, 0.055 + 0.035 * k).applyQuaternion(R.cyl.getWorldQuaternion(_xq)).add(R.cyl.getWorldPosition(_xb)); L.position.copy(vm.worldToLocal(_xa)); L.quaternion.copy(vm.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(_xq)); }
+}
+function xgDump() { const R = XG_B[cur.id]; if (!R || !R.cyl) return; R.cyl.updateWorldMatrix(true, false); const n = cur.cap; for (let i = 0; i < n; i++) { const c = casings[caseK]; caseK = (caseK + 1) % casings.length; const a = i / n * TAU; c.m.geometry = cur.caseGeo; c.m.material = brassMat; c.r = cur.caseR; c.snd = "ak"; R.cyl.localToWorld(c.m.position.set(Math.sin(a) * 0.012, Math.cos(a) * 0.012, 0.05)); R.cyl.getWorldQuaternion(c.m.quaternion); c.m.visible = true; c.rest = false; c.bounces = 0; c.v.set(rr(-0.4, 0.4), rr(-0.9, -0.3), rr(0.3, 0.9)).applyQuaternion(c.m.quaternion).add(player.vel); c.w.set(rr(-9, 9), rr(-6, 6), rr(-9, 9)); } }
+function xgTick(dt) {
+  const X = cur && XG[cur.id], R = X && XG_B[cur.id]; if (!R) return;
+  if (R.cyl) { if (R.m0 === undefined) R.m0 = W.mag; if (W.mag < R.m0) { R.want = (R.want || 0) + TAU / cur.cap * (R.m0 - W.mag); R.hT = 0; } R.m0 = W.mag; R.cyl.rotation.z = lerp(R.cyl.rotation.z, R.want || 0, 1 - Math.exp(-dt * 30)); R.hT = Math.min(1, (R.hT === undefined ? 1 : R.hT) + dt / 0.24); R.ham.rotation.x = R.hT >= 1 ? 0 : 0.75 * Math.sin(R.hT * Math.PI); }
+  if (X.bolt) { const t = W.boltT, k = t < 0 || t === undefined ? 0 : smooth(clamp((t - 0.24) / 0.18, 0, 1)) * (1 - smooth(clamp((t - 0.5) / 0.2, 0, 1))), u = t < 0 || t === undefined ? 0 : smooth(clamp((t - 0.1) / 0.13, 0, 1)) * (1 - smooth(clamp((t - 0.7) / 0.1, 0, 1))); R.bolt.position.set(0, 0, 0.085 * k); R.bolt.rotation.z = u * 0.9; const o = XG_O; R.bolt.position.x = Math.sin(R.bolt.rotation.z) * o.y; R.bolt.position.y = o.y - Math.cos(R.bolt.rotation.z) * o.y; }
+}
+
+{ const l = Object.keys(XG); for (let i = 0; i < 4 && l.length; i++) { const id = l.splice((Math.random() * l.length) | 0, 1)[0]; ROY_GUNS.push([id, XG[id].scope ? 2 : 3]); } }   // four of them turn up in Warfare Royale each time you open the game (painting all of them at once would be too much for a phone)
 const WEAPONS = [
   { id: "g17", label: "G17 · 9×19mm", short: "G17", cap: 17, ammo: 17, gun: g17.gun, kit: g17, kickPivot: g17.grip.clone(), hip: new V3(0, 0, 0), ads: g17.ads, hipRot: new V3(), adsRot: g17.adsRot, zoom: 1,
     gap: 0.085, auto: false, lock: true, snd: 0, flashNode: g17.flashNode, flashPos: new V3(), flashK: 1, adsRec: 0.55, spread: 0.006, bloomAdd: 0, bloomMax: 0,
@@ -13580,7 +13866,7 @@ const WEAPONS = [
       recoil(adsK) { A.recoil.call(this, adsK * 0.55); } },
     // Remington 870: 12 ga 00 buckshot, nine .33" pellets a shot, 4 in the tube + 1 up the spout, pumped by hand
     { ...A, id: "m870", label: "870 · 12 GA 00 BUCK", short: "870", cap: 5, ammo: 5, hip: new V3(0.05, -0.12, -0.26), ads: m870.ads, adsRot: m870.adsRot, flashPos: m870.flashPos, flashK: 2.1, zoom: 0.88,
-      auto: false, pump: true, pellets: 9, pelletSpread: 0.026, gap: 0.12, spread: 0.012, bloomAdd: 0, bloomMax: 0, rack: false, rEnd: () => W.sgEnd || 1, snd: 1,
+      auto: false, pump: true, tube: true, pellets: 9, pelletSpread: 0.026, gap: 0.12, spread: 0.012, bloomAdd: 0, bloomMax: 0, rack: false, rEnd: () => W.sgEnd || 1, snd: 1,
       ep: m870.ep, rhOff: new V3(0, 0.035, 0.03), guardBase: new V3(0, -0.019, -0.05), guardOff: new V3(0, -0.019, -0.05), guardHp: 0.031, sway: 1.25,
       recoil(adsK) {   // a big shove straight back into the shoulder and a tall muzzle flip
         rec.vz += 1.9 * adsK; rec.vrx += rr(16, 21) * adsK; rec.vy += 0.6 * adsK; rec.vrz += rr(-3, 3) * adsK; rec.vry += rr(-2.5, 2.5) * adsK;
@@ -13589,6 +13875,17 @@ const WEAPONS = [
         climb((0.045 + Math.random() * 0.02) * adsK, rr(-0.012, 0.012) * adsK);
       } }
   );
+}
+{
+  const G = WEAPONS[0], A = WEAPONS[1], S7 = WEAPONS.find(w => w.id === "m870"), caseBig = new THREE.CylinderGeometry(0.0061, 0.0063, 0.032, 12); caseBig.rotateX(Math.PI / 2);
+  for (const id in XG) { const X = XG[id], b = { id, label: X.n + " · " + X.cal, short: X.sh, cap: X.cap, ammo: X.cap, gap: X.gap, auto: X.k === "p" ? !!X.auto : !(X.sg || X.scope), dmg: X.dmg, ads: X.ads, adsRot: X.adsRot }, k = X.rec || 1; let w;
+    if (X.k === "p") { w = { ...G, ...b, flashNode: X.flashNode, epNode: X.epNode, rev: !!X.rev, lock: !X.rev, flashK: X.rev ? 1.7 : X.auto ? 0.9 : 1, spread: X.rev ? 0.0075 : 0.006, bloomAdd: X.auto ? 0.0022 : 0, bloomMax: X.auto ? 0.018 : 0, recoil(a) { G.recoil.call(this, a * k); } }; if (X.rev) { w.caseGeo = caseBig; w.caseR = 0.0061; w.rEnd = () => g17.clips.Reload.dur; } Object.defineProperty(w, "skin", { enumerable: true, get: () => (xgGet(id), X.node) }); }
+    else { w = { ...A, ...b, flashPos: X.flashPos, flashK: X.scope ? 1.9 : X.cs ? 1.05 : 1.35, zoom: X.scope ? 0.18 : X.zoom, spread: X.spr || 0.01, bloomAdd: X.cs ? 0.001 : 0.0012, bloomMax: 0.0095, rack: false, rEnd: () => X.rl || 2.3, sway: X.sway || 1.15, travel: X.bolt ? 0 : 0.06, rhOff: new V3(0, -0.008, 0.006), guardOff: new V3(0, X.gy, X.gz), guardHp: X.hp, ep: new V3(0.024, X.muz[1] / 100 - 0.013, -0.022), recoil(a) { A.recoil.call(this, a * k); } };
+      if (X.cs) { w.caseGeo = caseGeo; w.caseR = 0.00495; w.snd = 0; }
+      if (X.scope) Object.assign(w, { scope: true, snz: true, bolt: !!X.bolt, adsSpread: 0.0001, spread: 0.022, bloomAdd: 0, bloomMax: 0, adsRec: 0.7 });
+      if (X.sg) { Object.assign(w, { pellets: 9, pelletSpread: X.sg === "pump" ? 0.026 : 0.029, flashK: 2.1, spread: 0.012, bloomAdd: 0, bloomMax: 0, caseGeo: shellGeo, caseMat: shellMat, caseR: 0.0105, recoil(a) { S7.recoil.call(this, a * (X.sg === "pump" ? 1 : 0.8)); } });
+        if (X.sg !== "mag") Object.assign(w, { pump: X.sg === "pump", tube: true, rEnd: () => W.sgEnd || 1, hip: S7.hip, guardBase: new V3(0, -0.019, -0.05), guardOff: new V3(0, -0.019, -0.05), guardHp: 0.031, rhOff: X.grip ? new V3(0, -0.008, 0.006) : S7.rhOff.clone() }); } }
+    WEAPONS.push(w); }
 }
 // the left hand's reload poses (offsets of the support hand from its grip on the forend, gun space)
 const SG_G = HG.o.clone().add(WEAPONS.find(w => w.id === "m870").guardBase);
@@ -13619,7 +13916,7 @@ let _wbT = 0, _wbV = 0;
 function wallBlock() {
   if (state !== "play" || W.holstered || !holder.visible || W.scoped) return 0;
   if ((_wbT ^= 1) === 1) return _wbV;   // every other frame is plenty
-  const reach = cur.rifle ? (cur.id === "msr" ? 1.1 : cur.id === "mp5" ? 0.75 : 0.9) : 0.68;
+  const reach = cur.rifle ? (cur.id === "msr" || cur.snz ? 1.1 : cur.id === "mp5" ? 0.75 : 0.9) : 0.68;
   camera.getWorldPosition(_wbO); camera.getWorldDirection(_wbD);
   let d = Infinity;
   for (const [dx, dy] of [[0, 0], [0.12, -0.14], [0.05, -0.07]]) {   // the sight line and the line the gun actually sits on
@@ -13791,6 +14088,7 @@ function step(dt) {
 
   // viewmodel
   const rl = updateReload(dt);
+  xgTick(dt);
   if (cur.kit) { cur.kit.update(dt, W.slideLocked); if ((SHD.up || SHD.want || SHD.k > 0.15) && !cur.rifle && cur.kit.N && cur.kit.N.LeftArm) cur.kit.N.LeftArm.scale.setScalar(1e-3); }
 
   const a = smooth(W.aim);
@@ -14115,6 +14413,7 @@ const ATT_SLOTS = ["opt", "muz", "grip", "las", "light"];
 function attAllowed(id, slot) {
   if (id === "msr" || id === "m4c") return slot === "las" || slot === "light";   // these come with their own glass and can
   if (id === "m870") return slot !== "grip" && slot !== "muz";
+  { const x = XG[id]; if (x) return x.scope ? slot === "las" || slot === "light" : x.rev ? slot === "opt" : x.sg ? slot !== "grip" && slot !== "muz" : true; }
   return true;
 }
 function attRowOn(r) { return !r.slot || attAllowed(r.rifle ? LO.rifle : LO.pistol, r.slot); }
@@ -14805,7 +15104,7 @@ function gunSkinMat(base, id, size) {
 // the meshes of each gun that are the gun (never the hands or sleeves)
 function gunParts(id) {
   const out = [], add = o => o && o.traverse(x => { if (x.isMesh) out.push(x); });
-  if (id === "g17") KIT_GLOCK.forEach(add); else if (id === "g19") { add(G19K.node); G19K.node.userData.more.forEach(add); } else if (id === "m9") add(M9.node); else if (id === "p08") add(P08.node); else if (id === "g2c") { add(G2.node); G2.node.userData.more.forEach(add); } else if (id === "de") { add(DE.node); DE.node.userData.more.forEach(add); } else if (id === "xd") { add(XD.node); XD.node.userData.more.forEach(add); } else if (id === "lp9") { add(LP9.node); LP9.node.userData.more.forEach(add); } else if (id === "mp443") { add(MP443.node); MP443.node.userData.more.forEach(add); }
+  if (XG[id]) xgGet(id).parts.forEach(add); else if (id === "g17") KIT_GLOCK.forEach(add); else if (id === "g19") { add(G19K.node); G19K.node.userData.more.forEach(add); } else if (id === "m9") add(M9.node); else if (id === "p08") add(P08.node); else if (id === "g2c") { add(G2.node); G2.node.userData.more.forEach(add); } else if (id === "de") { add(DE.node); DE.node.userData.more.forEach(add); } else if (id === "xd") { add(XD.node); XD.node.userData.more.forEach(add); } else if (id === "lp9") { add(LP9.node); LP9.node.userData.more.forEach(add); } else if (id === "mp443") { add(MP443.node); MP443.node.userData.more.forEach(add); }
   else if (id === "ak") AK_OWN.forEach(add); else if (id === "m4") { add(m4.body); add(m4.mag); } else if (id === "m4c") { add(m4c.body); add(m4c.mag); } else if (id === "hk416") { add(hk416.body); add(hk416.mag); } else if (id === "lr5") { add(lr5.body); add(lr5.mag); } else if (id === "lr1") { add(lr1.body); add(lr1.mag); } else if (id === "bren2") { add(bren2.body); add(bren2.mag); } else if (id === "msr") { add(msr.body); add(msr.mag); } else if (id === "mp5") { add(mp5.body); add(mp5.mag); } else if (id === "m870") { add(m870.body); add(m870.pump); add(m870.trig); }
   return out;
 }
@@ -14813,6 +15112,7 @@ const _gbox = new THREE.Box3(), _gsz = new V3();
 const GBASE = new WeakMap(), GSIZE = new WeakMap();   // not userData: clone() copies that through JSON
 function skinMeshes(list, id) {
   for (const x of list) {
+    if (x.userData.txt) continue;
     if (!GBASE.has(x)) { GBASE.set(x, x.material); if (!x.geometry.boundingBox) x.geometry.computeBoundingBox(); GSIZE.set(x, Math.max(1e-4, x.geometry.boundingBox.getSize(_gsz).length())); }
     const b = GBASE.get(x), s = GSIZE.get(x);
     x.material = id === "orig" ? b : Array.isArray(b) ? b.map(q => gunSkinMat(q, id, s)) : gunSkinMat(b, id, s);
@@ -14825,6 +15125,7 @@ function skinGun(list, id) {
   skinMeshes(list, id);
 }
 function applyGunSkins() {
+  for (const id of [LO.pistol, LO.rifle]) if (XG_B[id]) skinGun(gunParts(id), id === LO.pistol ? LO.pskin : id === LO.rifle ? LO.rskin : "orig");
   msr.setCol(LO.acol);
   for (const id of ["lp9", "g17", "g19", "m9", "g2c", "xd", "mp443", "de", "p08"]) skinGun(gunParts(id), id === LO.pistol ? LO.pskin : "orig");
   for (const id of ["lr1", "ak", "lr5", "m4", "m4c", "hk416", "bren2", "msr", "mp5", "m870"]) skinGun(gunParts(id), id === LO.rifle ? LO.rskin : "orig");
@@ -15011,9 +15312,9 @@ const LO_ROWS = [
   { k: "face", label: "FACE", soldier: 1, opts: [["mask", "BALACLAVA"], ["bare", "NONE"]] },
   { k: "flag", label: "FLAG PATCH", soldier: 1, opts: [["auto", "COUNTRY FLAG"], ["none", "NONE"]] },
   { k: "skin", label: "SKIN TONE", soldier: 1, opts: SOL_SKINS.map((c, i) => [String(i), "TONE " + (i + 1)]) },
-  { k: "pistol", label: "PISTOL", opts: [["lp9", "LP-9"], ["g17", "GLOCK 17"], ["g19", "GLOCK 19"], ["m9", "M9"], ["g2c", "TAURUS G2C"], ["xd", "SPRINGFIELD XD"], ["mp443", "MP-443 GRACH"], ["de", "DESERT EAGLE"], ["p08", "P08 LUGER"]] },
+  { k: "pistol", label: "PISTOL", opts: [["lp9", "LP-9"], ["g17", "GLOCK 17"], ["g19", "GLOCK 19"], ["m9", "M9"], ["g2c", "TAURUS G2C"], ["xd", "SPRINGFIELD XD"], ["mp443", "MP-443 GRACH"], ["de", "DESERT EAGLE"], ["p08", "P08 LUGER"], ...xgOpt("p")] },
   { k: "pskin", label: "PISTOL SKIN", opts: GUN_SKINS },
-  { k: "rifle", label: "ASSAULT", opts: [["lr1", "LR-1"], ["ak", "AK-47"], ["lr5", "LR-5"], ["m4", "M4"], ["m4c", "M4A1 RED DOT"], ["hk416", "HK416"], ["bren2", "BREN 2"], ["msr", "ARES SNIPER"], ["mp5", "MP5"], ["m870", "870 SHOTGUN"]] },
+  { k: "rifle", label: "ASSAULT", opts: [["lr1", "LR-1"], ["ak", "AK-47"], ["lr5", "LR-5"], ["m4", "M4"], ["m4c", "M4A1 RED DOT"], ["hk416", "HK416"], ["bren2", "BREN 2"], ["msr", "ARES SNIPER"], ["mp5", "MP5"], ["m870", "870 SHOTGUN"], ...xgOpt("r")] },
   { k: "rskin", label: "RIFLE SKIN", opts: GUN_SKINS },
   { k: "drone", label: "BOMB DRONE", opts: [["off", "NOT CARRIED"], ["on", "CARRIED"]] },
   { k: "gFrag", label: "M67 FRAG", opts: [0, 1, 2, 3, 4].map(n => [String(n), "×" + n]) },
@@ -15045,6 +15346,7 @@ const LC_P = {
 const LCN = (() => { let v = null; try { v = JSON.parse(localStorage.getItem("llLC") || "null"); } catch (e) {} v = v && typeof v === "object" ? v : {};
   return { b: Math.max(0, Math.floor(+v.b || 0)), own: v.own && typeof v.own === "object" ? v.own : {}, used: v.used && typeof v.used === "object" ? v.used : {}, run: 0, who: null, arm: 0, armKey: "", said: "", saidT: 0 }; })();
 LCN.ok = Object.assign({}, LO_DEF, { rifle: "lr1", pistol: "lp9", rskin: "orig", pskin: "orig", melee: "none", gFrag: "0", gRgo: "0", gFlash: "0", gSmoke: "0", drone: "off" }); for (const r of ATT_ROWS) LCN.ok[r.k] = "none";
+for (const id in XG) LC_P.gun[id] = XG[id].lc;
 const lcFmt = n => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
 const lcSave = () => { try { localStorage.setItem("llLC", JSON.stringify({ b: LCN.b, own: LCN.own, used: LCN.used })); } catch (e) {} };
 const lcHas = id => !!(LCN.own.all || LCN.own[id]);
@@ -16063,12 +16365,12 @@ function applyLoadout(boot) {
 // ---- the preview: a dark stage, a cold key light and a red glow, the soldier holding his rifle up
 let loScene = null, loCam = null, loPV = null, loGun = null, loPistol = null, loFrom = "menu", loSel = 0, loT = 0;
 const LO_GUNS = {};
-function loGunModel(id) { return LO_GUNS[id] || (LO_GUNS[id] = loGunModel0(id)); }
+function loGunModel(id) { if (XG[id]) xgGet(id); return LO_GUNS[id] || (LO_GUNS[id] = loGunModel0(id)); }
 function loGunModel0(id) {
   // a fresh copy for the preview: the rifle without the first-person hands, the pistol as the NPCs carry it
   // pistols: copies of the real model of each one (the meshes the first-person view uses), brought into the pistol's own space
   // (muzzle -z, top +y, metres; the same frame as the NPC Glock, so it sits right in the holster too)
-  if (id === "lp9" || id === "g17" || id === "g19" || id === "m9" || id === "g2c" || id === "xd" || id === "mp443" || id === "de" || id === "p08") {
+  if (XG[id] && XG[id].k === "p" || id === "lp9" || id === "g17" || id === "g19" || id === "m9" || id === "g2c" || id === "xd" || id === "mp443" || id === "de" || id === "p08") {
     let root = G19K.node; while (root.parent) root = root.parent; root.updateMatrixWorld(true);
     const off = G19K.node.children[0].position, rel = new THREE.Matrix4().makeTranslation(-off.x, -off.y, -off.z).multiply(new THREE.Matrix4().copy(G19K.node.matrixWorld).invert());
     const g = new THREE.Group();
@@ -16078,7 +16380,7 @@ function loGunModel0(id) {
       const m = new THREE.Mesh(x.geometry, x.material); m.matrixAutoUpdate = false; m.matrix.copy(rel).multiply(x.matrixWorld); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; g.add(m); }
     return g;
   }
-  const r = buildAK();
+  const r = buildAK(); if (XG[id]) xgModel(id, r);
   if (id === "lr1" || id === "m4" || id === "m4c" || id === "mp5" || id === "hk416" || id === "lr5" || id === "bren2" || id === "msr") {
     const sk = id === "m4" ? m4 : id === "m4c" ? m4c : id === "hk416" ? hk416 : id === "lr1" ? lr1 : id === "lr5" ? lr5 : id === "bren2" ? bren2 : id === "msr" ? msr : mp5;
     for (const o of [r.gun.children[0], r.gun.children[1], r.bolt.children[0], r.trig.children[0], r.mag.children[0]]) if (o) o.visible = false;
@@ -16321,7 +16623,7 @@ const loSec = { firearms: "primary", gear: "armies", attach: "atR" };
 const LO_VIEW = { primary: ["rskin", "acol"], secondary: ["pskin"], melee: ["shCol"], grenades: ["drone", "gSel", "gFrag", "gRgo", "gFlash", "gSmoke"], armies: [], custom: ["char", "ghCamo", "ghMask", "ghHelm", "ghNvg", "ghGog", "ghInk", "ghGear", "ghPack", "ghHol", "hvCamo", "hvMask", "hvHelm", "hvGear", "hvPad", "hvKnee", "hvGlove", "opCamo", "opMask", "opHelm", "opNvg", "opVest", "opGear", "opPatch", "opBelt", "opKnee", "opBoot", "opGlove", "uniform", "swUni", "vest", "vcol", "helmet", "hcol", "gear", "face", "flag", "skin"], atR: ["rOpt", "rMuz", "rGrip", "rLas", "rLight"], atP: ["pOpt", "pMuz", "pLas", "pLight"], "": [] };
 const loVis = r => loRowOn(r) && (LO_VIEW[loSec[loTab]] || []).includes(r.k);
 const loWpn = id => WEAPONS.find(w => w.id === id);
-const loWpnSub = id => { const w = loWpn(id); return w ? (w.label.split(" · ")[1] || "") + " · " + w.cap + " RDS · " + (w.pump ? "PUMP" : w.auto ? "FULL AUTO" : "SEMI") : ""; };
+const loWpnSub = id => { const w = loWpn(id); return w ? (w.label.split(" · ")[1] || "") + " · " + w.cap + " RDS · " + (w.pump ? "PUMP" : w.bolt ? "BOLT ACTION" : w.auto ? "FULL AUTO" : "SEMI") : ""; };
 const ICO = n => `<i class="ico" data-ico="${n}"></i>`;
 const GR_ICON = { frag: ICO("frag"), rgo: ICO("rgo"), flash: ICO("flash"), smoke: ICO("smoke") };
 function loCards() {
@@ -16341,7 +16643,7 @@ const loCardOn = c => { const [k, v] = c.id.split(":"); if (k === "oper") return
 function loInfo() {
   const s = loSec[loTab];
   if (loTab === "attach") { const pst = loSec.attach === "atP", id = pst ? LO.pistol : LO.rifle, w = loWpn(id), nm = w ? w.label.split(" · ")[0] : "";
-    return "<b>" + nm + "</b>" + (id === "msr" ? "Built-in scope and suppressor · add a laser or light" : id === "m4c" ? "Built-in red dot · add a laser or light" : pst ? "Optic, muzzle, laser and light" : "Optic, muzzle, grip, laser and light") + " · hold X / L / LIGHT button in game"; }
+    return "<b>" + nm + "</b>" + (XG[id] && XG[id].scope ? "Built-in zoom scope · add a laser or light" : XG[id] && XG[id].rev ? "Optic only" : id === "msr" ? "Built-in scope and suppressor · add a laser or light" : id === "m4c" ? "Built-in red dot · add a laser or light" : pst ? "Optic, muzzle, laser and light" : "Optic, muzzle, grip, laser and light") + " · hold X / L / LIGHT button in game"; }
   if (s === "primary" || s === "secondary") { const id = s === "primary" ? LO.rifle : LO.pistol, w = loWpn(id); return `<b>${w ? w.label.split(" · ")[0] : id}</b>${loWpnSub(id)}`; }
   if (s === "melee" && String(LO.melee).startsWith("sh")) return "<b>" + LO_ROWS.find(r => r.k === "melee").opts.find(o => o[0] === LO.melee)[1] + "</b>Rides on your back. MELEE swings it to the front: it stops rounds, tap again to bash, hold to sling it." + (LO.melee === "sh2" ? " STROBE (B / Y) blinds them." : "");
   if (s === "melee") return LO.melee === "none" ? "<b>NO MELEE</b>Guns and grenades only." : "<b>NR-43 VISHNYA</b>Army scout knife. A quick slash up close: the KNIFE button, Z, or tap R3 on a controller.";
@@ -17973,7 +18275,7 @@ BD.drop = o => { const i = BD.live.indexOf(o); if (i >= 0) BD.live.splice(i, 1);
 BD.clear = () => { for (const o of BD.live.slice()) BD.drop(o); };
 // your rounds: two or three hits bring one down, bomb and all
 BD.ray = (o, d) => { let best = null, bt = 200; for (const q of BD.live) { const t = _bA.subVectors(q.p, o).dot(d); if (t < 0.4 || t > bt) continue; const r = 0.36 + t * 0.003; if (_bB.copy(o).addScaledVector(d, t).distanceToSquared(_bC.copy(q.p).setY(q.p.y - 0.08)) < r * r) { bt = t; best = q; } } return best ? { o: best, d: bt } : null; };
-BD.hit = o => { o.hp -= cur.pellets ? 0.6 : cur.id === "msr" ? 3 : 1; spawnSparks(o.p, 14, _bA.set(0, 0.5, 0), 5); SFX.click && SFX.click(3200, 0.3); o.v.add(_bA.set(rr(-1.5, 1.5), rr(-0.5, 1), rr(-1.5, 1.5))); if (o.hp <= 0) { BD.boom(o, PVP.on ? PVP.me : null); if (PVP.on) pvFeedMsg("DRONE SHOT DOWN"); else toast("DRONE SHOT DOWN"); } };
+BD.hit = o => { o.hp -= cur.pellets ? 0.6 : cur.id === "msr" || cur.snz ? 3 : 1; spawnSparks(o.p, 14, _bA.set(0, 0.5, 0), 5); SFX.click && SFX.click(3200, 0.3); o.v.add(_bA.set(rr(-1.5, 1.5), rr(-0.5, 1), rr(-1.5, 1.5))); if (o.hp <= 0) { BD.boom(o, PVP.on ? PVP.me : null); if (PVP.on) pvFeedMsg("DRONE SHOT DOWN"); else toast("DRONE SHOT DOWN"); } };
 BD.fly = (o, dt) => {
   o.t += dt; const n = o.n; if (!n.alive || n.fly !== o || n.ai && n.ai.blind > timeNow || o.t > 34) o.lost = true;   // its pilot is down (or flat battery): it drops out of the sky
   if (o.lost) { if (n.fly === o) n.fly = null; o.v.y -= 9 * dt; o.v.x *= 1 - dt * 0.4; o.v.z *= 1 - dt * 0.4; o.sp = (o.sp || 0) + dt * 7; }
