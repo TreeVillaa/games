@@ -6431,9 +6431,67 @@ const PVP_MAPINFO = { house3: ["BIG HOUSE", "A three-storey house in the middle,
   airport: ["AIRPORT", "Check-in, the gates, jet bridges and an airliner you can run through"], subway: ["SUBWAY STATION", "Underground platforms, two trains, the ticket hall above"], prison: ["STATE PRISON", "A two-tier cell block, the mess hall and the yard"],
   elm: ["ELM STREET", "A family house on a quiet street"], stash: ["STASH HOUSE", "Boarded windows and a trailer out back"], motel: ["ROADSIDE MOTEL", "Two floors of rooms off the highway"], hill: ["HILL VILLAGE", "Mud houses, walls and alleys"] };
 const pvSizeLbl = (m, s) => m === "ffa" ? (s / 2) + "v" + (s / 2) : s + "v" + s;
+// ================================================================ HOST A GAME: your own match - teams, everyone for themselves or zones, any map, how many bots, the light and the weather
+const HOST_MODES = { lts: "TEAMS", ffa: "FREE FOR ALL", cap: "CAPTURE ZONES" }, HOST_HARD = ["EASY", "NORMAL", "HARD"];
+const HOST_MAPS = ["house3", "mall", "village", "docks", "city", "outpost", "rail", "airport", "subway", "prison", "elm", "stash", "motel", "hill"];
+// name, how far the bots can see, how far the camera opens up, then [sky light, bounce, sun/moon, cloud, darkness, night, haze, haze colour, sun colour, height, side]
+const HOST_SKY = {
+  day: ["DAY", 85, 5.5, null],
+  sunset: ["SUNSET", 85, 5, [0.46, 0.6, 2.9, 0.5, 0.12, 0, 0.0055, [0.74, 0.55, 0.42], 0xffa45c, 0.2, 0.62]],
+  night: ["NIGHT", 42, 4, [0.3, 0.24, 1.0, 0.4, 0.3, 1, 0.007, [0.03, 0.038, 0.055], 0xa6bce4, 0.7, 0.9]],
+  fog: ["FOGGY DAY", 34, 5.5, [1.15, 0.95, 0.35, 1, 0.08, 0, 0.034, [0.66, 0.68, 0.7], 0xe8ecf2, 0.9, 0.62]],
+  fognight: ["FOGGY NIGHT", 24, 3.4, [0.34, 0.26, 0.5, 0.9, 0.35, 0.9, 0.036, [0.06, 0.07, 0.088], 0xa6bce4, 0.7, 0.9]],
+  storm: ["STORM CLOUDS", 60, 3.2, [0.46, 0.42, 0.35, 1, 0.8, 0.3, 0.013, [0.15, 0.165, 0.19], 0xb8c2d0, 0.8, 0.5]] };
+const HOST_DEF = { mode: "lts", map: "mall", sky: "day", team: 4, foes: 5, bots: 9, hard: 1, rounds: 5, mins: 5 };
+const hostSeq = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+const HOST_ROWS = [
+  ["mode", "MODE", Object.keys(HOST_MODES), v => HOST_MODES[v]], ["map", "MAP", HOST_MAPS, v => PVP_MAPINFO[v][0]], ["sky", "TIME OF DAY", Object.keys(HOST_SKY), v => HOST_SKY[v][0]],
+  ["team", "YOUR BOTS", hostSeq(0, 8), v => v ? v + (v === 1 ? " TEAMMATE" : " TEAMMATES") : "JUST YOU"], ["foes", "ENEMY BOTS", hostSeq(1, 9), v => v], ["bots", "BOTS", hostSeq(1, 17), v => v],
+  ["hard", "HOW HARD", [0, 1, 2], v => HOST_HARD[v]], ["rounds", "ROUNDS", [1, 3, 5, 7], v => v], ["mins", "ROUND TIME", [2, 3, 5, 7, 10], v => v + " MIN"]];
+function hostClean(c) { const o = {}; c = c || {}; for (const [k, , L] of HOST_ROWS) { const v = L.find(x => String(x) === String(c[k])); o[k] = v === undefined ? HOST_DEF[k] : v; } return o; }
+const HOST = (() => { const q = new URLSearchParams(location.search), h = q.get("hc"), C = {}; if (!h || !HOST_MODES[q.get("pvp")] || !HOST_MAPS.includes(q.get("map"))) return { on: false };
+  for (const kv of h.split("~")) { const [a, b] = kv.split("-"); C[a] = b; } C.mode = q.get("pvp"); C.map = q.get("map"); const c = hostClean(C), S = HOST_SKY[c.sky], under = c.map === "subway";
+  return { on: true, C: c, see: under ? 85 : S[1], ev: under ? 5.5 : S[2] }; })();
+const hostN = c => c.mode === "ffa" ? c.bots : c.foes;
+const hostLbl = c => c.mode === "ffa" ? `YOU VS ${c.bots}` : `${c.team + 1}V${c.foes}`;
+const hostSkyLbl = c => c.map === "subway" ? "UNDERGROUND" : HOST_SKY[c.sky][0];
+function hostM(M) { const c = HOST.C; return Object.assign({}, M, { name: HOST_MODES[c.mode], rounds: c.rounds, toWin: M.teams && M.toWin ? Math.ceil(c.rounds / 2) : 0, time: c.mins * 60 }); }
+// smaller games pay less, so a quick one-bot round isn't free money
+function hostPay(won) { const n = Math.min(300, 20 + hostN(HOST.C) * PVP.round * 10); return won ? n : Math.min(100, Math.round(n / 3)); }
+function hostSky() {
+  if (!HOST.on || HOST.C.map === "subway") return; const K = HOST_SKY[HOST.C.sky][3]; if (!K) return; const [h, e, u, cl, dk, nt, fg, fc, sc, el, az] = K, inn = MAP === "airport" || MAP === "prison" ? 1.6 : 1;
+  Object.assign(WXP, { hemi: h * inn, env: e, sun: u, cloud: cl, dark: dk, night: nt, fog: fg, fogC: fc, sunC: sc }); sunDir.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)).normalize();
+  if (nt > 0.5) { hemi.color.set(0x8d9db8); hemi.groundColor.set(0x3a3d46); } else if (HOST.C.sky === "sunset") { hemi.color.set(0xb9bfd6); hemi.groundColor.set(0x7a6656); }
+}
+const HSM = { C: hostClean((() => { try { return JSON.parse(localStorage.getItem("llHost")); } catch (e) { return null; } })()) };
+function hostDraw() {
+  const c = HSM.C, f = c.mode === "ffa";
+  for (const [k, , , t] of HOST_ROWS) { const b = $("hsv_" + k), r = b.parentNode; b.textContent = k === "sky" ? hostSkyLbl(c) : t(c[k]); r.style.display = k === "bots" ? (f ? "" : "none") : k === "team" || k === "foes" ? (f ? "none" : "") : ""; }
+  $("hostS").innerHTML = `<b>${HOST_MODES[c.mode]} · ${hostLbl(c)}</b> · ${({ lts: "die and you're out till the next round", ffa: "last one standing wins the round", cap: "hold the zones, you respawn" })[c.mode]}<br>${PVP_MAPINFO[c.map][1]}`;
+}
+function hostStep(k, d) { const L = HOST_ROWS.find(r => r[0] === k)[2], i = L.indexOf(HSM.C[k]); HSM.C[k] = L[(i + d + L.length) % L.length]; try { localStorage.setItem("llHost", JSON.stringify(HSM.C)); } catch (e) {} SFX.place && SFX.place(); hostDraw(); }
+function hostOpen() { if (state !== "online") return; initAudio(); state = "host"; $("online").classList.add("hidden"); $("host").classList.remove("hidden"); $("host").scrollTop = 0; hostDraw(); setFocus(0); }
+function hostBack() { if (state !== "host") return; state = "online"; $("host").classList.add("hidden"); $("online").classList.remove("hidden"); setFocus(0); }
+function hostGo() {
+  if (state !== "host") return; const c = HSM.C, u = new URL(location.href); try { if (!PVMAP) localStorage.setItem("bcPrevMap", MAP); } catch (e) {}
+  for (const k of ["mission", "online", "size", "op", "oc"]) u.searchParams.delete(k);
+  u.searchParams.set("map", c.map); u.searchParams.set("pvp", c.mode); u.searchParams.set("hc", Object.entries(c).filter(([k]) => k !== "map" && k !== "mode").map(([a, b]) => a + "-" + b).join("~")); location.replace(u.href);
+}
+function hostPad(pressed) { if (pressed(1)) return hostBack(); const b = menuButtons()[menuFocus], k = b && b.dataset.h; if (k && (pressed(14) || pressed(2))) hostStep(k, -1); else if (k && pressed(15)) hostStep(k, 1); else if (pressed(9)) hostGo(); }
+function hostMenuInit() {
+  const d = document.createElement("div"); d.className = "overlay hidden"; d.id = "host";
+  d.innerHTML = `<div class="recTag">REC · HOST</div><div class="camTag">BODY CAM X-41<br>UNIT 4471</div><div class="title" style="font-size:32px">HOST A GAME</div><div class="sub" id="hostS"></div><div class="opR">` + HOST_ROWS.map(([k, l]) => `<button class="btn alt opK" data-h="${k}"><i>‹</i><span>${l}</span><b id="hsv_${k}"></b><i>›</i></button>`).join("") +
+    `</div><button class="btn" id="hostGo" data-ico="play">START GAME</button><button class="btn alt" id="hostBack" data-ico="back">BACK</button><div class="hint">Tap the left or right side of a box to change it · friends can't join yet, bots fill the game<br><i class="ico" data-ico="pad"></i> D-pad up/down to choose, left/right to change, <b>START</b> to play, <b>B</b> back</div>`;
+  document.body.appendChild(d);
+  for (const b of d.querySelectorAll(".opK")) b.addEventListener("click", e => { const r = b.getBoundingClientRect(); hostStep(b.dataset.h, e.clientX && e.clientX < r.left + r.width * 0.4 ? -1 : 1); });
+  $("hostGo").addEventListener("click", hostGo); $("hostBack").addEventListener("click", hostBack); $("hostBtn").addEventListener("click", hostOpen);
+  if (HOST.on) $("pvNew").textContent = "CHANGE SETTINGS";
+}
+const hostAuto = () => { let f = null; try { f = sessionStorage.getItem("llHostRe"); sessionStorage.removeItem("llHostRe"); } catch (e) {} if (f) hostOpen(); };
+const hostBrief = () => { const c = HOST.C, r = c.rounds === 1 ? "One round" : c.rounds + " rounds", me = "You're on <b style='color:#3f9dff'>BLUE</b>"; return `${hostSkyLbl(c)} · ${HOST_HARD[c.hard]} BOTS<br>` + (c.mode === "lts" ? `${me}. Die and you're out until the round ends. ${c.rounds === 1 ? "One round takes it." : `First team to win ${Math.ceil(c.rounds / 2)} of ${c.rounds} rounds takes the match.`}` : c.mode === "ffa" ? `Everyone for themselves. Last one standing wins the round. ${r}.` : `${me}. Stand in the zones to take them and hold them; you respawn at your base. ${r} of ${c.mins} minutes.`); };
 const PVP = (() => { const q = new URLSearchParams(location.search), m = q.get("pvp"), M = PVMAP && PVP_MODES[m] && (m !== "op" || OPS.on) ? m : null;
   const size = M ? (PVP_MODES[M].sizes.includes(+q.get("size")) ? +q.get("size") : PVP_MODES[M].def) : 0;
-  return { on: !!M, mode: M, M: M ? PVP_MODES[M] : null, size, ents: [], me: null, round: 0, phase: "idle", t: 0, roundT: 0, wins: { blue: 0, red: 0 }, caps: { blue: 0, red: 0 },
+  return { on: !!M, mode: M, M: M ? HOST.on ? hostM(PVP_MODES[M]) : PVP_MODES[M] : null, size, ents: [], me: null, round: 0, phase: "idle", t: 0, roundT: 0, wins: { blue: 0, red: 0 }, caps: { blue: 0, red: 0 },
     spec: null, specAt: 0, budget: 0, hudT: 0, lastShot: -99, rev: false, zones: [] }; })();
 let PVP_SHOOTER = null;
 const PV_NAMES = ["Ghost_77", "xRaptor", "NoScope_Nate", "Kilo9", "Viper", "BlueJay", "Mav3rick", "SaltyCrab", "Dusty", "T0xic", "Lynx", "Havoc", "Rook", "Static",
@@ -6619,7 +6677,7 @@ function pvSpawnBot(E, sp) {
   const n = spawnNPC(sp[0] + rr(-0.4, 0.4), sp[1] + rr(-0.4, 0.4), sp[2], pvTypeFor(E));
   E.n = n; E.alive = true;
   n.pv = { E, hp: 100, tgt: null, vis: false, seenT: -99, lkp: new V3(), perT: rr(0, 0.2), reactT: 0, fireT: 0, burst: 0, mag: 30, reloadT: 0, strafe: 0, strafeT: 0,
-    path: null, pi: 0, goal: null, goalT: 0, repath: 0, stuckT: 0, sx: n.pos.x, sz: n.pos.z, nudge: 0, nudgeA: 0, hurtT: -99, lastBy: null, alertE: null, alertT: -99, heardT: -99, pullT: 0, look: 0, zone: null, skill: rr(0.85, 1.15),
+    path: null, pi: 0, goal: null, goalT: 0, repath: 0, stuckT: 0, sx: n.pos.x, sz: n.pos.z, nudge: 0, nudgeA: 0, hurtT: -99, lastBy: null, alertE: null, alertT: -99, heardT: -99, pullT: 0, look: 0, zone: null, skill: rr(0.85, 1.15) * (HOST.on ? [0.55, 1, 1.35][HOST.C.hard] : 1),
     nades: { frag: 1, flash: Math.random() < 0.7 ? 1 : 0, smoke: Math.random() < 0.5 ? 1 : 0 }, nadeT: timeNow + rr(5, 12), nchk: 0, thr: null, drone: 1, droneT: timeNow + rr(6, 24) };   // one drone a life
   n.brain = pvBrain; n.acc = 2.6; n.turnR = 6.5; n.y0 = sp[3] || 0; if (n.writeTP) n.writeTP();
   pvSetGun(n, E.gun || (E.gun = Object.keys(PV_GUNS)[(Math.random() * 6) | 0]));
@@ -6648,7 +6706,7 @@ function pvPerceive(n) {
   let best = null, bd = 1e9;
   for (const E of PVP.ents) {
     if (!pvEnemy(E, P.E) || !pvAlive(E)) continue;
-    pvPos(E, _qb); const dx = _qb.x - n.pos.x, dz = _qb.z - n.pos.z, d = Math.hypot(dx, dz); if (d > (OPS.on ? E.me && !ATT.on ? OPS.see * 0.55 : OPS.see : 85)) continue;
+    pvPos(E, _qb); const dx = _qb.x - n.pos.x, dz = _qb.z - n.pos.z, d = Math.hypot(dx, dz); if (d > (OPS.on ? E.me && !ATT.on ? OPS.see * 0.55 : OPS.see : HOST.on ? HOST.see : 85)) continue;
     const off = Math.abs(wrapA(Math.atan2(dx, dz) - n.yaw)), alerted = P.alertE === E && timeNow - P.alertT < 3;
     if (off > 1.25 && d > 4 && !alerted && !(P.tgt === E && timeNow - P.seenT < 1.5)) continue;
     let sc = d * (P.tgt === E ? 0.6 : 1); if (sc >= bd) continue;
@@ -6926,20 +6984,20 @@ function pvpBoot() {
   try { nvBuild(); } catch (e) { console.warn("nav", e); }
   if (OPS.on) { opBoot(); return; }
   const M = PVP.M, names = pvShuffle(PV_NAMES.slice());
-  if (M.teams) { for (const team of ["blue", "red"]) for (let i = 0; i < PVP.size; i++) PVP.ents.push({ name: team === "blue" && !i ? "YOU" : names.pop(), team, me: team === "blue" && !i, kills: 0, deaths: 0, wins: 0, alive: true, n: null }); }
-  else for (let i = 0; i < PVP.size; i++) PVP.ents.push({ name: i ? names.pop() : "YOU", team: "f" + i, me: !i, kills: 0, deaths: 0, wins: 0, alive: true, n: null });
+  if (M.teams) { for (const team of ["blue", "red"]) for (let i = 0; i < (HOST.on ? team === "blue" ? HOST.C.team + 1 : HOST.C.foes : PVP.size); i++) PVP.ents.push({ name: team === "blue" && !i ? "YOU" : names.pop(), team, me: team === "blue" && !i, kills: 0, deaths: 0, wins: 0, alive: true, n: null }); }
+  else for (let i = 0; i < (HOST.on ? HOST.C.bots + 1 : PVP.size); i++) PVP.ents.push({ name: i ? names.pop() : "YOU", team: "f" + i, me: !i, kills: 0, deaths: 0, wins: 0, alive: true, n: null });
   PVP.me = PVP.ents.find(E => E.me);
   if (M.respawn) pvZonesBuild();
   pvUI(); pvRoundSetup();
   $("playBtn").textContent = "READY UP"; $("misBtn").textContent = "LEAVE MATCH";
   for (const id of ["mapBtn2", "dieBtn2"]) $(id) && $(id).classList.add("hidden");
   $("misBrief").classList.remove("hidden");
-  $("misBrief").innerHTML = `<b>${M.name} · ${pvSizeLbl(PVP.mode, PVP.size)} · ${PVPMAP.name || MAP_NAMES[MAP]}</b><br>` + ({
+  $("misBrief").innerHTML = `<b>${M.name} · ${HOST.on ? hostLbl(HOST.C) : pvSizeLbl(PVP.mode, PVP.size)} · ${PVPMAP.name || MAP_NAMES[MAP]}</b><br>` + (HOST.on ? hostBrief() : ({
     lts: "Red vs blue. You're on <b style='color:#3f9dff'>BLUE</b>: blue name tags are your team. Die and you're out until the round ends. First team to win 3 of 5 rounds takes the match.",
     ffa: "Everyone for themselves. Last one standing wins the round. 4 rounds: most round wins takes it.",
     duel: "Small fights against bots. You're on <b style='color:#3f9dff'>BLUE</b>. First to 3 rounds.",
-    cap: "Blue vs red. Take the zones (stand in them) and hold them; you respawn at your base. 3 rounds of 7 minutes: the team with the most captures wins." })[PVP.mode];
-  $("menuSub").innerHTML = "ONLINE · <b>LOBBY FILLED WITH BOTS</b>";
+    cap: "Blue vs red. Take the zones (stand in them) and hold them; you respawn at your base. 3 rounds of 7 minutes: the team with the most captures wins." })[PVP.mode]);
+  $("menuSub").innerHTML = HOST.on ? "YOUR GAME · <b>YOU'RE THE HOST</b>" : "ONLINE · <b>LOBBY FILLED WITH BOTS</b>";
 }
 function pvPlacePlayer(sp) {
   if (state === "dead") { PVP.rev = true; respawn(); PVP.rev = false; }
@@ -7201,7 +7259,7 @@ function pvUI() {
   $("pvMenu").addEventListener("click", () => pvLeave(false));
 }
 function pvLeave(online) { const u = new URL(location.href); let prev = "sandbox"; try { prev = localStorage.getItem("bcPrevMap") || "sandbox"; localStorage.setItem("bcMap", prev); } catch (e) {}
-  for (const k of ["pvp", "size", "mission", "op", "oc"]) u.searchParams.delete(k); u.searchParams.set("map", prev); if (online) u.searchParams.set("online", "1"); location.replace(u.href); }
+  for (const k of ["pvp", "size", "mission", "op", "oc", "hc"]) u.searchParams.delete(k); if (online && HOST.on) try { sessionStorage.setItem("llHostRe", "1"); } catch (e) {} u.searchParams.set("map", prev); if (online) u.searchParams.set("online", "1"); location.replace(u.href); }
 function pvMenuInit() {
   pvUI();
   const g = $("menu").querySelector(".mgrid"), mis = $("misBtn");
@@ -7211,7 +7269,8 @@ function pvMenuInit() {
   const rows = Object.entries(PVP_MODES).filter(([, M]) => !M.hidden).map(([k, M]) => `<div class="pvRow"><button class="btn pvMode" id="pvm_${k}" data-ico="${k === "ffa" ? "skull" : "online"}"><span class="tx">${M.name}<small>${({ lts: "Red vs blue · die and you're out till the round ends · 5 rounds", ffa: "Everyone vs everyone · last one standing · 4 rounds", duel: "Small fights vs bots · first to 3 rounds", cap: "Take and hold the zones · 3 rounds of 7 min" })[k]}</small></span></button><button class="btn alt pvSz" id="pvs_${k}">${pvSizeLbl(k, PVM.sizes[k] || M.def)}</button></div>`).join("");
   const ov = document.createElement("div"); ov.className = "overlay hidden"; ov.id = "online";
   ov.innerHTML = `<div class="recTag">REC · ONLINE</div><div class="camTag">BODY CAM X-41<br>UNIT 4471</div><div class="title" style="font-size:36px">PLAY ONLINE</div>
-    <div class="sub">Online isn't live yet · lobbies are filled with bots</div>${rows}
+    <div class="sub">Online isn't live yet · lobbies are filled with bots</div>
+    <div class="pvRow"><button class="btn pvMode" id="hostBtn" style="width:min(430px,calc(56vw + 100px))" data-ico="play"><span class="tx">HOST A GAME<small>Your rules · teams or free for all · pick the map, the bots, day, night or fog</small></span></button></div>${rows}
     <div class="pvRow"><button class="btn pvMode" id="pvm_royale" data-ico="online"><span class="tx">WARFARE ROYALE<small>Big island · jump from the plane · loot guns · last one standing · 20 min</small></span></button><button class="btn alt pvSz" id="pvs_royale">TEST</button></div>
     <button class="btn alt" id="pvBack" data-ico="back">BACK</button><div class="hint"><i class="ico" data-ico="pad"></i> D-pad to choose, <b>A</b> to select (on a size: change it), <b>B</b> back</div>`;
   document.body.appendChild(ov);
@@ -7221,7 +7280,7 @@ function pvMenuInit() {
   }
   for (const id of ["pvm_royale", "pvs_royale"]) $(id).addEventListener("click", () => royQueue());
   $("pvBack").addEventListener("click", pvOnlineBack);
-  opMenuInit();
+  opMenuInit(); hostMenuInit();
   const vo = document.createElement("div"); vo.className = "overlay hidden"; vo.id = "vote";
   vo.innerHTML = `<div class="recTag">REC · LOBBY</div><div class="camTag">BODY CAM X-41<br>UNIT 4471</div><div class="title" style="font-size:30px">VOTE FOR A MAP</div><div class="sub" id="vSub"></div><div class="vrow" id="vRow"></div><div class="vbar"><i id="vBar"></i></div><div class="sub" id="vTime"></div>
     <button class="btn alt" id="vBack" data-ico="back">LEAVE LOBBY</button><div class="hint"><i class="ico" data-ico="pad"></i> D-pad to choose, <b>A</b> to vote, <b>B</b> leave</div>`;
@@ -9392,7 +9451,7 @@ if (PVMAP) {   // the PvP maps: a hazy sun through broken cloud - real light and
 if (MAP === "subway") { Object.assign(WXP, { fog: 0.006, fogC: [0.16, 0.155, 0.14], sun: 0, hemi: 1.7, env: 0.5 }); sun.castShadow = false; hemi.groundColor.set(0x8a8474); }
 if (MAP === "airport") { Object.assign(WXP, { hemi: 1.7, env: 1.0 }); hemi.groundColor.set(0xa8a8a4); }
 if (MAP === "prison") { Object.assign(WXP, { hemi: 1.35, env: 0.85 }); hemi.groundColor.set(0x98917f); }
-opSky();
+opSky(); hostSky();
 SKY_U.uWC.value = WXP.cloud; SKY_U.uWD.value = WXP.dark; SKY_U.uWN.value = WXP.night; SKY_U.uHZ.value.setRGB(...WXP.fogC);
 scene.environment = pmrem.fromScene(envScene, 0.02).texture; scene.environmentIntensity = WXP.env;
 scene.fog.color.setRGB(...WXP.fogC); scene.fog.density = WXP.fog;
@@ -12326,7 +12385,7 @@ function getPad() {
 const DZ = 0.25;
 const dz = v => Math.abs(v) < DZ ? 0 : Math.sign(v) * (Math.abs(v) - DZ) / (1 - DZ);
 let menuFocus = 0;
-function menuButtons() { const ov = state === "menu" ? $("menu") : state === "pause" ? $("pause") : state === "missions" ? $("missions") : state === "maps" ? $("maps") : state === "mend" ? $("mend") : state === "tutwel" || state === "tutend" || state === "ops" || state === "opc" ? $(state) : state === "online" ? $("online") : state === "vote" ? $("vote") : state === "pvpEnd" ? $("pvEnd") : state === "royq" || state === "roylob" || state === "royend" ? $(state) : state === "dead" && !$("deadScr").classList.contains("hidden") ? $("deadScr") : null; return ov ? [...ov.querySelectorAll(".btn")].filter(x => x.style.display !== "none") : []; }
+function menuButtons() { const ov = state === "menu" ? $("menu") : state === "pause" ? $("pause") : state === "missions" ? $("missions") : state === "maps" ? $("maps") : state === "mend" ? $("mend") : state === "tutwel" || state === "tutend" || state === "ops" || state === "opc" || state === "host" ? $(state) : state === "online" ? $("online") : state === "vote" ? $("vote") : state === "pvpEnd" ? $("pvEnd") : state === "royq" || state === "roylob" || state === "royend" ? $(state) : state === "dead" && !$("deadScr").classList.contains("hidden") ? $("deadScr") : null; return ov ? [...ov.querySelectorAll(".btn")].filter(x => x.style.display !== "none") : []; }
 function setFocus(i) { const b = menuButtons(); if (!b.length) return; menuFocus = (i + b.length) % b.length; b.forEach((x, j) => x.classList.toggle("focus", j === menuFocus)); b[menuFocus].scrollIntoView?.({ block: "nearest" }); }
 function pollPad(dt) {
   const gp = getPad(); if (!gp) { padPrev = []; W.padTrig = false; return { mx: 0, my: 0, lx: 0, ly: 0, aim: false, lean: 0 }; }
@@ -12334,7 +12393,7 @@ function pollPad(dt) {
   const pressed = i => b(i) && !padPrev[i];
   const out = { mx: dz(gp.axes[0] || 0), my: dz(gp.axes[1] || 0), lx: dz(gp.axes[2] || 0), ly: dz(gp.axes[3] || 0), aim: b(6), lean: 0, full: dz(gp.axes[1] || 0) < -0.92 };
   if (b(14)) out.mx = -1; if (b(15)) out.mx = 1; if (b(12) && !snzOn()) out.my = -1; if (b(13) && !snzOn()) out.my = 1;
-  if (state === "menu" || state === "pause" || state === "dead" || state === "missions" || state === "maps" || state === "mend" || state === "ops" || state === "opc" || state === "tutwel" || state === "tutend" || state === "online" || state === "vote" || state === "pvpEnd" || state === "royq" || state === "roylob" || state === "royend") {
+  if (state === "menu" || state === "pause" || state === "dead" || state === "missions" || state === "maps" || state === "mend" || state === "ops" || state === "opc" || state === "host" || state === "tutwel" || state === "tutend" || state === "online" || state === "vote" || state === "pvpEnd" || state === "royq" || state === "roylob" || state === "royend") {
     if (pressed(12)) setFocus(menuFocus - 1);
     if (pressed(13)) setFocus(menuFocus + 1);
     if (pressed(0)) { initAudio(); const bt = menuButtons()[menuFocus]; if (bt) bt.click(); }
@@ -12343,6 +12402,7 @@ function pollPad(dt) {
     else if (state === "dead" && pressed(9)) respawn();
     else if (state === "missions" && pressed(1)) missionsBack();
     else if (state === "ops" || state === "opc") opPad(pressed);
+    else if (state === "host") hostPad(pressed);
     else if (state === "maps" && pressed(1)) mapsBack();
     else if ((state === "tutwel" || state === "tutend") && pressed(1)) tutMenu();
     else if (state === "online" && pressed(1)) pvOnlineBack();
@@ -14990,7 +15050,7 @@ function render() { gunBusTick();
   gfxFrame(); skyOccTick(); attTick(); snzTick(); DRN.clean(true);
   renderer.setRenderTarget(rt); perfIn(); try { renderer.render(scene, camera); } finally { perfOut(); }
   const now = performance.now(), dtR = render.last ? Math.min(0.1, (now - render.last) / 1000) : 0; render.last = now;
-  postPasses(dtR); postMat.uniforms.uEvMax.value = OPS.on ? OPS.ev : 5.5; postMat.uniforms.uOps.value = OPS.on ? 1 : 0; scopeTick(dtR);
+  postPasses(dtR); postMat.uniforms.uEvMax.value = OPS.on ? OPS.ev : HOST.on ? HOST.ev : 5.5; postMat.uniforms.uOps.value = OPS.on ? 1 : 0; scopeTick(dtR);
   renderer.setRenderTarget(null); renderer.render(postScene, postCam); attOverlay();
   DRN.clean(false);
   grCapture();
@@ -15442,7 +15502,7 @@ function lcAdd(n, why, quiet) {
 function lcKill(head) { if (LCN.who !== PVP.me) { LCN.who = PVP.me; LCN.run = 0; } lcAdd(LC_P.kill + (head ? LC_P.head : 0), head ? "HEADSHOT" : "KILL"); }
 // the end of a match: win or loss money, and what the whole match made
 function lcMatch2(won, el) {
-  if (LCN.who !== PVP.me) LCN.run = 0; LCN.who = null; const n = won ? LC_P.win : LC_P.loss; lcAdd(n, "", true);
+  if (LCN.who !== PVP.me) LCN.run = 0; LCN.who = null; const n = HOST.on ? hostPay(won) : won ? LC_P.win : LC_P.loss; lcAdd(n, "", true);
   el.insertAdjacentHTML("beforeend", lcLine(LCN.run, won ? "WIN +" + n : "MATCH PLAYED +" + n)); LCN.run = 0; lcBal();
 }
 const lcLine = (n, t) => `<div class="lcEnd"><i class="lcC"></i><b>+${lcFmt(n)} LC</b> ${t} · YOU HAVE <span class="lcB"></span></div>`;
@@ -18684,7 +18744,7 @@ setG17Skin("orig");   // the old Glock-only skins are replaced by the loadout's 
 LO = lcClean(LO); LCN.ok = Object.assign({}, LO);
 applyLoadout(true);
 camera.rotation.set(0, 0, 0);
-state = "menu"; setFocus(0); if (pvOnlineAuto) pvOpenOnline(); if (ROY.on) ROY.lobby(); tutBoot();
+state = "menu"; setFocus(0); if (pvOnlineAuto) { pvOpenOnline(); hostAuto(); } if (ROY.on) ROY.lobby(); tutBoot();
 $("loading").classList.add("hidden");
 requestAnimationFrame(loop);
 // while you're on the menu: build the loadout stage and compile its shaders in the background, so PLAY opens it at once
