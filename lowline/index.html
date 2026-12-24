@@ -6054,10 +6054,10 @@ function opProp(kind, p) {
     for (const [mat, L] of by) { const N = L.reduce((a, q) => a + q.attributes.position.count, 0), G = new THREE.BufferGeometry(); for (const [k, w] of [["position", 3], ["normal", 3], ["uv", 2]]) { const A = new Float32Array(N * w); let i = 0; for (const q of L) { A.set(q.attributes[k].array, i); i += q.attributes[k].array.length; } G.setAttribute(k, new THREE.BufferAttribute(A, w)); } g.add(new THREE.Mesh(G, mat)); } }
   g.position.set(p[0], p[2], p[1]); g.rotation.y = 0;
   g.traverse(m => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; m.userData.box = false; } }); scene.add(g); g.updateMatrixWorld(true);
-  if (solid) { const [hx, hz, h] = solid, S = { x0: p[0] - hx, x1: p[0] + hx, z0: p[1] - hz, z1: p[1] + hz, top: p[2] + h, bot: p[2] }; o.solid = S; STATIC_PROPS.push(S); g.traverse(m => { if (m.isMesh && m !== o.led) propMeshes.push(m); }); }
+  if (solid) { const [hx, hz, h] = solid, S = { x0: p[0] - hx, x1: p[0] + hx, z0: p[1] - hz, z1: p[1] + hz, top: p[2] + h, bot: p[2] }; o.solid = S; STATIC_PROPS.push(S); { const b = o.body = new CANNON.Body({ type: CANNON.Body.STATIC, shape: new CANNON.Box(new CANNON.Vec3(hx, h / 2, hz)), collisionFilterGroup: G_GROUND, collisionFilterMask: G_RAG | G_PROP }); b.position.set(p[0], p[2] + h / 2, p[1]); b.updateAABB(); world.addBody(b); } g.traverse(m => { if (m.isMesh && m !== o.led) propMeshes.push(m); }); }
   return o;
 }
-function opPropGone(o) { scene.remove(o.g); o.g.traverse(m => { const i = propMeshes.indexOf(m); if (i >= 0) propMeshes.splice(i, 1); }); if (o.solid) { const i = STATIC_PROPS.indexOf(o.solid); if (i >= 0) STATIC_PROPS.splice(i, 1); } }
+function opPropGone(o) { scene.remove(o.g); o.g.traverse(m => { const i = propMeshes.indexOf(m); if (i >= 0) propMeshes.splice(i, 1); }); if (o.body) { world.removeBody(o.body); o.body = null; } if (o.solid) { const i = STATIC_PROPS.indexOf(o.solid); if (i >= 0) STATIC_PROPS.splice(i, 1); } }
 function opRing(p, r, col) {
   const mk = (geo, op) => { const m = new THREE.Mesh(geo.rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, depthWrite: false, fog: false })); m.position.set(p[0], p[2] + 0.06, p[1]); m.renderOrder = 2; m.visible = false; scene.add(m); return m; };
   return { ring: mk(new THREE.RingGeometry(r - 0.2, r, 56), 0.6), fill: mk(new THREE.CircleGeometry(r - 0.2, 56), 0.012) };
@@ -9595,7 +9595,7 @@ class Rag {
           body.addShape(new CANNON.Box(new CV(0.045 * s, 0.045 * s, 0.12 * s)), new CV(0, L / 2 + 0.045 * s, 0.05 * s)); }
       }
       body.position.set(C0[b].x, C0[b].y, C0[b].z); body.quaternion.set(Q0[b].x, Q0[b].y, Q0[b].z, Q0[b].w);
-      body.rag = this;
+      body.rag = this; body.bi = b; body.material = b === B.HD ? RGM.skin : b === B.SHL || b === B.SHR ? RGM.boot : RGM.cloth;
       body.addEventListener("wakeup", () => { if (this.asleep) this.wake(); });
       body.addEventListener("collide", e => this.onContact(body, e));
       this.bodies.push(body);
@@ -9626,7 +9626,7 @@ class Rag {
     this.sup = 0; this.hT = 0.98 * s; this.supX = 0; this.supZ = 0; this.supK = 0; this.supD = 5; this.supA = 1.5; this.supW = 0.8; this.supZone = 0; this.gainJ = new Float32Array(NJ); this.plant = [false, false]; this.footT = [null, null]; this.upQ = new THREE.Quaternion(); this.chQ = new THREE.Quaternion();
     this.upK = 1; this.balP.wq = this.upQ; this.balC.wq = this.chQ; this.balP.gain = 10; this.balC.gain = 8;
     this.mass = RMASS.reduce((a, b) => a + b, 0);
-    this.contactV = 0;
+    this.contactV = 0; this.hit = new Float32Array(NB); this.any = false; this.soft = 0; n.rgId = _rgId++;
   }
   // kinematic: put the bodies on the animated skeleton
   setKin(p) {
@@ -9666,6 +9666,7 @@ class Rag {
     const o = e.body; if (!o || o.rag === this) return;
     const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
     if (v > this.contactV) { this.contactV = v; this.contactFrom = o; }
+    if (body.type === DYN) rgContact(this, body, e, o, v);
   }
   // skeleton points from the (interpolated) bodies
   read(p) {
@@ -9696,7 +9697,7 @@ class Rag {
     // a planted foot grips the floor (static friction, which the solver only approximates)
     for (let i = 0; i < 2; i++) if (this.plant[i]) {
       const sh = this.bodies[i ? B.SHR : B.SHL];
-      if (sh.position.y < 0.4 * this.n.s) { const g = 0.6 * this.sup; sh.velocity.x *= 1 - g; sh.velocity.z *= 1 - g; }
+      if (sh.position.y - (this.n.y0 || 0) < 0.4 * this.n.s) { const g = 0.6 * this.sup; sh.velocity.x *= 1 - g; sh.velocity.z *= 1 - g; }
     }
     // foot placement: the swinging foot is guided to where it should land
     for (let i = 0; i < 2; i++) { const T = this.footT[i]; if (!T) continue;
@@ -9788,16 +9789,200 @@ function gpFrames(n, kind, mirror, slow) {
     const fr = new Float32Array(NP * 3);
     for (let i = 0; i < NP; i++) {
       const q = L[mirror ? GP_SWAP[i] : i], lx = (mirror ? -q.x : q.x) * n.s, y = q.y * n.s, lz = q.z * n.s;
-      fr[i * 3] = n.pos.x + lx * c + lz * s; fr[i * 3 + 1] = Math.max(y, 0.04); fr[i * 3 + 2] = n.pos.z - lx * s + lz * c;
+      fr[i * 3] = n.pos.x + lx * c + lz * s; fr[i * 3 + 1] = Math.max(y, 0.04) + (n.y0 || 0); fr[i * 3 + 2] = n.pos.z - lx * s + lz * c;
     }
     out.push({ p: fr, d: o.d * n.phy.stepT * rr(0.88, 1.15) * slow });
   }
   return out;
 }
+// ---------------------------------------------------------------- ragdoll, second layer
+// Sits on top of the active ragdoll above and never replaces it: a short shock when a body lets go, limbs that lose their
+// tone one after another, arms that go out for the ground or the wall that is really there, joints with a little natural
+// stiffness, landings that depend on how hard and on what, doors that give way, and a safety net against ending up inside
+// walls or floors.
+const RG = { n: 0, far: 32, t: 0, stat: { lift: 0, side: 0 } };
+const RG_PAS = [16 / 420, 3 / 50, 4.5 / 95, 2 / 55, 4.5 / 95, 2 / 55, 13 / 380, 6 / 320, 13 / 380, 6 / 320];   // what a limp joint still resists with (N·m over its muscle)
+const RG_ARM = [[P.LS, P.LE, P.LH, 2, 3, 1], [P.RS, P.RE, P.RH, 4, 5, -1]];
+const RG_TOUCH = [[0, 6, 8], [0, 1], [1], [2, 3], [3], [4, 5], [5], [6, 7], [7], [8, 9], [9]];   // the joints at each body part
+// friction = the body part's number times the surface's; soft = how much of a landing it swallows
+const rgMat = (id, friction, soft) => ({ id: 9000 + id, friction, restitution: 0, soft });
+const RGM = { skin: rgMat(1, 0.9), cloth: rgMat(2, 1), boot: rgMat(3, 1.2), grass: rgMat(4, 0.92, 0.55), dirt: rgMat(5, 0.95, 0.4), sand: rgMat(6, 1.05, 0.7), hard: rgMat(7, 0.82, 0), tile: rgMat(8, 0.58, 0), wood: rgMat(9, 0.68, 0.15), wall: rgMat(10, 0.42, 0), step: rgMat(11, 0.6, 0) };
+const RG_GROUND = { elm: "grass", stash: "grass", hill: "dirt", village: "dirt", outpost: "sand", island: "sand", house: "grass", motel: "hard", mall: "tile", school: "tile", airport: "tile", subway: "tile", apartment: "wood", house3: "grass" };
+const RG_FLOOR = { elm: "wood", stash: "wood", house: "wood", house3: "wood", apartment: "wood", hill: "hard", mall: "tile", school: "tile", airport: "tile", subway: "tile", motel: "wood" };
+{ const g = world.bodies.find(b => b.shapes[0] instanceof CANNON.Plane); if (g) g.material = RGM[RG_GROUND[MAP] || "hard"]; }
+function rgShapeMat(sh) {   // what a piece of the building is, from its shape: a wall, a stair, or a floor / a piece of furniture
+  const h = sh.halfExtents; if (!h) return RGM.hard;
+  if (h.y > 0.6 && Math.min(h.x, h.z) < 0.6) return RGM.wall;
+  if (Math.min(h.x, h.z) < 0.24 && h.y < 0.6 && Math.max(h.x, h.z) < 3) return RGM.step;
+  return RGM[RG_FLOOR[MAP] || "hard"];
+}
+function rgContact(R, body, e, o, v) {
+  let m = o.material;
+  if (o.type === CANNON.Body.STATIC && !m) { const c = e.contact, sh = c.bi === o ? c.si : c.sj; if (sh) m = sh.material || (sh.material = rgShapeMat(sh)); }
+  if (o.rgDoor && v > 0.5) rgDoorPush(o.rgDoor, body);
+  if (v > 0.8 && v > R.hit[body.bi]) { R.hit[body.bi] = v; R.soft = m && m.soft || 0; R.any = true; }
+}
+const _ra = new V3(), _rb = new V3(), _rc = new V3(), _rd = new V3(), _re = new V3(), _rf = new V3(), _rq = new THREE.Quaternion(), _rq2 = new THREE.Quaternion();
+const rgFloor = (x, z, y) => supportAt(x, z, 0.02, y);
+const rgCur = (R, j, out) => { const J = JOINTS[j]; cq(R.bodies[J[0]], out).invert(); return out.multiply(cq(R.bodies[J[1]], _rq2)); };
+// ---- a hand goes to a place in the world: shoulder and elbow aim for it, only as strongly as asked
+function rgHand(n, i, T, k, gain = 12) {
+  const R = n.rag, A = RG_ARM[i], s = n.s, S = n.get(A[0], _ra), f = _rf.set(0, 0, 1).applyQuaternion(cq(R.bodies[B.CH], _rq));
+  const K = _rb.copy(S), H = _rc.copy(S); _re.copy(f).multiplyScalar(-0.7); _re.y -= 0.5; _re.addScaledVector(_rd.set(1, 0, 0).applyQuaternion(_rq), 0.45 * A[5]);
+  ik2(S, T, BLEN.ua * s, BLEN.fa * s * 0.98, _re, K, H);
+  const w = n.rgw || (n.rgw = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()]);
+  basisQ(_rd.subVectors(K, S), f, w[i * 2]); basisQ(_rd.subVectors(H, K), f, w[i * 2 + 1]);
+  R.wT[A[3]] = w[i * 2]; R.wT[A[4]] = w[i * 2 + 1]; R.str[A[3]] = k; R.str[A[4]] = k; R.gainJ[A[3]] = R.gainJ[A[4]] = gain;
+}
+// which way the body is really going over right now: its momentum and the lean of the trunk
+function rgWay(n, out) {
+  const R = n.rag; R.com(_rd, _re); const u = _rf.set(0, 1, 0).applyQuaternion(cq(R.bodies[B.CH], _rq));
+  out.set(_re.x + u.x * 1.6, 0, _re.z + u.z * 1.6); const l = Math.hypot(out.x, out.z); if (l < 1e-4) return 0; out.multiplyScalar(1 / l); return l;
+}
+// arms out for the ground: each hand to where that shoulder is about to land, on whatever is there (a step, a table, the floor)
+function rgBrace(n, k, only) {
+  const R = n.rag, d = n.rgD || (n.rgD = new V3()), l = rgWay(n, d); if (l < 0.35) return;
+  const s = n.s, c = R.bodies[B.CH].position, sx = _rd.set(1, 0, 0).applyQuaternion(cq(R.bodies[B.CH], _rq)).clone();
+  for (let i = 0; i < 2; i++) { if (only && only !== RG_ARM[i][5]) continue;
+    const S = n.get(RG_ARM[i][0], _ra), T = n.rgT || (n.rgT = new V3()), r = 0.34 * s;
+    T.set(S.x + d.x * r + sx.x * 0.1 * RG_ARM[i][5], 0, S.z + d.z * r + sx.z * 0.1 * RG_ARM[i][5]); T.y = Math.max(rgFloor(T.x, T.z, c.y + 0.1) + 0.05, S.y - 0.5 * s);
+    rgHand(n, i, T, k, 14); }
+}
+// a wall within reach on the side he's falling to: the point on it, or null (looked up a few times a second)
+function rgWallAt(n, dir, reach) {
+  const c = n.rag.bodies[B.CH].position; _cva.set(c.x, c.y + 0.1, c.z); _cvb.set(c.x + dir.x * reach, c.y + 0.1, c.z + dir.z * reach);
+  const p = segBlocked(_cva, _cvb); if (!p) return -1;
+  _st[0] = 0; _st[1] = 1; slab(_cva.x, _cvb.x - _cva.x, p.x0, p.x1, _st); slab(_cva.z, _cvb.z - _cva.z, p.z0, p.z1, _st); return _st[0] * reach;
+}
+function rgCatch(n, dt) {   // off balance next to a wall: a hand (or both) goes to it, and leaning on it buys his balance back
+  const R = n.rag, b = n.bal, dl = Math.hypot(b.dx || 0, b.dz || 0); n.rgWT = (n.rgWT || 0) - dt;
+  if (n.flail < 0.22 || dl < 0.05) { n.rgWd = -1; return; }
+  const d = n.rgD || (n.rgD = new V3()); d.set(b.dx / dl, 0, b.dz / dl);
+  if (n.rgWT <= 0) { n.rgWT = 0.08; n.rgWd = rgWallAt(n, d, 0.95 * n.s); }
+  if (!(n.rgWd >= 0)) return;
+  const s = n.s, sx = _rd.set(1, 0, 0).applyQuaternion(cq(R.bodies[B.CH], _rq)), side = sx.x * d.x + sx.z * d.z, c = R.bodies[B.CH].position, T = n.rgT || (n.rgT = new V3());
+  for (let i = 0; i < 2; i++) { const x = RG_ARM[i][5]; if (Math.abs(side) > 0.45 && side * x < 0) continue;
+    const S = n.get(RG_ARM[i][0], _ra), q = n.rgWd - 0.04; T.set(c.x + d.x * q + (S.x - c.x) * 0.9 * (1 - Math.abs(side)), S.y - 0.04, c.z + d.z * q + (S.z - c.z) * 0.9 * (1 - Math.abs(side))); rgHand(n, i, T, 0.75, 16); }
+  const k = clamp(1 - (n.rgWd - 0.3 * s) / (0.4 * s), 0, 1);   // weight on the hand
+  R.upK = Math.max(R.upK, 0.75 * k); R.supA += 1.6 * k; R.supD += 2 * k;
+}
+// ---- the moment he lets go
+function rgNew(quiet) {
+  const D = { sh: 0, hold: null, lag: new Float32Array(NJ), pul: new Float32Array(NJ), pas: new Float32Array(NJ), arm: 0, at: 0, land: 0, tw: null, next: 0, snd: 0 };
+  for (let j = 0; j < NJ; j++) { D.lag[j] = rr(0.55, 1.6); D.pas[j] = rr(0.12, 0.9); }   // no two limbs, and no two people, let go alike
+  D.lag[J_NECK] = rr(0.5, 1); D.quiet = !!quiet; return D;
+}
+function rgDie(n, dir, head) {
+  const R = n.rag, D = n.rgd = rgNew();
+  D.sh = head ? rr(0.05, 0.1) : rr(0.09, 0.19); D.ten = rr(0.55, 0.9);
+  D.hold = Array.from({ length: NJ }, (_, j) => rgCur(R, j, new THREE.Quaternion()));
+  if (!head && Math.random() < 0.72) { D.arm = Math.random() < 0.55 ? 2 : Math.random() < 0.5 ? 1 : -1; D.at = rr(0.16, 0.34); D.ak = rr(0.14, 0.34); }   // the reflex to catch himself: both arms, one, or none
+  for (let j = 0; j < NJ; j++) { const a = j === J_SPINE || j === J_NECK ? 0.22 : j < J_HIPL ? 0.8 : 0.4; n.crumple[j].multiply(_rq.setFromEuler(new THREE.Euler(rr(-a, a), rr(-a, a), rr(-a, a) * 0.6))); }
+  // whatever he was doing carries on into the fall: a runner pitches the way he was running
+  R.com(_rd, _re); const v = Math.hypot(_re.x, _re.z);
+  if (v > 1) { const k = Math.min(1.8, (v - 1) * 0.55), w = R.bodies[B.CH].angularVelocity; w.x += _re.z / v * k; w.z -= _re.x / v * k; }
+  R.hit.fill(0); R.any = false;
+}
+// how he goes over, from the way he was moving and the way he was pushed: forward / sideways lean in his own frame
+function rgLean(n, dir) {
+  const R = n.rag; R.com(_rd, _re); const vx = _re.x + dir.x * 0.7, vz = _re.z + dir.z * 0.7;
+  return { f: clamp((vx * n.bz.x + vz * n.bz.z) * 0.16, -0.3, 0.35), s: clamp(-(vx * n.bx.x + vz * n.bx.z) * 0.28, -0.5, 0.5) };
+}
+// landings: the parts round the blow tense for an instant (less on something soft), then let go again
+function rgLand(n, D, dt) {
+  const R = n.rag; for (let j = 0; j < NJ; j++) D.pul[j] *= Math.exp(-dt * (n.alive ? 7 : 10));
+  if (!R.any) return; R.any = false; let top = 0;
+  for (let b = 0; b < NB; b++) { const v = R.hit[b]; if (!v) continue; R.hit[b] = 0; top = Math.max(top, v * (b < 2 ? 1 : b === 2 ? 0.8 : 0.45));
+    const k = clamp((v - 0.8) * 0.13, 0, 0.5) * (1 - 0.6 * R.soft); for (const j of RG_TOUCH[b]) { D.pul[j] = Math.max(D.pul[j], k); rgCur(R, j, R.rel[j]); } }
+  if (R.soft > 0 && top > 1) for (const b of [0, 1, 2]) { const w = R.bodies[b].angularVelocity, k = 1 - 0.25 * R.soft; w.scale(k, w); }
+  if (top > 1.3 && n.thudded && timeNow > D.snd) { D.snd = timeNow + 0.16; SFX.thud(clamp(3 / (n.pos.distanceTo(player.pos) + 1), 0.05, 1) * clamp(top * 0.13, 0.1, 0.6) * (1 - 0.4 * R.soft)); }
+}
+function rgDead(n, dt) {
+  const R = n.rag, D = n.rgd || (n.rgd = rgNew(true)), t = n.deadT, far = n.rgFar;
+  if (R.asleep) return;
+  rgLand(n, D, dt);
+  const c = R.bodies[B.CH].position, low = c.y - rgFloor(c.x, c.z, c.y + 0.02) < 0.34 * n.s;
+  if (low) D.land += dt;
+  if (D.hold && t < D.sh) {   // the shock: everything locks for an instant, whatever he was doing
+    const k = 1 - t / D.sh; for (let j = 0; j < NJ; j++) { R.rel[j].slerpQuaternions(D.hold[j], n.crumple ? n.crumple[j] : D.hold[j], 1 - k); R.str[j] = Math.max(R.str[j], D.ten * k * (j === J_NECK ? 0.8 : 1)); }
+  } else if (n.crumple && t < n.limp * 1.5) for (let j = 0; j < NJ; j++) {   // then the tone goes, limb by limb
+    const q = t / (n.limp * D.lag[j]); R.str[j] = q < 1 ? 0.55 * Math.pow(1 - q, 1.5) : 0; if (q < 1) R.rel[j].copy(n.crumple[j]); }
+  if (D.arm && !D.land && !far && t > D.at && t < D.at + 0.7) rgBrace(n, D.ak, D.arm === 2 ? 0 : D.arm);
+  if (!SAFE && !far && !D.quiet) rgTwitch(n, D, dt);
+  if (far && RG.n > 3) return;
+  // a limp joint is not a frictionless hinge: it drags, and creeps to wherever the weight takes it
+  const relax = (D.land ? 0.4 + 0.6 * Math.exp(-D.land * 1.4) : 1), cr = 1 - Math.exp(-dt * 9);
+  for (let j = 0; j < NJ; j++) { if (R.wT[j]) continue; const p = RG_PAS[j] * D.pas[j] * relax + D.pul[j]; if (R.str[j] >= p) continue; R.rel[j].slerp(rgCur(R, j, _rq), cr); R.str[j] = p; }
+}
+// a few last small movements in the hands, arms and feet, each weaker than the one before
+function rgTwitch(n, D, dt) {
+  if (!D.land) return;
+  if (!D.tw) { D.tw = []; let t = rr(0.12, 0.4); for (let i = 0, m = 1 + ((Math.random() * 4) | 0); i < m; i++) { D.tw.push({ t, j: [3, 5, 3, 5, 7, 9, 2, 4][(Math.random() * 8) | 0], d: rr(0.1, 0.22), a: rr(0.12, 0.32) * (Math.random() < 0.5 ? -1 : 1), k: rr(0.05, 0.1) * Math.pow(0.75, i) }); t += rr(0.2, 0.65); } }
+  for (const w of D.tw) { const u = (D.land - w.t) / w.d; if (u < 0 || u > 1) continue; const R = n.rag; if (!w.q) w.q = rgCur(R, w.j, new THREE.Quaternion());
+    R.rel[w.j].copy(w.q).multiply(_rq.setFromAxisAngle(AXES[0], w.a * Math.sin(u * Math.PI))); R.str[w.j] = Math.max(R.str[w.j], w.k); D.hw = Math.max(D.hw || 0, 1); }
+}
+// ---- somebody alive on the way down
+function rgFall(n, dt) {
+  const R = n.rag, f = n.fall, D = n.rgd && n.rgd.f === f ? n.rgd : (n.rgd = Object.assign(rgNew(), { f }));
+  rgLand(n, D, dt);
+  const c = R.bodies[B.CH].position, h = (c.y - rgFloor(c.x, c.z, c.y + 0.02)) / n.s, d = n.rgD || (n.rgD = new V3());
+  if (rgWay(n, d) > 0.5 && h > 0.4) f.dir.lerp(d, Math.min(1, dt * 6)).normalize();   // he answers the way he is really falling
+  if (h < 0.3) D.land += dt;
+  if (D.land < 0.12 && h > 0.2 && f.t > 0.08 && f.t < 1.8) {
+    const k = lerp(0.6, 0.3, clamp((h - 0.35) / 0.6, 0, 1));   // harder the nearer the ground gets
+    if (f.style !== 2) rgBrace(n, k, f.style === 1 ? f.arm : 0);
+    R.str[J_NECK] = 0.9;   // keeps his head off it
+    if (h > 0.45) { const q = rgWallAt(n, f.dir, 0.8 * n.s); if (q >= 0 && f.style !== 2) for (let i = 0; i < 2; i++) { const S = n.get(RG_ARM[i][0], _ra), T = n.rgT || (n.rgT = new V3()); T.set(S.x + f.dir.x * q, S.y - 0.1, S.z + f.dir.z * q); rgHand(n, i, T, 0.5, 14); } }
+  }
+  if (D.land < 0.7) for (let j = 0; j < NJ; j++) if (!R.wT[j] && D.pul[j] > R.str[j]) { R.str[j] = D.pul[j]; rgCur(R, j, R.rel[j]); }   // he tenses where he is
+  if (f.t > 3.5) { let m = 0; for (const b of [0, 1, 2]) m = Math.max(m, R.bodies[b].velocity.length()); if (m < (f.t > 7 ? 1.5 : 0.5)) f.ground += dt * 2; }   // hung over a rail or propped on something: he gets himself off it
+}
+// ---- hands: the wrist hangs and swings behind the forearm, the fingers loosen (or close for an instant)
+function rgWrist(n, i, v) {
+  const W = n.rgWr || (n.rgWr = [{ d: v.clone(), o: v.clone() }, { d: v.clone(), o: v.clone() }]), w = W[i], dt = clamp(n.lastDt || 0.016, 0, 0.05);
+  if (n.mode !== "phys" || n.alive && !n.fall) { w.d.copy(v); w.k = 0; return; }
+  if (n.rag.asleep) { v.copy(w.d); return; }
+  w.k = Math.min(1, (w.k || 0) + dt * 3); _rd.copy(v); _rd.y -= 0.55; _rd.normalize();
+  const y = n.p[(i ? P.RH : P.LH) * 3 + 1]; if (y - rgFloor(n.p[(i ? P.RH : P.LH) * 3], n.p[(i ? P.RH : P.LH) * 3 + 2], y + 0.05) < 0.1 && _rd.y < -0.1) { _rd.y = -0.1; _rd.normalize(); }   // the hand lies on the floor, not in it
+  w.d.lerp(_rd, 1 - Math.exp(-dt * 11)).normalize(); v.lerp(w.d, w.k).normalize(); w.d.copy(v);
+}
+function rgCurl(n, i) { const D = n.rgd, W = n.rgWr; if (!D || n.alive) return -1; const j = i ? 5 : 3, k = clamp((D.hold && n.deadT < D.sh ? 1 : 0) + D.pul[j] * 2, 0, 1), c = (D.cu || (D.cu = [0.7, 0.7, rr(0.3, 0.6), rr(0.3, 0.6)])); c[i] += ((k ? 0.9 : c[i + 2]) - c[i]) * Math.min(1, (n.lastDt || 0.016) * (k ? 14 : 4)); return c[i]; }
+// ---- doors: a shut one is solid until enough weight goes into it, then it swings the way he fell
+function rgDoors() {
+  if (!RM.doors.length) return;
+  for (const d of RM.doors) {
+    const shut = Math.abs(d.k) < 0.35 && !d.done;
+    if (shut && !d.rb) { const p = d.pr; if (!p) continue; const b = d.rb = new CANNON.Body({ type: CANNON.Body.STATIC, shape: new CANNON.Box(new CANNON.Vec3((p.x1 - p.x0) / 2, (p.top - p.bot) / 2, (p.z1 - p.z0) / 2)), collisionFilterGroup: G_GROUND, collisionFilterMask: G_RAG | G_PROP });
+      b.position.set((p.x0 + p.x1) / 2, (p.top + p.bot) / 2, (p.z0 + p.z1) / 2); b.material = RGM.wall; b.rgDoor = d; b.updateAABB(); world.addBody(b); }
+    else if (!shut && d.rb) { const b = d.rb; d.rb = null; RG.gone.push(b); }
+  }
+}
+RG.gone = [];
+function rgDoorPush(d, body) { if (d.done) return; const i = body.bi; if (i > 2 && body.mass < 8) return; const f = d.al ? body.position.z - d.c : body.position.x - d.c; d.done = true; d.sp = 9; d.to = (f > 0 ? 1 : -1) * (d.al ? 1 : -1) * (d.flip ? -1 : 1) * 1.68; if (Math.hypot(body.position.x - player.pos.x, body.position.z - player.pos.z) < 16) SFX.thud(0.35); }
+// ---- never inside a wall or under the floor
+function rgKeep(n) {
+  const R = n.rag; let up = 0, sx = 0, sz = 0;
+  for (const b of [B.PEL, B.CH, B.HD]) { const c = R.bodies[b].position, f = rgFloor(c.x, c.z, c.y + 0.3); if (c.y < f + 0.015) up = Math.max(up, f + 0.09 - c.y); }
+  if (up > 0) { RG.stat.lift++; for (const b of R.bodies) { b.position.y += up; b.previousPosition.y += up; b.interpolatedPosition.y += up; if (b.velocity.y < 0) b.velocity.y = 0; b.aabbNeedsUpdate = true; } }
+  // an arm, a leg or the head on the other side of a wall from the trunk: it lets go of the wall and is drawn back
+  const c = R.bodies[B.CH].position, q = R.bodies[B.PEL].position; _cva.set(q.x, q.y, q.z);
+  for (const b of [B.HD, B.FAL, B.FAR, B.SHL, B.SHR]) { const o = R.bodies[b]; _cvb.set(o.position.x, o.position.y, o.position.z); const w = _cva.distanceToSquared(_cvb) > 0.01 && segBlocked(b < 7 ? _rd.set(c.x, c.y, c.z) : _cva, _cvb);
+    const tall = w && w.top - w.bot > 0.9; if (tall) RG.stat.side++;
+    if (!!tall !== !!o.rgOut) { o.rgOut = !!tall; for (const x of b === B.HD ? [b] : [b, b - 1]) R.bodies[x].collisionFilterMask = (tall ? G_RAG : G_GROUND | G_RAG) | G_KIN | G_PLAYER | G_PROP; }
+    if (tall) { const p = b < 7 ? c : q, dx = p.x - o.position.x, dz = p.z - o.position.z, l = Math.hypot(dx, dz) || 1; o.velocity.x += dx / l * 0.6; o.velocity.z += dz / l * 0.6; } }
+}
+function rgPre(dt) {   // once a frame, before the physics
+  let m = 0; for (const n of npcs) { if (!n.rag.dynamic || n.rag.asleep) continue; m++; n.rgFar = Math.hypot(n.pos.x - player.pos.x, n.pos.z - player.pos.z) > RG.far; if (((RG.t + n.rgId) & 3) === 0) rgKeep(n); }
+  RG.t++; RG.n = m; world.solver.iterations = m <= 7 ? 12 : m <= 12 ? 10 : 8;
+  if (m) { if (RG.gone.length) { for (const b of RG.gone) world.removeBody(b); RG.gone.length = 0; } rgDoors(); }
+}
+let _rgId = 0;
+world.addEventListener("preStep", () => { for (const n of npcs) if (n.rag.dynamic && !n.rag.asleep) for (const b of n.rag.bodies) { const v = b.velocity, l = v.x * v.x + v.y * v.y + v.z * v.z; if (l > 144) v.scale(12 / Math.sqrt(l), v); const w = b.angularVelocity, a = w.x * w.x + w.y * w.y + w.z * w.z; if (a > 900) w.scale(30 / Math.sqrt(a), w); } });
 const _physNear = [];
 function updateNPCs(dt) {
   playerBody.position.set(player.pos.x, player.pos.y - (state === "dead" && PVP.on ? 60 : 0), player.pos.z); playerBody.velocity.set(player.vel.x, 0, player.vel.z);
   for (const n of npcs) n.pre(dt);
+  rgPre(dt);
   {   // someone standing only takes part when something that moves is close enough to bump into them
     const M = _physNear; M.length = 0; for (const n of npcs) if (n.rag.dynamic && !n.rag.asleep) M.push(n.rag.bodies[B.PEL].position); for (const l of looseGuns) if (l.b && l.b.sleepState !== SLEEPING) M.push(l.b.position); for (const c of crates) if (c.b.sleepState !== SLEEPING) M.push(c.b.position);
     for (const n of npcs) if (!n.rag.dynamic) { const c = n.rag.bodies[B.PEL].position; let k = false; for (const m of M) if (Math.abs(m.x - c.x) < 4 && Math.abs(m.z - c.z) < 4) { k = true; break; } n.rag.inWorld(k); }
@@ -10205,7 +10390,7 @@ class NPC {
     this.pos = new V3(x, 0, z); this.yaw = yaw; this.t = rr(0, 100);
     this.p = new Float32Array(NP * 3); this.tp = new Float32Array(NP * 3); this._fl = new Float32Array(NP * 3);
     this.alive = true; this.fountainDue = false; this.fountain = null; this.coreHits = 0; this.chestHits = 0; this.legHits = 0; this.plateHits = 0; this.bodyHits = 0; this.bleedOut = 0; this.grit = 0; this.deadT = 0; this.headYaw = 0; this.mode = "anim"; this.blend = null; this.bal = null; this.fall = null; this.flail = 0; this.stum = null; this.buckle = null; this.dazedHits = 0; this.lastHit = null;
-    this.crumple = null; this.limp = 0; this.stagger = 0; this.pool = null; this.thudded = false;
+    this.crumple = null; this.limp = 0; this.stagger = 0; this.pool = null; this.thudded = false; this.rgd = null;
     this.L = REST.map(() => new V3()); this.lastP = new Float32Array(NP * 3); this.lastDt = 0; this.react = null; this.hurt = null; this.slideV = new V3(); this.pendingDown = null; this.groanT = 0;
     this.handAim = [new V3(), new V3()]; this.handW = [0, 0]; this.hOff = [new V3(), new V3()];
     this.fwd = new V3(); this.origin = new V3(); this.bx = new V3(); this.by = new V3(); this.bz = new V3();
@@ -10472,6 +10657,7 @@ class NPC {
   syncRoot(dt, k = Math.min(1, dt * 8)) {   // the animation follows the physical body around
     const p = this.p;
     this.pos.x += ((p[24] + p[27]) / 2 - this.pos.x) * k; this.pos.z += ((p[26] + p[29]) / 2 - this.pos.z) * k;
+    if (this.mode === "phys" && this.fall) { const y = this.rag.bodies[B.PEL].position.y, f = rgFloor(this.pos.x, this.pos.z, y + 0.05); if (Math.abs(f - (this.y0 || 0)) > 0.12) this.y0 = f; }   // fell down (or onto) something
     const yaw = Math.atan2(-(p[26] - p[29]), p[24] - p[27]);
     let d = yaw - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * k;
   }
@@ -10500,7 +10686,7 @@ class NPC {
       if (!R.asleep) R.read(this.p);
       if (!this.alive) this.deadT += dt;
       const p = this.p;
-      if (!this.thudded && p[P.N * 3 + 1] < 0.25 * s) { this.thudded = true; const d = this.pos.distanceTo(player.pos); SFX.thud(clamp(3 / (d + 1), 0.1, 1)); }
+      if (!this.thudded && p[P.N * 3 + 1] - rgFloor(p[P.N * 3], p[P.N * 3 + 2], p[P.N * 3 + 1] + 0.05) < 0.25 * s) { this.thudded = true; const d = this.pos.distanceTo(player.pos); SFX.thud(clamp(3 / (d + 1), 0.1, 1)); }
       if (this.alive && dt > 0) this.checkBalance(dt);
       // a body at rest goes to sleep (costs nothing until something touches it)
       if (!R.asleep && !this.alive && !this.hurt && this.deadT > 1) {
@@ -10533,7 +10719,7 @@ class NPC {
     R.wT.fill(null); R.gainJ.fill(0); R.sup = 0; R.plant[0] = R.plant[1] = false; R.footT[0] = R.footT[1] = null;
     if (this.alive) {
       R.targets(this.tp);
-      if (this.fall) this.planFall(dt);
+      if (this.fall) { this.planFall(dt); if (this.fall) rgFall(this, dt); }
       else {
         R.str.fill(1);
         R.upQ.copy(R.tQ[B.PEL]); R.chQ.copy(R.tQ[B.CH]); R.hT = R.tC[B.PEL].y; R.sup = 1;
@@ -10570,14 +10756,14 @@ class NPC {
         const k = this.deadT / this.stagger;
         R.sup = 0.6 * (1 - k); R.upQ.copy(this.dieQ[0]); R.chQ.copy(this.dieQ[1]); R.hT = lerp(this.dieH0, this.dieH, smooth(k * 1.4)); R.supK = 0; R.supD = 1; R.supA = 2; R.upK = 1; R.supW = 0.8;
       }
-      R.setMuscles(10);
+      rgDead(this, dt); R.setMuscles(10);
     }
   }
   legsFree() { if (this.arrest && this.arrest.t > 1.2) return false; return !this.react || this.react.kind === "arm" || this.react.kind === "shoulder" || this.react.kind === "chest"; }
   // capture-point balance: step where the body is heading, legs placed by IK, arms out while off balance
   balance(dt) {
     const R = this.rag, b = this.bal, s = this.s, p = this.p;
-    const com = R.com(_c1, _c2), w0 = 0.7 * Math.sqrt(R.hT / GRAV);   // capture point (a little short: the feet also brake)
+    const com = R.com(_c1, _c2), w0 = 0.7 * Math.sqrt(Math.max(0.3, R.hT - (this.y0 || 0)) / GRAV);   // capture point (a little short: the feet also brake)
     const cpx = com.x + _c2.x * w0, cpz = com.z + _c2.z * w0;
     const F = b.feet;
     for (let i = 0; i < 2; i++) if (b.sw !== i) { const k = (i ? P.RF : P.LF) * 3; F[i].set(p[k], 0, p[k + 2]); }   // a planted foot is wherever it really is
@@ -10619,7 +10805,7 @@ class NPC {
         basisQ(_x.subVectors(K, hp), fwd, this.legQ[i * 2]);
         continue;
       }
-      const T = _b.set(F[i].x, 0.09 * s + b.lift, F[i].z);
+      const T = _b.set(F[i].x, (this.y0 || 0) + 0.09 * s + b.lift, F[i].z);
       (this.footT || (this.footT = new V3())).copy(T); R.footT[i] = this.footT;
       const K = _w.copy(hp), A = _v.copy(T), dl = T.distanceTo(hp), lr = LEG_REST * s;
       if (dl > lr) T.sub(hp).multiplyScalar(lr / dl).add(hp);   // never ask for a locked-straight knee (it would push against its stop)
@@ -10638,7 +10824,7 @@ class NPC {
     if (b.sw !== 0) R.footT[0] = null; if (b.sw !== 1) R.footT[1] = null;
     R.supX = (F[0].x + F[1].x) / 2; R.supZ = (F[0].z + F[1].z) / 2; R.supK = 16; R.supD = 3; R.supA = 2.5; R.supW = 0.65; R.supZone = 0.02 * s;
     R.upK = clamp(1 - (b.err - 0.15 * s) / 0.45, 0.12, 1);
-    b.dx = cpx - cx; b.dz = cpz - cz;   // which way he's going over (the arms answer it)
+    b.dx = cpx - cx; b.dz = cpz - cz; rgCatch(this, dt);   // which way he's going over (the arms, or a wall, answer it)
     const st = this.stum;
     if (st) {   // just knocked: the trunk is loose for a moment, so it pitches with the push and has to be caught by the feet
       st.t += dt; const a = clamp(st.k * Math.pow(1 - clamp(st.t / st.dur, 0, 1), 1.4), 0, 1) * this.phy.lean;
@@ -10667,9 +10853,9 @@ class NPC {
     }
     if (!this.legsFree()) return;
     const up = _c1.set(0, 1, 0).applyQuaternion(cq(R.bodies[B.CH], _cq)), tUp = _c2.set(0, 1, 0).applyQuaternion(R.tQ[B.CH]);
-    const tilt = Math.acos(clamp(up.dot(tUp), -1, 1)), pelY = R.bodies[B.PEL].position.y, b = this.bal;
+    const tilt = Math.acos(clamp(up.dot(tUp), -1, 1)), pelY = R.bodies[B.PEL].position.y - (this.y0 || 0), b = this.bal;
     const sg = !!this.stum;   // mid-stagger he's allowed to be far more off balance: the steps are what catch him
-    if (tilt > (sg ? 0.95 : 0.7) || pelY < 0.6 * R.hT || (b.steps > (sg ? 14 : 9) && b.err > 0.2 * this.s) || b.err > (sg ? 1.4 : 0.8) * this.s) { this.startFall(); return; }
+    if (tilt > (sg ? 0.95 : 0.7) || pelY < 0.6 * (R.hT - (this.y0 || 0)) || (b.steps > (sg ? 14 : 9) && b.err > 0.2 * this.s) || b.err > (sg ? 1.4 : 0.8) * this.s) { this.startFall(); return; }
     R.com(_c3, _c4);
     // the longer it has been wobbling on its feet, the readier it is to take back control
     b.age = (b.age || 0) + dt; const k = b.age > 3 ? 2 : 1;
@@ -10757,7 +10943,7 @@ class NPC {
       const A0 = pts[i0], A1 = pts[i1], A2 = pts[i2], A3 = pts[i3], u2 = u * u, u3 = u2 * u;
       for (let i = 0; i < NP * 3; i++) {   // Catmull-Rom
         const v = 0.5 * (2 * A1[i] + (-A0[i] + A2[i]) * u + (2 * A0[i] - 5 * A1[i] + 4 * A2[i] - A3[i]) * u2 + (-A0[i] + 3 * A1[i] - 3 * A2[i] + A3[i]) * u3);
-        p[i] = i % 3 === 1 ? Math.max(v, 0.035) : v;
+        p[i] = i % 3 === 1 ? Math.max(v, 0.035 + (this.y0 || 0)) : v;
       }
       return;
     }
@@ -10826,6 +11012,7 @@ class NPC {
         _x.set(this.pos.x + (A.x * c + A.z * s) * this.s, A.y * this.s, this.pos.z + (-A.x * s + A.z * c) * this.s).sub(_b).normalize();
         _v.lerp(_x, hw * 0.85).normalize();
       }
+      if (!this.alive || this.fall) rgWrist(this, hi, _v);
       if (this.hdir) this.hdir[hi].copy(_v);
       _v.add(_b); orient(pt[nm], _b, _v, f);
     }
@@ -10840,7 +11027,7 @@ class NPC {
     const open = this.alive && this.surr && !this.arrest ? smooth(this.surr.k) : 0;   // hands up: empty, open palms
     if (this.sol && this.alive && !this.ownHands && this.gunL && this.gunL.kind && open < 0.05) this.gripHands();
     if (this.sol && this.sol.rig.LQ) {   // fingers: wrapped round the gun they hold, half-closed otherwise, open with hands up
-      const live = this.alive || this.down; let kR = live && (this.hasAK || this.gState === "hand" || (this.down && this.down.drawT > 0)) ? 1.05 : live ? 0.55 : 0.3, kL = live && this.hasAK ? 1.0 : live ? 0.55 : 0.3;
+      const live = this.alive || this.down; let kR = live && (this.hasAK || this.gState === "hand" || (this.down && this.down.drawT > 0)) ? 1.05 : live ? 0.55 : 0.3, kL = live && this.hasAK ? 1.0 : live ? 0.55 : 0.3; if (!live) { const a = rgCurl(this, 0), b = rgCurl(this, 1); if (a >= 0) { kL = a; kR = b; } }
       if (open > 0) { kR += (0.08 - kR) * open; kL += (0.08 - kL) * open; }
       if (!this.ownHands) solCurl(this.sol, kL, kR, this.sol.rig.names[0] === "Hips" ? SWAT_CAX : SOL_CAX, 1);
     }
@@ -10876,7 +11063,7 @@ class NPC {
       // knocked over backward by a round from the front, or straight down onto the knees first and then over
       const fromFront = dir.x * this.bz.x + dir.z * this.bz.z < -0.3, torsoHit = part === "torso", rs = Math.random();
       const style = head ? (rs < 0.35 ? "knees" : "slump") : torsoHit && fromFront && rs < 0.3 ? "back" : rs < 0.55 ? "knees" : "slump";
-      const fw = style === "back" ? -rr(0.35, 0.6) : style === "knees" ? rr(0.15, 0.4) : rr(0.3, 0.8), sd = rr(-0.45, 0.45);
+      const ln = rgLean(this, dir), fw = (style === "back" ? -rr(0.35, 0.6) : style === "knees" ? rr(0.15, 0.4) : rr(0.3, 0.8)) + ln.f * 0.7, sd = rr(-0.35, 0.35) + ln.s;
       if (style === "knees") { this.stagger = rr(0.3, 0.45); if (head) this.limp = rr(0.25, 0.35); }
       if (style === "back") { const ch = R.bodies[B.CH]; ch.velocity.x += dir.x * rr(0.8, 1.4); ch.velocity.z += dir.z * rr(0.8, 1.4); }
       this.buckle = null; R.bodies[B.PEL].angularVelocity.y += rr(-1.4, 1.4);
@@ -10900,7 +11087,7 @@ class NPC {
         const [S, E, H, x] = rt ? [P.RS, P.RE, P.RH, -1] : [P.LS, P.LE, P.LH, 1];
         ik2(L[S], W, BLEN.ua, BLEN.fa, _pole.set(x * 0.6, -0.6, -0.5), L[E], L[H]);
       }
-      this.crumple = poseRel(flatL(L), Array.from({ length: NJ }, () => new THREE.Quaternion()));
+      this.crumple = poseRel(flatL(L), Array.from({ length: NJ }, () => new THREE.Quaternion())); rgDie(this, dir, head);
     }
     this.rag.wake();
   }
