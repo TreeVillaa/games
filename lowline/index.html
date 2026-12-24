@@ -17025,9 +17025,10 @@ const CDK = [..."1234567890QWERTYUIOPASDFGHJKL⌫ZXCVBNM", "SPACE", "ENTER"];
   #cdBox::after { content: ""; width: 2px; height: 20px; margin-left: 3px; background: #ffd257; animation: loBlink 1s steps(2) infinite; } #cdMsg { min-height: 18px; font: 800 13px var(--ui); letter-spacing: .08em; color: #cfc8c2; } #cdMsg.good { color: #7dff9a; } #cdMsg.bad { color: #ff6b5e; }
   #cdKeys { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; width: min(560px, 92vw); } #cdKeys button { height: 44px; min-width: 0; padding: 0; border: 0; font: 800 16px var(--ui); color: #ece6e1; background: rgba(24,24,26,.95); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); touch-action: manipulation; cursor: pointer; }
   #cdKeys button:active { background: #9c0b12; } #cdKeys .w { font-size: 11px; letter-spacing: .02em; } #cdKeys .go { grid-column: span 2; background: linear-gradient(180deg, #ffd257, #c48a14); color: #1b1202; font-size: 13px; } #cdKeys button.foc { box-shadow: inset 0 0 0 2.5px #fff; } #cdKeys button.glow { animation: tutglow .9s infinite; }
-  #cdBack { position: absolute; left: max(18px, env(safe-area-inset-left)); top: 34px; height: 44px; padding: 0 16px; border: 0; font: 800 13px var(--ui); letter-spacing: .14em; color: #ece6e1; background: rgba(20,20,22,.95); box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); touch-action: manipulation; }
+  #cdPaste { left: auto !important; right: max(18px, env(safe-area-inset-right)); color: #ffd257 !important; }
+  #cdBack, #cdPaste { position: absolute; left: max(18px, env(safe-area-inset-left)); top: 18px; height: 44px; padding: 0 16px; border: 0; font: 800 13px var(--ui); letter-spacing: .14em; color: #ece6e1; background: rgba(20,20,22,.95); box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); touch-action: manipulation; }
   @media (max-height: 380px) { #cdKeys button { height: 40px; } #cdBox { height: 36px; } #codes h2 { font-size: 20px; } }`; document.head.append(st);
-  document.body.insertAdjacentHTML("beforeend", `<div class="overlay hidden" id="codes"><button id="cdBack">BACK</button><h2>CODES</h2><div id="cdBox"></div><div id="cdMsg"></div><div id="cdKeys">${CDK.map((k, i) => `<button data-i="${i}" class="${k === "ENTER" ? "go" : k.length > 1 ? "w" : ""}">${k === "ENTER" ? "REDEEM" : k}</button>`).join("")}</div></div>`);
+  document.body.insertAdjacentHTML("beforeend", `<div class="overlay hidden" id="codes"><button id="cdBack">BACK</button><button id="cdPaste">PASTE</button><h2>CODES</h2><div id="cdBox"></div><div id="cdMsg"></div><div id="cdKeys">${CDK.map((k, i) => `<button data-i="${i}" class="${k === "ENTER" ? "go" : k.length > 1 ? "w" : ""}">${k === "ENTER" ? "REDEEM" : k}</button>`).join("")}</div></div>`);
   const b = document.createElement("button"); b.className = "btn alt"; b.id = "codeBtn"; b.dataset.ico = "loadout"; b.textContent = "CODES"; $("loBtn2").after(b); if (MISSION || PVP.on || ROY.on) b.style.display = "none"; }
 const cdTeach = () => CDS.from === "tutend" && !LCN.used.start;   // the tutorial shows which key is next
 function cdDraw() {
@@ -17038,6 +17039,15 @@ function cdDraw() {
 function cdKey(k) {
   if (state !== "codes" || CDS.busy) return; if (k === "ENTER") { cdRedeem(); return; }
   CDS.msg = ""; if (k === "⌫") CDS.s = CDS.s.slice(0, -1); else if (CDS.s.length < 32) CDS.s += k === "SPACE" ? " " : k; cdDraw();
+}
+function cdPut(t) {   // copied text goes in as the code
+  if (state !== "codes" || CDS.busy) return; const c = String(t || "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim().slice(0, 40);
+  CDS.ok = false; if (c) { CDS.s = c; CDS.msg = ""; } else CDS.msg = "NOTHING TO PASTE · COPY A CODE FIRST"; cdDraw();
+}
+async function cdPaste() {
+  if (state !== "codes" || CDS.busy) return; let t = null; try { t = await navigator.clipboard.readText(); } catch (e) {}
+  if (t === null && state === "codes") { t = window.prompt("Paste your code here:"); if (t === null) return; }   // the browser won't hand it over: its own box can
+  cdPut(t);
 }
 async function cdSecret(c) {
   const hex = s => new Uint8Array(s.match(/../g).map(x => parseInt(x, 16))), k = await crypto.subtle.importKey("raw", new TextEncoder().encode(c), "PBKDF2", false, ["deriveBits"]);
@@ -17058,9 +17068,10 @@ function cdPad(out, pressed) {
   const sx = Math.abs(out.mx) > 0.6 ? Math.sign(out.mx) : 0, sy = Math.abs(out.my) > 0.6 ? Math.sign(out.my) : 0, n = CDK.length; let f = CDS.f;
   if (sx && sx !== CDS.x) f = (f + sx + n) % n; if (sy && sy !== CDS.y) { f += sy * 10; if (f >= n) f = f - sy * 10 < 30 ? n - 1 : f % 10; if (f < 0) f = Math.min(n - 1, f + 40); }
   CDS.x = sx; CDS.y = sy; if (f !== CDS.f) { CDS.f = f; cdDraw(); }
-  if (pressed(0)) cdKey(CDK[CDS.f]); if (pressed(2)) cdKey("⌫"); if (pressed(9)) cdKey("ENTER"); if (pressed(1)) cdBack();
+  if (pressed(0)) cdKey(CDK[CDS.f]); if (pressed(2)) cdKey("⌫"); if (pressed(3)) cdPaste(); if (pressed(9)) cdKey("ENTER"); if (pressed(1)) cdBack();
 }
-$("cdKeys").addEventListener("click", e => { const b = e.target.closest("button"); if (b) cdKey(CDK[+b.dataset.i]); }); $("cdBack").addEventListener("click", cdBack); $("codeBtn").addEventListener("click", cdOpen);
+$("cdKeys").addEventListener("click", e => { const b = e.target.closest("button"); if (b) cdKey(CDK[+b.dataset.i]); }); $("cdBack").addEventListener("click", cdBack); $("cdPaste").addEventListener("click", cdPaste);
+addEventListener("paste", e => { if (state === "codes") { e.preventDefault(); cdPut(e.clipboardData && e.clipboardData.getData("text")); } }); $("codeBtn").addEventListener("click", cdOpen);
 addEventListener("keydown", e => { if (state !== "codes") return; e.stopImmediatePropagation(); if (e.ctrlKey || e.metaKey) return; const k = e.key; if (k === "Escape") cdBack(); else if (k === "Enter") cdKey("ENTER"); else if (k === "Backspace") cdKey("⌫"); else if (k === " ") cdKey("SPACE"); else if (/^[a-z0-9]$/i.test(k)) cdKey(k.toUpperCase()); else return; e.preventDefault(); }, true);
 // ---------------------------------------------------------------- TUTORIAL: a new player learns by doing, on paper targets. Nobody shoots back
 const TUT = { on: false, i: 0, t: 0, done: 0, tg: [], a: 0, url: false, start: null };
