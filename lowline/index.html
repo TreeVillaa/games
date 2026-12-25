@@ -1164,7 +1164,7 @@ function makeCloth() {
 const TXM = { G: [], q: null, i: 0, t: 0, end: false, back: 0, save: false };
 const pvRnd = () => pvRnd.g ? pvRnd.g() : Math.random();
 function txKeep(ts, redo) {
-  const g = { cv: ts.map(t => t.source.data), off: false, redo, at: 0 }; TXM.G.push(g);
+  const g = { ts, cv: ts.map(t => t.source.data), off: false, redo, at: 0 }; TXM.G.push(g);
   ts.forEach((t, i) => { const c = g.cv[i]; Object.defineProperty(t.source, "data", { configurable: true, get() { if (g.off && !TXM.end) txBack(g); return c; }, set(v) { Object.defineProperty(t.source, "data", { value: v, writable: true, configurable: true }); } }); });
 }
 function txBack(g) { g.off = false; g.at = performance.now() + 4000; TXM.back++; const n = g.redo(); g.cv.forEach((c, i) => { c.width = n[i].width; c.height = n[i].height; c.getContext("2d").drawImage(n[i], 0, 0); n[i].width = n[i].height = 0; }); }
@@ -1172,7 +1172,7 @@ function txTick() {   // a little each frame: first give the chip everything the
   if (TXM.end || !$("loading").classList.contains("hidden")) return;
   if (!TXM.q) { if (++TXM.t < 20) return; const S = new Set(); TXM.q = []; scene.traverseVisible(o => { if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) for (const k of ["map", "normalMap", "roughnessMap", "aoMap", "alphaMap"]) { const t = m[k]; if (t && t.isTexture && t.version > 0 && !S.has(t)) { S.add(t); const d = Object.getOwnPropertyDescriptor(t.source, "data"); if (d && d.get) TXM.q.push(t); } } }); }
   if (TXM.q.length) { renderer.initTexture(TXM.q.pop()); return; }
-  const n = TXM.G.length; for (let k = 0; k < n; k++) { const g = TXM.G[TXM.i = (TXM.i + 1) % n]; if (!g.off && performance.now() > g.at) { g.off = true; for (const c of g.cv) c.width = c.height = 0; return; } }
+  const n = TXM.G.length; for (let k = 0; k < n; k++) { const g = TXM.G[TXM.i = (TXM.i + 1) % n]; if (!g.off && performance.now() > g.at && !(ROY.on && !g.ts.some(t => renderer.properties.get(t).__webglTexture))) { g.off = true; for (const c of g.cv) c.width = c.height = 0; return; } }
 }
 // leaving: hand everything back before the next page loads, or two whole games are in memory at once
 function memBye() { if (TXM.end) return; TXM.end = true; try { AC && AC.close(); } catch (e) {} try { renderer.forceContextLoss(); } catch (e) {} for (const g of TXM.G) for (const c of g.cv) c.width = c.height = 0; }
@@ -15707,6 +15707,8 @@ function gfxTick(now) {
     GFX.good = 0; if (++GFX.bad < 2 && avg < GFX.base * 1.6) return; GFX.bad = 0; GFX.ceilT = now + 40000 * 2 ** Math.min(GFX.fails++, 4);
     if (GFX.hiShadow) { setShadowRes(false); GFX.ceil = pixelRatio; GFX.skip = 1; return; }
     if (GFX.lvl === "auto" && pixelRatio > 2.01) { GFX.ceil = 2; GFX.fails = 2; gfxApply(2); return; }
+    if (GFX.lvl === "auto" && GFX.t4) return;
+    if (GFX.lvl === "auto" && GFX.tier < 4 && !GFX.dim && GFX.tier + (avg > GFX.base * 1.9 ? 2 : 1) >= 4) { if (GFX.tier < 3) autoTier(3); GFX.t4 = true; try { localStorage.setItem("llAutoT", JSON.stringify([4, Date.now()])); } catch (e) {} GFX.skip = 2; return; }
     if (GFX.lvl === "auto" && GFX.tier < 4 && pixelRatio <= Math.max(GFX.minPR, Math.min(2, GFX.maxPR)) + 0.01) { autoTier(GFX.tier + (avg > GFX.base * 1.9 ? 2 : 1)); GFX.skip = 2; return; }
     if (GFX.lvl !== "auto" && pixelRatio <= GFX.minPR + 0.01 && GFX.post && !GFX.L.keep) { GFX.post = 0; GFX.skip = 1; return; }   // last resort: AO and light shafts off
     if (pixelRatio <= GFX.minPR + 0.01 && GFX.lvl === "auto" && !GFX.flat) { gfxShade(true, false); GFX.skip = 2; return; }   // still not enough: the light leaf shader, never a blurrier picture
@@ -15721,7 +15723,7 @@ function gfxTick(now) {
 }
 function loop(now) {
   let dt = window.__bcFreeze ? 0 : clamp((now - last) / 1000, 0, 0.05); last = now;   // a rAF stamp can be older than the last one
-  if (TXM.end) return; txTick();
+  if (TXM.end) return; if (state === "warm") { requestAnimationFrame(loop); return; } txTick();
   if (window.__bcStep) { dt = window.__bcStep; window.__bcStep = 0; window.__bcFreeze = true; }
   // one bad frame must never stop the game loop (that would freeze the game)
   try { if (state === "loadout") { pollPad(dt); loThumbTick(); loPose(dt); } else if (state !== "pause") { step(dt); missionTick(dt); torchTick(dt); } else pollPad(dt); render(); }
@@ -17456,11 +17458,33 @@ function openLoadout(from) {
   loFocusFirst(); loStripKey = "";
   loBuildPreview(); loDraw();
 }
+// ================================================================ NO FREEZES: everything a match needs is made ready before it starts
+// (a shader has to be built with the game's own render target set, or it is built for the wrong output and built again in mid-fight)
+function rtCompile(sc, cam) { const o = renderer.getRenderTarget(); renderer.setRenderTarget(rt); try { if (PAR_COMPILE) return renderer.compileAsync(sc, cam); renderer.compile(sc, cam); } finally { renderer.setRenderTarget(o); } return Promise.resolve(); }
+// both guns you carry, in the hand and put away: their attachments, pictures and shaders
+async function gunWarm() {
+  const c0 = cur, h0 = W.holstered, L = [...new Set([...LW.filter(w => w && w !== c0), c0])], wait = ms => new Promise(r => setTimeout(r, ms));
+  const draw = () => { const o = renderer.getRenderTarget(); renderer.setRenderTarget(rt); try { renderer.render(scene, camera); } finally { renderer.setRenderTarget(o); } };
+  // the gun may still be holstered (hidden, or out of the picture): show every part of it for this one hidden frame, and hand over its pictures
+  const full = (w, f) => { const undo = [], up = o => { for (; o; o = o.parent) { if (!o.visible) { const q = o; q.visible = true; undo.push(() => { q.visible = false; }); } } };
+    let P = []; try { P = gunParts(w.id).slice(); } catch (e) {} if (ATT.g[w.id]) ATT.g[w.id].traverse(o => { if (o.isMesh && o.visible) P.push(o); });
+    for (const o of P) { up(o); if (o.frustumCulled) { o.frustumCulled = false; undo.push(() => { o.frustumCulled = true; }); }
+      for (const m of [].concat(o.material || [])) for (const k in m) { const t = m[k]; if (t && t.isTexture && !t.isRenderTargetTexture && t.version > 0 && !renderer.properties.get(t).__webglTexture) try { renderer.initTexture(t); } catch (e) {} } }
+    try { f(); } finally { for (const u of undo.reverse()) u(); } };
+  const vis = flash.visible, was = vm.visible;
+  try {
+    for (const w of L) { if (cur !== w) equip(w); attEquip(w); vm.visible = true; SKYO.t = -9999; skyOccTick();
+      await Promise.race([rtCompile(scene, camera), wait(5000)]);
+      if (cur !== w) equip(w); flash.visible = true; full(w, draw); flash.visible = vis; await wait(0); }
+  } finally { flash.visible = vis; vm.visible = was; if (cur !== c0) equip(c0); W.holstered = h0; }
+}
 function loDeploy() {
-  if (state !== "loadout") return; const lk = lcDrop();
-  $("loadout").classList.add("hidden"); try { applyLoadout(); } catch (e) { console.error("loadout", e); if (!LW.includes(cur) && LW[0]) try { equip(LW[0]); } catch (_) {} } grReset(); if (lk) toast(lk[0].n + " IS LOCKED · NOT BOUGHT");
-  state = "play"; document.body.classList.add("playing"); $("pause").classList.add("hidden");
+  if (state !== "loadout" || loDeploy.busy) return; const lk = lcDrop();
+  $("loadout").classList.add("hidden"); try { applyLoadout(); } catch (e) { console.error("loadout", e); if (!LW.includes(cur) && LW[0]) try { equip(LW[0]); } catch (_) {} } grReset();
   if (!isTouch) canvas.requestPointerLock?.();
+  const go = () => { loDeploy.busy = false; $("loading").classList.add("hidden"); if (state !== "warm") return; if (lk) toast(lk[0].n + " IS LOCKED · NOT BOUGHT"); GFX.skip = 2; state = "play"; document.body.classList.add("playing"); $("pause").classList.add("hidden"); };
+  loDeploy.busy = true; state = "warm"; $("loading").textContent = "GETTING YOUR GUNS READY…"; $("loading").classList.remove("hidden");
+  setTimeout(() => gunWarm().catch(e => console.warn("warm", e)).then(go), 40);   // (the words get painted first)
 }
 function loBack() {
   if (state !== "loadout") return; lcDrop();
@@ -19300,7 +19324,7 @@ else if (MISSION === 2) {   // four robbers about the flat, your partner beside 
   $("loading").textContent = "PREPARING GRAPHICS…";
   grWarm(true);
   gfxLevelTick(); skyOccTick();   // patch the materials before they compile, not after (one compile, no hitch)
-  if (PAR_COMPILE) await renderer.compileAsync(scene, camera); else renderer.compile(scene, camera);
+  await rtCompile(scene, camera);
   render();
   grWarm(false);
   for (const o of shown) o.visible = false;
@@ -19314,7 +19338,7 @@ state = "menu"; setFocus(0); if (pvOnlineAuto) { pvOpenOnline(); hostAuto(); } i
 $("loading").classList.add("hidden"); if (TXM.died) setTimeout(() => { toast("THE GAME CLOSED ITSELF LAST TIME · MEMORY SAVER IS ON"); clearTimeout(toastTO); toastTO = setTimeout(() => $("toast").classList.remove("on"), 5000); }, 900);
 requestAnimationFrame(loop);
 // while you're on the menu: build the loadout stage and compile its shaders in the background, so PLAY opens it at once
-setTimeout(() => { try { if (state === "menu") { loBuildPreview(); if (PAR_COMPILE) renderer.compileAsync(loScene, loCam).catch(() => {}); else renderer.compile(loScene, loCam); } } catch (e) { console.warn("loadout warm-up", e); } }, 600);
+setTimeout(() => { try { if (state === "menu") { loBuildPreview(); rtCompile(loScene, loCam).catch(() => {}); } } catch (e) { console.warn("loadout warm-up", e); } }, 600);
 
 window.__bc = { knifeStart, get KN() { return KN; }, GR, postMat, gunParts, loGunModel, loGunBox, get loPistol() { return loPistol; }, get loCam() { return loCam; }, get SP() { return STATIC_PROPS; }, arrest, get misDone() { return misDone; }, get PARTNER() { return PARTNER; }, get HDOOR() { return HDOOR; }, APT, suspects, ctxAction, get ctxEv() { return ctxEv; }, get LO() { return LO; }, loThumbs, renderer, scene, hk416, m4K: m4, G19K, g17K: g17, get cur() { return cur; }, get lastGround() { return groundImpact.last; }, groundImpact, dirtHoles, dirtPuffs, get shoutReady() { return shoutBufs.filter(Boolean).length; }, get HDOOR() { return HDOOR; }, get suspect() { return suspect; }, get ctxKind() { return ctxKind; }, shout, toggleDoor, THREE, G2, XD, DE, m4, m4c, vmS, flagTex, CAMO_FLAG, screamBufs, playScream, get AC() { return AC; }, m870, shellGeo, shellMat, GR, grArms, grHeld, GR_GRIP, GRP, GR_T, grenadeStart, grenadeRelease, grenadeCycle, get grLive() { return GR.live; }, CLOUD, smokeBlocks, HGRIP, get lastShot() { return lastShot; }, BA_FIT, BA_GEO, BA_LOADOUTS, LO_POSE, loSet: o => { Object.assign(LO, o); loBuildPreview(); loDraw(); }, applyLoadout, get LW() { return LW; }, get loPV() { return loPV; }, get loGun() { return loGun; }, get loPistol() { return loPistol; }, loSwapGun, LO, LO_ROWS, openLoadout, loChange, get loAnim() { return loAnim; }, loBuildPreview, get loScene() { return loScene; }, VM_FIT, VM_GEO, SOL_GEO, SOL_RIG, get PL_SOL_RIG() { return PL_SOL_RIG; }, get PL_SOL_CUT() { return PL_SOL_CUT; }, plBody, get plSol() { return plSol; }, get plShadow() { return plShadow; }, setG17Skin, G17_MATS, get g17Skin() { return g17Skin; }, GFX, gfxApply, gfxTick, get pixelRatio() { return pixelRatio; }, fountains, spawnFountain, life, setCanDie, respawn, get canDie() { return canDie; }, playerHit, mp5, m4, M9, P08, addBodyWound, solSurface, bodyWounds, bloodSplats, bloodPools, propMeshes, spawnSplash, splashes, wallBlood, akArms, updateAKArms, buildAK, g17, setFaceBlur, get faceBlur() { return faceBlur; }, NPC_TYPES, SWAT_RIG, cycleSpawnType, get spawnType() { return spawnType; }, world, Rag, B, JOINTS, updateNPCs, updateNpcCount, akK: { KA, KA2, KB, KC, KJ, KE, KE2 }, WEAPONS, switchWeapon, get cur() { return cur; }, ak, lhA, lmA, buildGlock, npcs, W, player, get state() { return state; }, get placing() { return placing; }, spawnNPC, fire, startReload, setPlacing, placeNPC, casings, drops, glock, camera, scene, renderer,
   wallHoles, audio: { get AC() { return AC; }, shotBuf, shotBufs, foleySet, foleyBufs, FOLEY }, setFx(v) { fx = v; } };
