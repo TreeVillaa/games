@@ -1158,10 +1158,41 @@ function makeCloth() {
   }
   return texFromData(heightToNormal(H, N, 0.7), N, false, 4);
 }
+// ================================================================ MEMORY: phones close a page that holds too much
+// Every drawn texture used to be kept twice: once on the graphics chip and once as the canvas it was painted on. The canvas is emptied
+// once the chip has its copy; if it is ever asked for again (a new kind of sampler, a lost picture) it is painted again from the same seed.
+const TXM = { G: [], q: null, i: 0, t: 0, end: false, back: 0, save: false };
+const pvRnd = () => pvRnd.g ? pvRnd.g() : Math.random();
+function txKeep(ts, redo) {
+  const g = { cv: ts.map(t => t.source.data), off: false, redo, at: 0 }; TXM.G.push(g);
+  ts.forEach((t, i) => { const c = g.cv[i]; Object.defineProperty(t.source, "data", { configurable: true, get() { if (g.off && !TXM.end) txBack(g); return c; }, set(v) { Object.defineProperty(t.source, "data", { value: v, writable: true, configurable: true }); } }); });
+}
+function txBack(g) { g.off = false; g.at = performance.now() + 4000; TXM.back++; const n = g.redo(); g.cv.forEach((c, i) => { c.width = n[i].width; c.height = n[i].height; c.getContext("2d").drawImage(n[i], 0, 0); n[i].width = n[i].height = 0; }); }
+function txTick() {   // a little each frame: first give the chip everything the map uses, then empty the canvases
+  if (TXM.end || !$("loading").classList.contains("hidden")) return;
+  if (!TXM.q) { if (++TXM.t < 20) return; const S = new Set(); TXM.q = []; scene.traverseVisible(o => { if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) for (const k of ["map", "normalMap", "roughnessMap", "aoMap", "alphaMap"]) { const t = m[k]; if (t && t.isTexture && t.version > 0 && !S.has(t)) { S.add(t); const d = Object.getOwnPropertyDescriptor(t.source, "data"); if (d && d.get) TXM.q.push(t); } } }); }
+  if (TXM.q.length) { renderer.initTexture(TXM.q.pop()); return; }
+  const n = TXM.G.length; for (let k = 0; k < n; k++) { const g = TXM.G[TXM.i = (TXM.i + 1) % n]; if (!g.off && performance.now() > g.at) { g.off = true; for (const c of g.cv) c.width = c.height = 0; return; } }
+}
+// leaving: hand everything back before the next page loads, or two whole games are in memory at once
+function memBye() { if (TXM.end) return; TXM.end = true; try { AC && AC.close(); } catch (e) {} try { renderer.forceContextLoss(); } catch (e) {} for (const g of TXM.G) for (const c of g.cv) c.width = c.height = 0; }
+// was the game closed by the phone last time? (it writes a note while you play and rubs it out when you leave properly)
+{ const K = "llRun", clr = () => { try { localStorage.removeItem(K); } catch (e) {} };
+  try { const r = JSON.parse(localStorage.getItem(K) || "null"); if (r && Date.now() - r.t < 6e5) { localStorage.setItem("llSave", String(Date.now())); TXM.died = r; } TXM.save = Date.now() - +(localStorage.getItem("llSave") || 0) < 6048e5; } catch (e) {} clr();
+  setInterval(() => { if (!TXM.end && state === "play" && document.visibilityState === "visible") try { localStorage.setItem(K, JSON.stringify({ t: Date.now(), m: MAP })); } catch (e) {} else clr(); }, 4000);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") clr(); else if (TXM.end) location.reload(); });
+  addEventListener("pagehide", () => { clr(); if (document.visibilityState === "visible") memBye(); });
+  addEventListener("pageshow", e => { if (e.persisted && TXM.end) location.reload(); });
+  // the phone took the graphics away: start again by itself, not a black screen. If that keeps happening, wait for a tap
+  canvas.addEventListener("webglcontextlost", () => { if (TXM.end) return; TXM.end = true; clr(); try { localStorage.setItem("llSave", String(Date.now())); } catch (e) {}
+    let n = 0; try { const L = JSON.parse(sessionStorage.getItem("llLost") || "[]").filter(t => Date.now() - t < 12e4); n = L.length; L.push(Date.now()); sessionStorage.setItem("llLost", JSON.stringify(L)); } catch (e) {}
+    const d = document.createElement("button"); d.id = "lostB"; d.textContent = n < 2 ? "YOUR PHONE RAN LOW ON MEMORY · RESTARTING…" : "YOUR PHONE IS LOW ON MEMORY · CLOSE OTHER APPS, THEN TAP HERE OR PRESS A"; d.style.cssText = "position:fixed;inset:0;z-index:9999;background:#07090b;color:#e8ecef;border:0;font:600 17px/1.5 monospace;padding:24px;letter-spacing:.06em"; document.body.appendChild(d);
+    const go = () => { if (document.visibilityState === "visible") location.reload(); }; if (n < 2) setTimeout(go, 900); else { d.addEventListener("click", go); const w = setInterval(() => { for (const p of navigator.getGamepads ? navigator.getGamepads() : []) if (p && p.buttons[0] && p.buttons[0].pressed) { clearInterval(w); go(); } }, 100); } });
+}
 function canvasTex(N, draw, srgb = true) {
   const c = document.createElement("canvas"); c.width = c.height = N;
   draw(c.getContext("2d"), N);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; if (N >= 256) txKeep([t], () => { const d = document.createElement("canvas"); d.width = d.height = N; draw(d.getContext("2d"), N); return [d]; }); return t;
 }
 const puffTex = canvasTex(128, (g, N) => {
   for (let i = 0; i < 16; i++) {
@@ -5569,11 +5600,12 @@ function pvBlurWrap(cv, px) {   // blur a tileable canvas without dark edges
   const o = cv.getContext("2d"); o.save(); o.filter = `blur(${px}px)`; o.drawImage(b, -N, -N); o.restore();
 }
 // draw(C, H, N, R): C paints colour, H paints height (mid grey = 0; lighter stands out, darker is sunk in)
-function pvPBR(N, draw, o = {}) {
+function pvPBR(N, draw, o = {}, again) {
+  const sd = again || 1 + (Math.random() * 2147483000 | 0), was = pvRnd.g; { let s = sd; pvRnd.g = () => (s = s * 48271 % 2147483647) / 2147483647; }
   const mk = () => { const c = document.createElement("canvas"); c.width = c.height = N; return c; };
   const cc = mk(), hc = mk(), C = cc.getContext("2d", { willReadFrequently: true }), H = hc.getContext("2d", { willReadFrequently: true });
   H.fillStyle = "#808080"; H.fillRect(0, 0, N, N);
-  draw(C, H, N, Math.random);
+  draw(C, H, N, pvRnd); pvRnd.g = was;
   if (o.blur) pvBlurWrap(hc, o.blur);
   const hd = H.getImageData(0, 0, N, N).data, cd = C.getImageData(0, 0, N, N).data, M = N - 1;
   const nc = mk(), rc = mk(), ng = nc.getContext("2d"), rg = rc.getContext("2d"), ni = ng.createImageData(N, N), ri = rg.createImageData(N, N);
@@ -5586,13 +5618,13 @@ function pvPBR(N, draw, o = {}) {
     const lum = (cd[i] + cd[i + 1] + cd[i + 2]) / 765, rr_ = clamp(r0 + (128 - hd[i]) / 255 * rv + (0.5 - lum) * (o.rl ?? 0.15), 0.04, 1) * 255;
     ri.data[i] = ri.data[i + 1] = ri.data[i + 2] = rr_; ri.data[i + 3] = 255;
   }
-  ng.putImageData(ni, 0, 0); rg.putImageData(ri, 0, 0);
+  ng.putImageData(ni, 0, 0); rg.putImageData(ri, 0, 0); hc.width = hc.height = 0; if (again) return [cc, nc, rc];
   const map = pvRepT(new THREE.CanvasTexture(cc)); map.colorSpace = THREE.SRGBColorSpace;
   const nrm = pvRepT(new THREE.CanvasTexture(nc)), rgh = pvRepT(new THREE.CanvasTexture(rc)); nrm.colorSpace = rgh.colorSpace = THREE.NoColorSpace;
-  PVTX.set(cc, { nrm, rgh, ns: o.ns ?? 1 });
+  PVTX.set(map.source, { nrm, rgh, ns: o.ns ?? 1 }); txKeep([map, nrm, rgh], () => pvPBR(N, draw, o, sd));
   return map;
 }
-const pvPBRof = t => t && t.source && PVTX.get(t.source.data);
+const pvPBRof = t => t && t.source && PVTX.get(t.source);
 // give a material its relief maps (matched to its colour map's repeat) and the weathering
 function pvDress(m) {
   if (!m || m.userData.pvDressed || m.isMeshBasicMaterial) return; m.userData.pvDressed = true;
@@ -5630,7 +5662,7 @@ function pvDress(m) {
 // ---------------------------------------------------------------- the textures
 function pvRealTex() {
   if (pvRealTex.T) return pvRealTex.T;
-  const T = {}, R = Math.random;
+  const T = {}, R = pvRnd;
   const g8 = v => { v = clamp(v | 0, 0, 255); return `rgb(${v},${v},${v})`; };
   const speck = (g, N, n, a, light, sz = 2) => { for (let i = 0; i < n; i++) { g.fillStyle = `rgba(${light && R() < 0.5 ? "255,255,255" : "0,0,0"},${R() * a})`; g.fillRect(R() * N, R() * N, 1 + R() * sz, 1 + R() * sz); } };
   const blob = (g, N, x, y, r, col) => pvW(N, x, y, r, (X, Y) => { g.fillStyle = col; g.beginPath(); g.arc(X, Y, r, 0, TAU); g.fill(); });
@@ -6870,7 +6902,7 @@ function pvTypeFor0(E) {
   if (E.type) return E.type;
   if (E.skin) return NPC_TYPES.find(t => t.id === E.skin) || NPC_TYPES[0];
   const L = PV_SKINS[E.team === "blue" || E.team === "red" ? E.team : "ffa"], used = PVP.ents.filter(F => F.skin && F !== E && (F.team === E.team || (F.team[0] === "f" && E.team[0] === "f"))).map(F => F.skin);
-  const free = L.filter(id => !used.includes(id)), pool = free.length ? free : L, id = pool[(Math.random() * pool.length) | 0];
+  const free = L.filter(id => !used.includes(id)), lim = isTouch ? (TXM.save ? 2 : 4) : 99, mine = [...new Set(used)], pool = mine.length >= lim ? mine : free.length ? free : L, id = pool[(Math.random() * pool.length) | 0];
   E.skin = id; return NPC_TYPES.find(t => t.id === id) || NPC_TYPES[0];
 }
 // guns: rifles and SMGs from the player's own armoury, each with its own rate of fire
@@ -13363,15 +13395,15 @@ function bakeMat(name, base) {
   if (!B.img) {
     B.img = new Image();
     B.img.onload = () => {
-      const N = B.img.width, c = document.createElement("canvas"); c.width = c.height = N; const g = c.getContext("2d"); g.drawImage(B.img, 0, 0);
+      const paint = () => { const N = B.img.width, c = document.createElement("canvas"); c.width = c.height = N; const g = c.getContext("2d"); g.drawImage(B.img, 0, 0);
       const src = g.getImageData(0, 0, N, N).data;
       const mk = fn => { const cc = document.createElement("canvas"); cc.width = cc.height = N; const gg = cc.getContext("2d"), im = gg.createImageData(N, N);
         for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const k = (y * N + x) * 4, p = fn(src[k] / 255, src[k + 1] / 255, x, y); im.data[k] = p[0]; im.data[k + 1] = p[1]; im.data[k + 2] = p[2]; im.data[k + 3] = 255; }
-        gg.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(cc); t.anisotropy = 8; return t; };
+        gg.putImageData(im, 0, 0); return cc; };
       const s = G3N / N;
-      const tone = mk((ao, e) => { const v = Math.min(1, (0.5 + 0.75 * e) * (0.6 + 0.4 * ao)) * 255; return [v, v, v]; }); tone.colorSpace = THREE.SRGBColorSpace;
-      const rough = mk((ao, e, x, y) => { const mo = g3Mottle[((y * s) | 0) * G3N + ((x * s) | 0)]; return [255, (0.78 + 0.22 * mo) * (1 - 0.42 * e) * (0.85 + 0.15 * ao) * 255, 255]; }); rough.colorSpace = THREE.NoColorSpace;
-      const aoT = new THREE.CanvasTexture(c); aoT.colorSpace = THREE.NoColorSpace;
+      const tone = mk((ao, e) => { const v = Math.min(1, (0.5 + 0.75 * e) * (0.6 + 0.4 * ao)) * 255; return [v, v, v]; });
+      const rough = mk((ao, e, x, y) => { const mo = g3Mottle[((y * s) | 0) * G3N + ((x * s) | 0)]; return [255, (0.78 + 0.22 * mo) * (1 - 0.42 * e) * (0.85 + 0.15 * ao) * 255, 255]; }); return [tone, rough, c]; };
+      const [tone, rough, aoT] = paint().map((c, i) => { const t = new THREE.CanvasTexture(c); t.colorSpace = i ? THREE.NoColorSpace : THREE.SRGBColorSpace; if (i < 2) t.anisotropy = 8; return t; }); txKeep([tone, rough, aoT], paint);
       for (const mm of B.mats) {
         mm.aoMap = aoT; mm.aoMapIntensity = 1; mm.roughnessMap = rough;
         if (!mm.userData.wood) { mm.map = tone; mm.color.multiplyScalar(1 / 0.56); }
@@ -15689,6 +15721,7 @@ function gfxTick(now) {
 }
 function loop(now) {
   let dt = window.__bcFreeze ? 0 : clamp((now - last) / 1000, 0, 0.05); last = now;   // a rAF stamp can be older than the last one
+  if (TXM.end) return; txTick();
   if (window.__bcStep) { dt = window.__bcStep; window.__bcStep = 0; window.__bcFreeze = true; }
   // one bad frame must never stop the game loop (that would freeze the game)
   try { if (state === "loadout") { pollPad(dt); loThumbTick(); loPose(dt); } else if (state !== "pause") { step(dt); missionTick(dt); torchTick(dt); } else pollPad(dt); render(); }
@@ -19278,7 +19311,7 @@ LO = lcClean(LO); LCN.ok = Object.assign({}, LO);
 applyLoadout(true);
 camera.rotation.set(0, 0, 0);
 state = "menu"; setFocus(0); if (pvOnlineAuto) { pvOpenOnline(); hostAuto(); } if (ROY.on) ROY.lobby(); tutBoot();
-$("loading").classList.add("hidden");
+$("loading").classList.add("hidden"); if (TXM.died) setTimeout(() => { toast("THE GAME CLOSED ITSELF LAST TIME · MEMORY SAVER IS ON"); clearTimeout(toastTO); toastTO = setTimeout(() => $("toast").classList.remove("on"), 5000); }, 900);
 requestAnimationFrame(loop);
 // while you're on the menu: build the loadout stage and compile its shaders in the background, so PLAY opens it at once
 setTimeout(() => { try { if (state === "menu") { loBuildPreview(); if (PAR_COMPILE) renderer.compileAsync(loScene, loCam).catch(() => {}); else renderer.compile(loScene, loCam); } } catch (e) { console.warn("loadout warm-up", e); } }, 600);
