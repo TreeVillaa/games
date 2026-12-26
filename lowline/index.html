@@ -14639,6 +14639,38 @@ function wallBlock() {
   return _wbV = d === Infinity ? 0 : clamp((reach - d) / (reach * 0.6), 0, 1);
 }
 const vmS = { p: HIP.clone(), pv: new V3(), r: new V3(), rv: new V3(), lastYaw: 0, lastPitch: 0, ly: 0, lp: 0, sprint: 0, lastStep: 0, stepY: 0, vStepY: 0, stepPitch: 0, vStepP: 0 };
+// ---- the body wearing the camera: one set of springs, pushed only by how you really move and turn; the view and the gun both hang off it
+const BM = { roll: 0, vr: 0, pit: 0, vp: 0, fwd: 0, vf: 0, side: 0, vs: 0, dip: 0, vd: 0, yaw: 0, vy: 0, lp: 0, vl: 0, ly: null, lpit: 0, R: 0, F: 0, x: 0, z: 0, st: 1, stT: 1, s0: false };
+function bmTick(dt) {
+  const B = BM, live = state === "play" && !DRN.phase && !ROY.air, c = Math.cos(player.yaw), s = Math.sin(player.yaw);
+  const vR = player.vel.x * c - player.vel.z * s, vF = -(player.vel.x * s + player.vel.z * c), sp = Math.hypot(vR, vF);
+  let dy = B.ly === null ? 0 : player.yaw - B.ly, dp = B.ly === null ? 0 : player.pitch - B.lpit;
+  if (!live || Math.abs(dy) > 0.7 || Math.abs(dp) > 0.7 || Math.hypot(player.pos.x - B.x, player.pos.z - B.z) > 1.5) {   // put somewhere else (a spawn, a drone, a parachute): start level
+    B.roll = B.vr = B.pit = B.vp = B.fwd = B.vf = B.side = B.vs = B.dip = B.vd = B.yaw = B.vy = B.lp = B.vl = 0; B.R = vR; B.F = vF; dy = dp = 0; }
+  B.ly = player.yaw; B.lpit = player.pitch; B.x = player.pos.x; B.z = player.pos.z;
+  // what pushes the body: a change of speed (weight carries on), and where it is being swung round to
+  const a = smooth(W.aim), aR = clamp(vR - B.R, -1.5, 1.5), aF = clamp(vF - B.F, -1.5, 1.5); B.R = vR; B.F = vF;
+  B.vp += aF * 0.13; B.vf -= aF * 0.095; B.vs -= aR * 0.075; B.vd -= Math.abs(aF) * 0.035 + Math.abs(aR) * 0.03;
+  const f = W.scoped ? 0 : 0.36 * (1 - 0.88 * a); B.yaw -= dy * f; B.lp -= dp * f * 0.7;   // the head starts a turn a moment late and arrives a moment late
+  const bank = clamp(vmS.ly * sp * 0.0012, -0.018, 0.018), tr = -clamp(vR, -3, 3) * 0.0072 + bank;   // tip into a strafe, bank into a turn on the move
+  const n = Math.max(1, Math.ceil(dt / 0.01)), h = dt / n;
+  for (let i = 0; i < n; i++) {
+    B.vr += (95 * (tr - B.roll) - 9.2 * B.vr) * h; B.roll += B.vr * h;
+    B.vp += (-85 * B.pit - 9 * B.vp) * h; B.pit += B.vp * h;
+    B.vf += (-70 * B.fwd - 9 * B.vf) * h; B.fwd += B.vf * h;
+    B.vs += (-70 * B.side - 9 * B.vs) * h; B.side += B.vs * h;
+    B.vd += (-120 * B.dip - 13 * B.vd) * h; B.dip += B.vd * h;
+    B.vy += (-680 * B.yaw - 40 * B.vy) * h; B.yaw += B.vy * h;
+    B.vl += (-760 * B.lp - 44 * B.vl) * h; B.lp += B.vl * h;
+  }
+  B.yaw = clamp(B.yaw, -0.065, 0.065); B.lp = clamp(B.lp, -0.045, 0.045);
+  const q = Math.sin(player.bob) > 0; if (q !== B.s0) { B.s0 = q; B.stT = rr(0.82, 1.16); } B.st += (B.stT - B.st) * Math.min(1, dt * 9);   // no two steps land the same
+}
+function bmCam(bobA) {
+  const B = BM, k = (1 - 0.72 * smooth(W.aim)) * (W.scoped ? 0.3 : 1), c = Math.cos(player.yaw), s = Math.sin(player.yaw), sb = Math.sin(player.bob), cr = plCrouch * bobA;
+  camera.position.x += (c * B.side - s * B.fwd) * k + c * sb * 0.012 * cr; camera.position.z += (-s * B.side - c * B.fwd) * k - s * sb * 0.012 * cr; camera.position.y += B.dip * k;
+  camera.rotation.y += B.yaw + sb * 0.0045 * bobA * k; camera.rotation.x += B.lp + B.pit * k; camera.rotation.z += B.roll * k + sb * 0.009 * cr;   // crouched, your weight rolls from hip to hip
+}
 const _hp = new V3();
 let last = performance.now(), fpsAcc = 0, fpsN = 0;
 const clockEl = $("clock"), recEl = $("recDot");
@@ -14751,14 +14783,15 @@ function step(dt) {
   const tr = rec.trauma * rec.trauma;
 
   // camera
-  const bobA = player.bobAmt * (1 - W.aim * 0.75) * 0.6;
+  bmTick(dt);
+  const bobA = player.bobAmt * (1 - W.aim * 0.75) * 0.6 * BM.st;
   camera.position.set(player.pos.x + Math.cos(player.yaw) * Math.sin(player.bob) * 0.022 * bobA, player.pos.y + EYE + Math.abs(Math.sin(player.bob)) * 0.045 * bobA - 0.02 * bobA, player.pos.z - Math.sin(player.yaw) * Math.sin(player.bob) * 0.022 * bobA);
   const shx = (Math.sin(timeNow * 71) + Math.sin(timeNow * 43.7)) * 0.5 * tr * 0.026, shy = (Math.sin(timeNow * 63.3) + Math.sin(timeNow * 37.1)) * 0.5 * tr * 0.026;
   const rEnd = cur.rEnd(W.rEmpty), rEnv = W.reloading ? smooth(W.rT / 0.35) * smooth((rEnd - W.rT) / 0.4) : 0;
   const idle = Math.sin(timeNow * 0.37) * 0.0025 + Math.sin(timeNow * 1.35) * 0.0012;
   camera.rotation.set(player.pitch - rec.camKick * 0.45 + shx - rEnv * 0.07 + idle + vmS.stepPitch, player.yaw + shy + rec.camYaw * 0.3 + rEnv * 0.025 + Math.sin(timeNow * 0.29) * 0.002,
     Math.sin(player.bob) * 0.013 * bobA + rec.camRoll * 0.4 - rEnv * 0.03);
-  camera.position.y += rec.camY * 0.9 + vmS.stepY; kxTick(dt);
+  camera.position.y += rec.camY * 0.9 + vmS.stepY; bmCam(bobA); kxTick(dt);
   { // running in kit: you sink into the run, each stride drops onto the lead foot, the head nods and the shoulders twist with the arms,
     // and everything strapped to you buzzes; after a run your breathing heaves the view for a while
     const rk = smooth(plSprK) * (1 - W.aim) * (state === "play" ? 1 : 0), ph = player.bob, sb = Math.sin(ph);
@@ -14805,8 +14838,8 @@ function step(dt) {
   const a = smooth(W.aim);
   const bw = bobA * (1 - a * 0.45);
   // look inertia: the gun trails behind fast turns
-  const ly = (player.yaw - vmS.lastYaw) / Math.max(dt, 1e-4), lp = (player.pitch - vmS.lastPitch) / Math.max(dt, 1e-4);
-  vmS.lastYaw = player.yaw; vmS.lastPitch = player.pitch;
+  const vYaw = player.yaw + BM.yaw, vPit = player.pitch + BM.lp, ly = (vYaw - vmS.lastYaw) / Math.max(dt, 1e-4), lp = (vPit - vmS.lastPitch) / Math.max(dt, 1e-4);
+  vmS.lastYaw = vYaw; vmS.lastPitch = vPit;
   const lk = 1 - Math.exp(-dt * 7);
   vmS.ly = lerp(vmS.ly, clamp(ly, -8, 8), lk); vmS.lp = lerp(vmS.lp, clamp(lp, -8, 8), lk);
   // movement in camera space
@@ -14814,19 +14847,19 @@ function step(dt) {
   const vRight = player.vel.x * cr - player.vel.z * sr, vFwd = -(player.vel.x * sr + player.vel.z * cr);
   const shotOnRun = timeNow - (W.runShot ?? -9) < 0.55;
   vmS.sprint = lerp(vmS.sprint, state === "play" && W.sprinting && !W.reloading ? (shotOnRun ? 0.15 : 1) : 0, 1 - Math.exp(-dt * (shotOnRun ? 16 : 6)));
-  const sp_ = vmS.sprint * (1 - a), inert = 1 - a * 0.3;
+  const sp_ = vmS.sprint * (1 - a), inert = 1 - a * 0.6;
   const breath = Math.sin(timeNow * 1.35), breath2 = Math.sin(timeNow * 0.71 + 1.3);
   _hp.lerpVectors(cur.hip, cur.ads, a).add(rl.p);
   const sw = cur.sway;
   const drift = 1 - a * 0.25;
   _hp.x += (Math.sin(timeNow * 0.53) + Math.sin(timeNow * 1.17 + 2) * 0.5 + Math.sin(timeNow * 7.3) * 0.08) * 0.0032 * drift;
   _hp.y += (Math.sin(timeNow * 0.61 + 1) + Math.sin(timeNow * 1.43) * 0.5 + Math.sin(timeNow * 8.1 + 3) * 0.08) * 0.0028 * drift + vmS.stepY * 0.35;
-  _hp.x += Math.sin(player.bob) * 0.026 * bw * sw + clamp(vmS.ly * 0.011, -0.05, 0.05) * inert - vRight * 0.008 * inert - lean.v * 0.006;
+  _hp.x += Math.sin(player.bob) * 0.026 * bw * sw + clamp(vmS.ly * 0.011, -0.05, 0.05) * inert + vRight * 0.0045 * inert - lean.v * 0.006;   // it goes the way you go
   _hp.y += -Math.abs(Math.cos(player.bob)) * 0.024 * bw * sw + breath * 0.0018 * (1 - a * 0.15) - clamp(vmS.lp * 0.011, -0.045, 0.045) * inert - 0.02 * sp_;
   _hp.z += vFwd * 0.008 * inert * (1 - 0.85 * sp_);
   _hp.y += 0.01 * sp_; _hp.z -= 0.01 * sp_; _hp.x -= 0.025 * sp_;   // low ready: in close to the chest, still in view (the arms never get left behind)
   // running: arms pump and the hands never settle
-  const rk = vmS.run || 0, rt = timeNow;
+  const rk = vmS.run || 0, rt = player.bob / 9.1;   // the hands jolt with your strides, not on a clock
   const shkX = (Math.sin(rt * 13.1) + Math.sin(rt * 21.7 + 1) * 0.6 + Math.sin(rt * 31.3 + 2) * 0.3) * 0.0035 * rk;
   const shkY = (Math.sin(rt * 11.3 + 3) + Math.sin(rt * 19.9) * 0.6 + Math.sin(rt * 29.1 + 1) * 0.3) * 0.0035 * rk;
   _hp.x += shkX + Math.sin(player.bob) * 0.012 * rk; _hp.y += shkY - Math.abs(Math.cos(player.bob)) * 0.016 * rk;
@@ -14837,14 +14870,14 @@ function step(dt) {
   const bs = bw * (1 - a * 0.55), sbw = Math.sin(player.bob), cbw = Math.cos(player.bob);
   _hp.x += sbw * 0.024 * bs; _hp.y += (-Math.abs(cbw) * 0.02 + Math.sin(player.bob * 2) * 0.004) * bs;
   if (vmS.mx === undefined) Object.assign(vmS, { mx: 0, mvx: 0, mz: 0, mvz: 0 });
-  { const k = 38, c = 2 * Math.sqrt(k) * 0.32, tx = -vRight * 0.0065, tz = vFwd * 0.0055;
+  { const k = 38, c = 2 * Math.sqrt(k) * 0.32, tx = vRight * 0.0058, tz = vFwd * 0.0055;
     vmS.mvx += (k * (tx - vmS.mx) - c * vmS.mvx) * dt; vmS.mvz += (k * (tz - vmS.mz) - c * vmS.mvz) * dt;
     vmS.mx += vmS.mvx * dt; vmS.mz += vmS.mvz * dt; }
-  const mk = 1 - a * 0.6;
+  const mk = 1 - a * 0.72;
   _hp.x += vmS.mx * mk; _hp.z += vmS.mz * mk * (1 - 0.7 * sp_); _hp.y -= Math.abs(vmS.mz) * 0.35 * mk;
-  _w.set(rl.r.x + shkY * 6 - 0.04 * sp_ + breath2 * 0.006 * (1 - a * 0.1) + Math.sin(timeNow * 0.83 + 0.4) * 0.004 * a - clamp(vmS.lp * 0.06, -0.2, 0.2) * inert + Math.cos(player.bob * 2) * 0.02 * bw - 0.05 * sp_,
-    rl.r.y + shkX * 5 - clamp(vmS.ly * 0.06, -0.24, 0.24) * inert + Math.sin(player.bob) * 0.03 * bw + 0.03 * sp_ + sbw * 0.045 * bs - vmS.mx * 1.6 * mk,
-    rl.r.z + sbw * 0.075 * bs + vmS.mx * 3.2 * mk + Math.sin(player.bob) * 0.04 * bw * sw - vRight * 0.045 * inert + clamp(vmS.ly * 0.035, -0.14, 0.14) * inert + 0.04 * sp_ + Math.sin(player.bob) * 0.05 * rk + lth * 0.12);
+  _w.set(rl.r.x + shkY * 6 - 0.04 * sp_ + breath2 * 0.006 * (1 - a * 0.1) + Math.sin(timeNow * 0.83 + 0.4) * 0.004 * a - clamp(vmS.lp * 0.07, -0.21, 0.21) * inert + vmS.mvz * 0.6 * mk + Math.cos(player.bob * 2) * 0.02 * bw - 0.05 * sp_,
+    rl.r.y + shkX * 5 - clamp(vmS.ly * 0.075, -0.27, 0.27) * inert + Math.sin(player.bob) * 0.03 * bw + 0.03 * sp_ + sbw * 0.045 * bs - vmS.mx * 1.6 * mk,
+    rl.r.z + sbw * 0.075 * bs - vmS.mx * 2 * mk - BM.roll * 0.4 * mk + Math.sin(player.bob) * 0.04 * bw * sw - vRight * 0.026 * inert + clamp(vmS.ly * 0.035, -0.14, 0.14) * inert + 0.04 * sp_ + Math.sin(player.bob) * 0.05 * rk + lth * 0.12);
   // the rifles' cant comes off for a reload (the hands need the gun upright) and goes back on after
   const rCant = cur.rifle && W.reloading ? smooth(W.rT / 0.3) * smooth((cur.rEnd(W.rEmpty) - W.rT) / 0.35) : 0, cantK = 1 - 0.9 * rCant;
   _w.x += cur.hipRot.x * (1 - a) + cur.adsRot.x * a; _w.y += cur.hipRot.y * (1 - a) + cur.adsRot.y * a; _w.z += cur.adsRot.z * a;   // rifles held upright at the hip (the owner asked for the cant to come off)
