@@ -760,7 +760,7 @@ const postMat = new THREE.ShaderMaterial({
       // auto exposure: the camera opens up in the dark and stops down in daylight, a beat behind
       float ev = clamp(0.18 / exp2(texture2D(tLum, vec2(0.5)).r), 0.42, uEvMax) * uExpo;
       col *= ev; { vec4 wb = texture2D(tLum, vec2(0.5)); float wt = clamp((wb.g - wb.b) * 0.5, -0.45, 0.45) * 0.6 * uFx; col *= exp2(vec3(-wt, 0.0, wt)); }   // warm-cold only: a lawn must not turn the sky pink
-      float vig = smoothstep(1.25, 0.2, length(cc) * 1.15); if (bc > 0.0) { col *= 1.0 + 0.62 * bw; if (lin < 0.75 && !inP) col *= mix(1.0, mix(0.75, 0.36, bw), bc * (1.0 - uScope)); }
+      float vig = smoothstep(1.25, 0.2, length(cc) * 1.15); if (bc > 0.0) { col *= 1.0 + 0.62 * bw; if (zb < 0.5005 && !inP) col *= mix(1.0, mix(0.8, 0.5, bw), bc * (1.0 - uScope)); }
       col *= mix(1.0, vig, 0.7 * uFx + 0.12);
       col *= 1.0 + uFlash * vec3(0.55, 0.38, 0.2);
       gl_FragColor = vec4(col, 1.0);
@@ -2076,7 +2076,9 @@ const GOB = (() => {
     h.strokeStyle = "#fff"; h.lineCap = "round"; for (let i = 0; i < 3 + v; i++) { let x = C + rnd(-24, 24), y = C + 12; const L = rnd(38, 104), w = rnd(3, 6.5); h.lineWidth = w; h.beginPath(); h.moveTo(x, y); for (let k = 0; k < 6; k++) { x += rnd(-4, 4); y += L / 6; h.lineTo(x, y); } h.stroke(); rag(x, y, w * 0.85, 0.1, 1); }
     const T = new THREE.CanvasTexture(cc); T.colorSpace = THREE.SRGBColorSpace; const Al = new THREE.CanvasTexture(ac); T.anisotropy = Al.anisotropy = 4;
     return new THREE.MeshStandardMaterial({ map: T, color: new THREE.Color().setRGB(1.25, 0.5, 0.5), envMapIntensity: 0.3, alphaMap: Al, transparent: true, depthWrite: false, roughness: 0.3, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }); });
-  return { S, D, pools, drops, soak, drop,
+  // the sky's shine would turn dark blood blue: whatever light it gives back stays red, and tone says how deep
+  const tone = { value: 0.6 }; if (tone.value) for (const m of [sMat, D.material, ...pools.map(q => q.m.material), ...soak]) { const f = m.onBeforeCompile, k = m.customProgramCacheKey(); m.onBeforeCompile = (s, r) => { f.call(m, s, r); s.uniforms.uTone = tone; s.fragmentShader = "uniform float uTone;\n" + s.fragmentShader.replace("#include <opaque_fragment>", "outgoingLight = max(outgoingLight.r, dot(outgoingLight, vec3(0.3333))) * uTone * vec3(1.0, 0.035, 0.05);\n#include <opaque_fragment>"); }; m.customProgramCacheKey = () => (soak.includes(m) ? "bd-soak" : k) + "-red"; }
+  return { S, D, pools, drops, soak, drop, tone,
     get marks() { return S.count; },
     hit(p, d, part, weak) {   // the round goes through: most of it leaves with the round, a little comes back
       if (SAFE) return; if (budT !== timeNow) { budT = timeNow; bud = 60; } const far = camera.position.distanceToSquared(p) > 1600, k = Math.min(bud, weak ? 6 : far ? 10 : part === "head" ? 28 : 22); if (k <= 0) return; bud -= k + 4;
@@ -2087,7 +2089,7 @@ const GOB = (() => {
       for (let i = 0; i < m; i++) { const t = rnd(0, TAU), r = sp * Math.sqrt(Math.random()); H.copy(p).addScaledVector(A, Math.cos(t) * r).addScaledVector(B, Math.sin(t) * r); land({ v: W3.copy(d).multiplyScalar(4), r: rnd(0.0026, 0.0095) }, n, H); } },
     bleed(npc, w, weak) { if (SAFE || w.hm === undefined) return; bleeders.push({ npc, w, t: 0, nx: 0.15, dur: weak ? 2.5 : rnd(6, 9) }); if (bleeders.length > 14) bleeders.shift(); },
     neck(npc) { bleeders.push({ npc, neck: 1, t: 0, nx: 0, dur: 5 }); },
-    pool(x, y, z, size) { const q = pools[pk]; pk = (pk + 1) % NP; q.m.position.set(x, y + 0.002 + pk * 0.00008, z); q.m.rotation.y = rnd(0, TAU); q.m.scale.setScalar(size); q.t = 0; q.g.value = 0; q.on = q.m.visible = true; return q; },
+    pool(x, y, z, size) { const q = pools[pk]; pk = (pk + 1) % NP; q.m.position.set(x, y + 0.002 + pk * 0.00008, z); q.m.rotation.y = rnd(0, TAU); q.m.scale.setScalar(size); q.t = 0; q.g.value = 0; q.on = q.m.visible = true; q.who = null; q.oy = 0.002 + pk * 0.00008; return q; },
     clear() { for (const d of drops) d.on = false; D.count = 0; S.count = 0; sk = 0; runs.length = bleeders.length = 0; for (const q of pools) q.on = q.m.visible = false; },
     update(dt) {
       if (!(dt > 0)) return;
@@ -2106,7 +2108,9 @@ const GOB = (() => {
         d.p.set(x + dx, y + dy, z + dz); const L = d.v.length(); if (L > 1e-3) Q.setFromUnitVectors(zz, W3.copy(d.v).divideScalar(L)); s3.set(d.r * 0.8, d.r * 0.8, d.r * (1 + Math.min(L * 0.5, 3.2))); M.compose(d.p, Q, s3); D.setMatrixAt(n++, M); }
       D.count = n; if (n) D.instanceMatrix.needsUpdate = true;
       for (let i = runs.length - 1; i >= 0; i--) { const r = runs[i]; r.t += dt; const f = 1 - (1 - Math.min(1, r.t / r.dur)) ** 2, L = 0.012 + r.L * f; _hp.copy(r.p); _hp.y -= L * 0.5; put(r.i, _hp, r.n, up, r.w * 5, L * 1.05, 4); if (r.t >= r.dur) runs.splice(i, 1); }
-      for (const q of pools) if (q.on) { q.t += dt; q.g.value = 0.9 * (1 - Math.exp(-q.t / 9)) + 0.06 * Math.min(1, q.t); if (q.t > 60) q.on = false; }
+      for (const q of pools) if (q.on) { const n = q.who;   // it stays under the chest until the body lies still
+        if (n) { if (npcs.indexOf(n) < 0) q.who = null; else { n.get(P.N, _hp); n.get(P.H, _n); _hp.lerp(_n, 0.15); const mv = Math.hypot(_hp.x - q.m.position.x, _hp.z - q.m.position.z); if (mv > 0.12 && q.t < 5) { q.m.position.set(_hp.x, supportAt(_hp.x, _hp.z, 0, _hp.y + 0.05) + q.oy, _hp.z); q.t = Math.min(q.t, 0.4); } if (q.t > 5) q.who = null; } }
+        q.t += dt; q.g.value = 0.9 * (1 - Math.exp(-q.t / 9)) + 0.06 * Math.min(1, q.t); if (q.t > 60) q.on = false; }
     } };
 })();
 { const c0 = bloodSplats.clear.bind(bloodSplats); bloodSplats.clear = () => { c0(); GOB.clear(); }; }
@@ -11485,7 +11489,7 @@ class NPC {
     if (!this.safeDead && !this.alive && !this.pool && this.deadT > 1.5) {
       this.frame(); let px = this.origin.x + this.by.x * 0.2, pz = this.origin.z + this.by.z * 0.2;
       const ws = this.woundList || []; if (ws.length) { const w = ws.reduce((a, b) => b.R > a.R ? b : a); woundWorld(w, _sv); px = _sv.x; pz = _sv.z; }
-      this.get(P.H, _sv); this.pool = GOB.pool(px, supportAt(px, pz, 0, _sv.y + 0.12), pz, rr(1.15, 1.5));
+      this.get(P.H, _sv); this.pool = GOB.pool(px, supportAt(px, pz, 0, _sv.y + 0.12), pz, rr(1.15, 1.5)); this.pool.who = this;
     }
   }
   update(dt) { this.pre(dt); this.post(dt); }
@@ -16139,7 +16143,10 @@ const _bvR = new THREE.Ray(), _bvM = new THREE.Matrix4(), _bva = new V3(), _bvb 
         const pt = _bvp.clone().applyMatrix4(this.matrixWorld), ds = R.ray.origin.distanceTo(pt); if (ds < R.near || ds > R.far) continue;
         hits.push({ distance: ds, point: pt, object: this, faceIndex: T[q], face: { a, b: e, c: f, normal: new V3().subVectors(_bvc, _bvb).cross(_bva.sub(_bvb)).normalize(), materialIndex: 0 } }); } } };
 }
-function render() { gunBusTick();
+const VMD = { gl: renderer.getContext(), mine(o) { while (o && o !== camera) o = o.parent; return !!o; }, wrap(o) { if (o.userData.vmd || !(o.isMesh || o.isSprite || o.isPoints || o.isLine)) return; o.userData.vmd = 1; const b = o.onBeforeRender, a = o.onAfterRender;
+    o.onBeforeRender = function (...q) { b.apply(this, q); this.vmdOn = VMD.mine(this); if (this.vmdOn) VMD.gl.depthRange(0, 0.5); }; o.onAfterRender = function (...q) { if (this.vmdOn) VMD.gl.depthRange(0, 1); a.apply(this, q); }; },
+  tick() { for (const c of camera.children) c.traverseVisible(VMD.wrap); } };
+function render() { gunBusTick(); VMD.tick();
   if (window.__bcRender) { window.__bcRender(renderer); return; }   // test hook: custom inspection renders
   gfxLevelTick();
   if (state === "loadout" && loScene) { postMat.uniforms.uGI.value = postMat.uniforms.uSSR.value = 0; postMat.uniforms.uTime.value = timeNow; postMat.uniforms.uFx.value = fx ? 1 : 0; postMat.uniforms.uBC.value = 0; loRender(); return; }
