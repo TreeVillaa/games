@@ -6973,7 +6973,7 @@ function pvFloor(n, dt) {
   n.y0 = s >= y ? s : Math.max(s, y - 7 * dt);
 }
 // follow a path to (gx, gz, gh); returns the move (m/s) and the heading
-function pvGo(n, gx, gz, gh, speed, dt) {
+function pvGo(n, gx, gz, gh, speed, dt) { if (speed > 2) speed = 2 + (speed - 2) * 0.56;   // a jog in full kit, not a sprint
   const P = n.pv, y = n.y0 || 0;
   const far = !P.goal || Math.hypot(P.goal[0] - gx, P.goal[1] - gz) > 1.5 || Math.abs(P.goal[2] - gh) > 1;
   if ((far || !P.path || timeNow > P.repath) && PVP.budget > 0) { PVP.budget--; P.goal = [gx, gz, gh]; P.path = nvPath(n.pos.x, n.pos.z, y, gx, gz, gh); P.pi = 0; P.repath = timeNow + rr(2.5, 4); P.pullT = 0; }
@@ -7113,7 +7113,7 @@ function pvBrain(n, dt) {
     P.strafeT -= dt;
     if (P.strafeT <= 0) { P.strafe = Math.random() < 0.45 || d > 14 ? 0 : Math.random() < 0.5 ? -1 : 1; P.strafeT = rr(0.9, 2); }
     const cx = Math.cos(a), cz = -Math.sin(a), fx = dx / (d || 1), fz = dz / (d || 1);
-    let sx = cx * P.strafe * 1.7, sz = cz * P.strafe * 1.7;
+    let sx = cx * P.strafe * 1.4, sz = cz * P.strafe * 1.4;
     if (d > 14 && !reloading) n.crT = 0.85;
     // capture: a stand-off over cover doesn't take zones - after a few seconds of it, push for the zone while shooting
     if (!P.cT) P.cT = timeNow;
@@ -7121,8 +7121,8 @@ function pvBrain(n, dt) {
     if (PVP.mode === "cap" && P.zone && P.hp >= 40 && timeNow - P.cT > 4 && Math.hypot(P.zone.x - n.pos.x, P.zone.z - n.pos.z) > P.zone.r - 1.2) {
       const m2 = pvGo(n, P.zone.x, P.zone.z, P.zone.y || 0, 2.8, dt); if (m2 && !m2.done) { sx = sx * 0.35 + m2.mx; sz = sz * 0.35 + m2.mz; push = true; } }
     if (push) {}
-    else if (P.hp < 40 && d < 30) { sx -= fx * 2.2; sz -= fz * 2.2; }
-    else if (d > 26) { sx += fx * 2.6; sz += fz * 2.6; }
+    else if (P.hp < 40 && d < 30) { sx -= fx * 1.8; sz -= fz * 1.8; }
+    else if (d > 26) { sx += fx * 2.1; sz += fz * 2.1; }
     else if (d < 4) { sx -= fx * 1.5; sz -= fz * 1.5; }
     // don't walk off a floor edge or into a wall
     const L = Math.hypot(sx, sz);
@@ -11716,7 +11716,7 @@ class NPC {
     // footsteps nearby: running carries further than walking
     if (!ai.seeing) {
       const sp = Math.hypot(player.vel.x, player.vel.z), d = Math.hypot(player.pos.x - this.pos.x, player.pos.z - this.pos.z);
-      if (sp > 0.6 && d < (sp > 4 ? 9 : 3.2)) {
+      if (sp > 0.6 && d < (sp > 3.3 ? 9 : 3.2)) {
         if (ai.threat) { if (ai.lkpT > 1) { ai.lkp.set(player.pos.x + rr(-1, 1), 0, player.pos.z + rr(-1, 1)); ai.lkpT = 0; ai.search = null; ai.holdT = 0.6; } }
         else if (!ai.curious) ai.curious = { x: player.pos.x, z: player.pos.z, t: rr(2, 3.5) };
       }
@@ -11944,7 +11944,7 @@ class NPC {
   walkPose(dt) {
     const k = this.walkK, L = this.L; this.bobY = 0;
     if (k < 0.01) return;
-    const v = this.walkV, sp = Math.max(Math.hypot(v.x, v.z), 0.05), ux = v.x / sp, uz = v.z / sp, runK = clamp((sp - 1.6) / 3, 0, 1), S = 0.5 + Math.max(0, sp - 1.4) * 0.3;
+    const v = this.walkV, sp = Math.max(Math.hypot(v.x, v.z), 0.05), ux = v.x / sp, uz = v.z / sp, runK = clamp((sp - 1.6) / 2.2, 0, 1), S = 0.5 + Math.max(0, sp - 1.4) * 0.3;
     this.walkU = (this.walkU + dt * sp / (2 * S * Math.max(k, 0.3) * this.s)) % 1;   // stride shrinks with speed, so the planted foot never skates
     const bob = (0.025 + runK * 0.03 + (Math.cos(this.walkU * TAU * 2) * 0.5 + 0.5) * (0.02 + runK * 0.02)) * k; this.bobY = bob;
     for (const i of UPPER) L[i].y -= bob; L[P.LP].y -= bob; L[P.RP].y -= bob;
@@ -14683,7 +14683,7 @@ function step(dt) {
     // a full run with ~15 kg of plates, mags and a rifle: it takes a few strides to get up to speed, and it tires you
     plSprK = clamp(plSprK + (W.sprinting && !life.down ? dt / 0.4 : -dt / 0.25), 0, 1);
     plExert = clamp(plExert + (W.sprinting ? dt * 0.09 : -dt * 0.05), 0, 1);
-    const speed = (life.down ? 3.3 : lerp(3.9 * (1 - 0.1 * Math.abs(mx) / Math.max(1, Math.hypot(mx, my))) * (my > 0.2 ? 0.82 : 1), 6.3, smooth(plSprK))) * (1 - 0.48 * plCrouch) * lerp(1, 0.6, W.aim) * (1 - 0.4 * Math.abs(lean.x)) * (life.down ? 0.55 : 1) * (SHD.k > 0.5 ? 0.82 : 1) * (HURT.stag > 0 ? 0.45 : 1);   // leg wound: a limp, no sprinting
+    const speed = (life.down ? 2.6 : lerp(2.6 * (1 - 0.1 * Math.abs(mx) / Math.max(1, Math.hypot(mx, my))) * (my > 0.2 ? 0.82 : 1), 4.4, smooth(plSprK))) * (1 - 0.48 * plCrouch) * lerp(1, 0.6, W.aim) * (1 - 0.4 * Math.abs(lean.x)) * (life.down ? 0.55 : 1) * (SHD.k > 0.5 ? 0.82 : 1) * (HURT.stag > 0 ? 0.45 : 1);   // leg wound: a limp, no sprinting
     const fx_ = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
     const tvx = (rx * mx - fx_ * my) * speed, tvz = (rz * mx - fz * my) * speed;
     if (!ROY.air) { // the weight carries: pushing off is limited, braking is firmer but never instant, a turn at a run swings wide; little control in the air
@@ -14693,8 +14693,8 @@ function step(dt) {
       const stp = Math.min(dl * (1 - Math.exp(-dt * 13)), amax * dt);
       if (dl > 1e-5) { player.vel.x += dvx / dl * stp; player.vel.z += dvz / dl * stp; }
       // a hard stop out of a run: the last foot plants, the body pitches over it and the rifle swings forward
-      if (!gain && cl > 4.2 && tl < 1.5 && plPlanted === false && !inAir) { plPlanted = true; SFX.step(1.1, 1); SFX.cloth(0.7); vmS.vStepY -= 0.1; vmS.vStepP -= 0.09; vmS.pv.z -= 0.22; vmS.pv.y -= 0.06; vmS.rv.x -= 0.5; }
-      if (cl > 4.6) plPlanted = false; else if (cl < 1) plPlanted = true;
+      if (!gain && cl > 3.3 && tl < 1.2 && plPlanted === false && !inAir) { plPlanted = true; SFX.step(1.1, 1); SFX.cloth(0.7); vmS.vStepY -= 0.1; vmS.vStepP -= 0.09; vmS.pv.z -= 0.22; vmS.pv.y -= 0.06; vmS.rv.x -= 0.5; }
+      if (cl > 3.6) plPlanted = false; else if (cl < 1) plPlanted = true;
     }
     if (ROY.air) ROY.fly(dt, mx, my); else player.pos.addScaledVector(player.vel, dt);
     for (const n of npcs) if (n.alive && n.mode !== "blend" && !n.ally && Math.abs((n.y0 || 0) - player.pos.y) < 1.7 && !opMate(n)) {   // (your partner never blocks you: you brush past each other)
@@ -14713,8 +14713,8 @@ function step(dt) {
     if (!ROY.air) collidePlayer(player.pos, 0.3, dt);
     { const air = Math.abs(player.vy || 0) > 0.01; if (player.wasAir && !air) { SFX.step && SFX.step(0.8); SFX.cloth(0.4); vmS.pv.y -= 0.09; rec.vKick += 0.6; } player.wasAir = air; }
     const sp = Math.hypot(player.vel.x, player.vel.z);
-    player.bob += Math.PI * (1.55 + 0.23 * sp) * dt * clamp(sp / 0.6, 0, 1);   // cadence: ~2.4 steps/s walking, ~3 at a full run
-    player.bobAmt = lerp(player.bobAmt, clamp(sp / 3.9, 0, 1.15), Math.min(1, dt * 9));
+    player.bob += Math.PI * (1.5 + 0.32 * sp) * dt * clamp(sp / 0.6, 0, 1);   // cadence: ~2.4 steps/s walking, ~3 at a full run
+    player.bobAmt = lerp(player.bobAmt, clamp(sp / 2.7, 0, 1.15), Math.min(1, dt * 9));
     // aim
     W.holK = clamp(W.holK + (W.holstered ? dt / (cur.holT || 0.38) : -dt / (cur.drawT || 0.38)), 0, 1);
     GR.aimIn = !!(W.aimHeld || W.aimToggle || gp.aim);
