@@ -12568,7 +12568,7 @@ function fire(auto) {
   // world-space effects
   camera.updateMatrixWorld(true);
   muzzleWorld(_mz);
-  camera.getWorldDirection(_d);
+  boreDir(_d);
   flashLight.position.copy(_mz).addScaledVector(_d, 0.95); if (segBlocked(_mz, flashLight.position)) flashLight.position.copy(_mz).addScaledVector(_d, 0.12); else flashLight.position.y += rr(0.05, 0.16); flashLight.position.x += rr(-0.06, 0.06); flashLight.intensity = KX.lI; kxMuzzle(_mz, _d);
   if (cur.pump) W.pump = { t: -0.16, hull: true };   // rack it: the hull comes out on the way back
   if (cur.bolt) W.boltT = 0;
@@ -12588,7 +12588,7 @@ function fire(auto) {
   W.bloom = Math.min(cur.bloomMax, W.bloom + cur.bloomAdd);
   const spread = lerp(cur.spread * (attLaserOn() ? 0.6 : 1), cur.adsSpread ?? 0.0012, W.aim) + W.bloom + Math.min(player.vel.length() * 0.002, 0.01) + (vmS.run || 0) * 0.055;
   const meshes = []; for (const n of npcs) n.root.traverse(o => { if (o.isMesh && o.userData.npc && !o.userData.decal) meshes.push(o); });
-  const aimD = camera.getWorldDirection(new V3()).add(_v.set(rr(-1, 1), rr(-1, 1), rr(-1, 1)).multiplyScalar(spread)).normalize();
+  const aimD = boreDir(new V3()).add(_v.set(rr(-1, 1), rr(-1, 1), rr(-1, 1)).multiplyScalar(spread)).normalize();
   for (let pel = 0; pel < (cur.pellets || 1); pel++) {
   camera.getWorldPosition(_o); _d.copy(aimD);
   if (cur.pellets) { const a = rr(0, TAU), r = cur.pelletSpread * Math.sqrt(Math.random()); _x.set(1, 0, 0).applyQuaternion(camera.quaternion); _pv.set(0, 1, 0).applyQuaternion(camera.quaternion); _d.addScaledVector(_x, Math.cos(a) * r).addScaledVector(_pv, Math.sin(a) * r).normalize(); }
@@ -14041,7 +14041,7 @@ const AK_SHOULDER = { Right: new V3(0.16, -0.2, 0.02), Left: new V3(-0.15, -0.19
 function updateAKArms(dt) {
   akArms.pose("Idle", 0); akArms.update(0, false);
   camera.updateMatrixWorld(true);
-  for (const sd of ["Right", "Left"]) { const b = AN[sd + "Arm"]; b.position.copy(b.parent.worldToLocal(vm.localToWorld(AK_SHOULDER[sd].clone()))); }
+  for (const sd of ["Right", "Left"]) { const b = AN[sd + "Arm"]; b.position.copy(b.parent.worldToLocal(vm.localToWorld(AK_SHOULDER[sd].clone().add(_v.set(0.0, -0.22, 0.2).multiplyScalar(sd === "Left" ? clamp(-vmS.r.y * 4, 0, 1) * (1 - W.aim) * (W.reloading ? 0 : 1) : 0))))); }
   const GW = ak.gun.matrixWorld;
   // right hand on the pistol grip; trigger finger squeezes on each shot
   const rm = _ikm.multiplyMatrices(GW, new THREE.Matrix4().makeTranslation(cur.rhOff.x, cur.rhOff.y, cur.rhOff.z).multiply(AKA.RH)), rp = new V3(), rq = new THREE.Quaternion(); rm.decompose(rp, rq, _ikc);
@@ -14062,6 +14062,8 @@ function updateAKArms(dt) {
   if (b < 1) { lpG.lerpVectors(AKA.prevP, lpG, b); lqG.slerpQuaternions(AKA.prevQ, lqG, b); }
   AKA.curP.copy(lpG); AKA.curQ.copy(lqG);
   lp.copy(lpG).applyMatrix4(GW); lq.setFromRotationMatrix(GW).multiply(lqG);
+  { const A = AN.LeftArm, F = AN.LeftForeArm, H = AN.LeftHand, q0 = AKA.f0 || (AKA.f0 = F.position.clone()); F.position.copy(q0);   // out of reach: the sleeve gives a little, so its end never lifts into view
+    if (!W.sw && !W.reloading && vmS.r.y < 0) { A.updateWorldMatrix(true, false); const ws = A.getWorldScale(_ikc).x, l1 = q0.length() * ws, l2 = H.position.length() * ws * F.scale.x, d = lp.distanceTo(_v.setFromMatrixPosition(A.matrixWorld)), o = d - (l1 + l2) * 0.985; if (o > 0) F.position.multiplyScalar(1 + Math.min(o / l1, 0.9)); } }
   solveArm("Left", lp, lq, new V3(-0.5, -1, 0.1).transformDirection(GW));
   for (const [bn, q0] of AKA.LF) { const w = clamp(q0.w, -1, 1), ang = 2 * Math.acos(w), sn = Math.sqrt(1 - w * w) || 1; bn.quaternion.setFromAxisAngle(_ika.set(q0.x / sn, q0.y / sn, q0.z / sn), ang * k * (grip === "guard" ? (/Pinky/.test(bn.name) ? 0.68 : /Ring/.test(bn.name) ? 0.85 : 1) : 1)); }
 }
@@ -14671,6 +14673,10 @@ function bmCam(bobA) {
   camera.position.x += (c * B.side - s * B.fwd) * k + c * sb * 0.012 * cr; camera.position.z += (-s * B.side - c * B.fwd) * k - s * sb * 0.012 * cr; camera.position.y += B.dip * k;
   camera.rotation.y += B.yaw + sb * 0.0045 * bobA * k; camera.rotation.x += B.lp + B.pit * k; camera.rotation.z += B.roll * k + sb * 0.009 * cr;   // crouched, your weight rolls from hip to hip
 }
+const BR = { x: 0, y: 0, vx: 0, vy: 0, e: new THREE.Euler(0, 0, 0, "YXZ"), q: new THREE.Quaternion(), k: 1, o: new V3(), d: new V3(), p: new V3() };
+function boreTick(dt, tx, ty, kp, cp) { const n = Math.max(1, Math.ceil(dt / 0.02)), h = dt / n; for (let i = 0; i < n; i++) { BR.vx += (kp * (tx - BR.x) - cp * BR.vx) * h; BR.vy += (kp * (ty - BR.y) - cp * BR.vy) * h; BR.x += BR.vx * h; BR.y += BR.vy * h; }
+  BR.k += (((W.reloading || W.sw || W.sprinting || (vmS.wall || 0) > 0.25) ? 0 : 1) - BR.k) * Math.min(1, dt * 10); }
+function boreDir(out) { const h = 1 - smooth(W.aim); return out.set(0, 0, -1).applyEuler(BR.e.set(clamp(BR.x, -0.4, 0.4) * h, clamp(BR.y, -0.5, 0.5) * h, 0)).applyQuaternion(camera.getWorldQuaternion(BR.q)).normalize(); }   // sights up: dead on them
 const _hp = new V3();
 let last = performance.now(), fpsAcc = 0, fpsN = 0;
 const clockEl = $("clock"), recEl = $("recDot");
@@ -14847,15 +14853,15 @@ function step(dt) {
   const vRight = player.vel.x * cr - player.vel.z * sr, vFwd = -(player.vel.x * sr + player.vel.z * cr);
   const shotOnRun = timeNow - (W.runShot ?? -9) < 0.55;
   vmS.sprint = lerp(vmS.sprint, state === "play" && W.sprinting && !W.reloading ? (shotOnRun ? 0.15 : 1) : 0, 1 - Math.exp(-dt * (shotOnRun ? 16 : 6)));
-  const sp_ = vmS.sprint * (1 - a), inert = 1 - a * 0.6;
+  const sp_ = vmS.sprint * (1 - a), inert = 1 - a * 0.6, lead = 1 - a * 0.92;
   const breath = Math.sin(timeNow * 1.35), breath2 = Math.sin(timeNow * 0.71 + 1.3);
   _hp.lerpVectors(cur.hip, cur.ads, a).add(rl.p);
   const sw = cur.sway;
   const drift = 1 - a * 0.25;
   _hp.x += (Math.sin(timeNow * 0.53) + Math.sin(timeNow * 1.17 + 2) * 0.5 + Math.sin(timeNow * 7.3) * 0.08) * 0.0032 * drift;
   _hp.y += (Math.sin(timeNow * 0.61 + 1) + Math.sin(timeNow * 1.43) * 0.5 + Math.sin(timeNow * 8.1 + 3) * 0.08) * 0.0028 * drift + vmS.stepY * 0.35;
-  _hp.x += Math.sin(player.bob) * 0.026 * bw * sw + clamp(vmS.ly * 0.011, -0.05, 0.05) * inert + vRight * 0.0045 * inert - lean.v * 0.006;   // it goes the way you go
-  _hp.y += -Math.abs(Math.cos(player.bob)) * 0.024 * bw * sw + breath * 0.0018 * (1 - a * 0.15) - clamp(vmS.lp * 0.011, -0.045, 0.045) * inert - 0.02 * sp_;
+  _hp.x += Math.sin(player.bob) * 0.026 * bw * sw - Math.tanh(vmS.ly * 0.5) * (cur.rifle && vmS.ly > 0 ? 0.085 : 0.06) * lead + vRight * 0.0045 * inert - lean.v * 0.006;   // it goes the way you go
+  _hp.y += -Math.abs(Math.cos(player.bob)) * 0.024 * bw * sw + breath * 0.0018 * (1 - a * 0.15) + Math.tanh(vmS.lp * 0.5) * 0.03 * lead - 0.02 * sp_;
   _hp.z += vFwd * 0.008 * inert * (1 - 0.85 * sp_);
   _hp.y += 0.01 * sp_; _hp.z -= 0.01 * sp_; _hp.x -= 0.025 * sp_;   // low ready: in close to the chest, still in view (the arms never get left behind)
   // running: arms pump and the hands never settle
@@ -14875,9 +14881,9 @@ function step(dt) {
     vmS.mx += vmS.mvx * dt; vmS.mz += vmS.mvz * dt; }
   const mk = 1 - a * 0.72;
   _hp.x += vmS.mx * mk; _hp.z += vmS.mz * mk * (1 - 0.7 * sp_); _hp.y -= Math.abs(vmS.mz) * 0.35 * mk;
-  _w.set(rl.r.x + shkY * 6 - 0.04 * sp_ + breath2 * 0.006 * (1 - a * 0.1) + Math.sin(timeNow * 0.83 + 0.4) * 0.004 * a - clamp(vmS.lp * 0.07, -0.21, 0.21) * inert + vmS.mvz * 0.6 * mk + Math.cos(player.bob * 2) * 0.02 * bw - 0.05 * sp_,
-    rl.r.y + shkX * 5 - clamp(vmS.ly * 0.075, -0.27, 0.27) * inert + Math.sin(player.bob) * 0.03 * bw + 0.03 * sp_ + sbw * 0.045 * bs - vmS.mx * 1.6 * mk,
-    rl.r.z + sbw * 0.075 * bs - vmS.mx * 2 * mk - BM.roll * 0.4 * mk + Math.sin(player.bob) * 0.04 * bw * sw - vRight * 0.026 * inert + clamp(vmS.ly * 0.035, -0.14, 0.14) * inert + 0.04 * sp_ + Math.sin(player.bob) * 0.05 * rk + lth * 0.12);
+  _w.set(rl.r.x + shkY * 6 - 0.04 * sp_ + breath2 * 0.006 * (1 - a * 0.1) + Math.sin(timeNow * 0.83 + 0.4) * 0.004 * a + Math.tanh(vmS.lp * 0.5) * 0.2 * lead + vmS.mvz * 0.6 * mk + Math.cos(player.bob * 2) * 0.02 * bw - 0.05 * sp_,
+    rl.r.y + shkX * 5 + Math.tanh(vmS.ly * 0.5) * (cur.rifle ? (vmS.ly > 0 ? 0.38 : 0.3) : 0.32) * lead + Math.sin(player.bob) * 0.03 * bw + 0.03 * sp_ + sbw * 0.045 * bs - vmS.mx * 1.6 * mk,
+    rl.r.z + sbw * 0.075 * bs - vmS.mx * 2 * mk - BM.roll * 0.4 * mk + Math.sin(player.bob) * 0.04 * bw * sw - vRight * 0.026 * inert + Math.tanh(vmS.ly * 0.5) * 0.17 * lead + 0.04 * sp_ + Math.sin(player.bob) * 0.05 * rk + lth * 0.12);
   // the rifles' cant comes off for a reload (the hands need the gun upright) and goes back on after
   const rCant = cur.rifle && W.reloading ? smooth(W.rT / 0.3) * smooth((cur.rEnd(W.rEmpty) - W.rT) / 0.35) : 0, cantK = 1 - 0.9 * rCant;
   _w.x += cur.hipRot.x * (1 - a) + cur.adsRot.x * a; _w.y += cur.hipRot.y * (1 - a) + cur.adsRot.y * a; _w.z += cur.adsRot.z * a;   // rifles held upright at the hip (the owner asked for the cant to come off)
@@ -14904,6 +14910,8 @@ function step(dt) {
   // second-order follow: a little overshoot and settle instead of rigid motion
   // loose: during a reload or a switch the gun is only loosely held, so it swings and overshoots
   const kp = W.reloading ? 175 : W.sw ? 160 : lerp(150, 120, a), cp = 2 * Math.sqrt(kp) * (W.reloading ? 0.42 : lerp(0.56, 0.5, a));
+  boreTick(dt, Math.tanh(vmS.lp * 0.5) * 0.2 * lead + vmS.mvz * 0.6 * mk + Math.cos(player.bob * 2) * 0.02 * bw,
+    Math.tanh(vmS.ly * 0.5) * (cur.rifle ? (vmS.ly > 0 ? 0.38 : 0.3) : 0.32) * lead + Math.sin(player.bob) * 0.03 * bw + sbw * 0.045 * bs - vmS.mx * 1.6 * mk, kp, cp);
   for (const [x, v, tgt] of [[vmS.p, vmS.pv, _hp], [vmS.r, vmS.rv, _w]]) {
     v.x += (kp * (tgt.x - x.x) - cp * v.x) * dt; v.y += (kp * (tgt.y - x.y) - cp * v.y) * dt; v.z += (kp * (tgt.z - x.z) - cp * v.z) * dt;
     x.addScaledVector(v, dt);
@@ -15527,6 +15535,7 @@ function attTick() {
   if (ls) {
     if ((ATT.npcT -= dt) <= 0) { ATT.npcT = 0.1; attNpcPts = []; for (const n of npcs) { if (!n.p || n.gone) continue; for (let i = 0; i < NP; i++) attNpcPts.push({ x: n.p[i * 3], y: n.p[i * 3 + 1], z: n.p[i * 3 + 2], r: i < 3 ? 0.17 : 0.11 }); } }
     G.localToWorld(_atA.copy(A.laser.p));
+    if (BR.k > 0.01) { camera.getWorldPosition(BR.o); boreDir(BR.d); BR.p.copy(BR.o).addScaledVector(BR.d, Math.max(1.5, attLaserHit(BR.o, BR.d, 60))).sub(_atA).normalize(); _atF.lerp(BR.p, BR.k).normalize(); }   // the dot sits where the round will land
     const t = attLaserHit(_atA, _atF, 150), col = A.laser.green ? 0x30ff40 : 0xff2414;
     _atB.copy(_atA).addScaledVector(_atF, t - 0.012);
     camera.getWorldPosition(_atE); const dc = _atE.distanceTo(_atB);
