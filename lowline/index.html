@@ -624,14 +624,14 @@ scene.add(camera);
 const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
 rt.depthTexture = new THREE.DepthTexture(4, 4);
 const postMat = new THREE.ShaderMaterial({
-  uniforms: { uBC: { value: 0 }, uBCW: { value: 0 }, uHzK: { value: 0.007 }, tGI: { value: null }, uGI: { value: 0 }, uSSR: { value: 0 }, tLum: { value: null }, tBloom: { value: null }, uBloom: { value: 1 }, uDR: { value: new THREE.Matrix3() }, uTanH: { value: new THREE.Vector2(1, 1) }, uMB: { value: 0 }, uGain: { value: 1 }, uExpo: { value: 1 }, uEvMax: { value: 5.5 }, uOps: { value: 0 },
+  uniforms: { uPip: { value: new THREE.Vector4() }, uPipO: { value: new THREE.Vector2() }, uDot: { value: new THREE.Vector4() }, uDotC: { value: new THREE.Vector3(1, 0.1, 0.05) }, tPip: { value: null }, tPipZ: { value: null }, tPipR: { value: null }, uBC: { value: 0 }, uBCW: { value: 0 }, uHzK: { value: 0.007 }, tGI: { value: null }, uGI: { value: 0 }, uSSR: { value: 0 }, tLum: { value: null }, tBloom: { value: null }, uBloom: { value: 1 }, uDR: { value: new THREE.Matrix3() }, uTanH: { value: new THREE.Vector2(1, 1) }, uMB: { value: 0 }, uGain: { value: 1 }, uExpo: { value: 1 }, uEvMax: { value: 5.5 }, uOps: { value: 0 },
     uGl: { value: 0 }, uBang: { value: 0 }, uGhost: { value: 0 }, tGhost: { value: null }, uAO: { value: 1 }, uCamW: { value: new THREE.Matrix4() }, uSunUV: { value: new THREE.Vector2() }, uSunK: { value: 0 }, uSunW: { value: new THREE.Vector3(0, 1, 0) }, uFogC: { value: new THREE.Color() }, uMist: { value: 0.02 }, uFL: { value: 0 }, uFLd: { value: new THREE.Vector3(0.01, -0.012, -1).normalize() },
     tDiffuse: { value: rt.texture }, uScope: { value: 0 }, uScR: { value: 0.46 }, uScOut: { value: 0.28 }, uScOff: { value: new THREE.Vector2() }, uScFade: { value: 0 }, uTime: { value: 0 }, uFx: { value: 1 }, uAspect: { value: 1 }, uK: { value: 0.2 }, uFaces: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uFaceN: { value: 0 }, uFaceD: { value: new Array(8).fill(0) }, uFaceW: { value: new Array(8).fill(0) }, tDepth: { value: rt.depthTexture }, uNear: { value: 0.02 }, uFar: { value: 1600 }, uFlash: { value: 0 }, uTexel: { value: new THREE.Vector2(1e-3, 1e-3) } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
   fragmentShader: `
     uniform sampler2D tGI; uniform float uGI, uSSR; uniform sampler2D tGhost; uniform float uGl, uBang, uGhost, uAO, uSunK, uMist, uFL; uniform mat4 uCamW; uniform vec2 uSunUV; uniform vec3 uSunW, uFogC, uFLd;
     uniform sampler2D tLum, tBloom; uniform float uBloom, uMB, uGain, uExpo, uEvMax, uOps; uniform mat3 uDR; uniform vec2 uTanH;
-    uniform float uBC, uBCW, uHzK; uniform float uScope, uScR, uScFade, uScOut; uniform vec2 uScOff;
+    uniform float uBC, uBCW, uHzK; uniform vec4 uPip; uniform vec4 uDot; uniform vec3 uDotC; uniform vec2 uPipO; uniform sampler2D tPip, tPipZ, tPipR; uniform float uScope, uScR, uScFade, uScOut; uniform vec2 uScOff;
     uniform sampler2D tDiffuse; uniform float uTime, uFx, uAspect, uK; uniform vec4 uFaces[8]; uniform int uFaceN; uniform float uFaceD[8]; uniform float uFaceW[8]; uniform sampler2D tDepth; uniform float uNear, uFar, uFlash; uniform vec2 uTexel; varying vec2 vUv;
     float rand(vec2 co){ vec3 p3 = fract(vec3(co.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }   // sin-free hash: no moire rings
     float LZ(vec2 u) { return uNear * uFar / (uFar - texture2D(tDepth, u).x * (uFar - uNear)); }
@@ -660,6 +660,8 @@ const postMat = new THREE.ShaderMaterial({
       // x,y = band centre uv; z,w = half-axis from the nose up to the eyes (aspect-corrected, y units); uFaceW = half width
       vec2 suv = 0.5 + d;
       float zb = texture2D(tDepth, suv).x;
+      vec2 pq = (suv - uPip.xy) * vec2(uAspect, 1.0) / max(uPip.z, 1e-5); float pr = length(pq); bool inP = uPip.w > 0.0 && pr < 1.0;   // inside a magnified sight's glass
+      if (inP) { pq *= 1.0 + 0.05 * pr * pr - 0.05; zb = texture2D(tPipZ, pq * 0.5 + 0.5).x; }
       float lin = uNear * uFar / (uFar - zb * (uFar - uNear));
       float fm = 0.0, fr = 0.0;
       for (int i = 0; i < 8; i++) {
@@ -674,16 +676,18 @@ const postMat = new THREE.ShaderMaterial({
       col.r = texture2D(tDiffuse, 0.5 + d * (1.0 + ca)).r;
       col.g = texture2D(tDiffuse, 0.5 + d).g;
       col.b = texture2D(tDiffuse, 0.5 + d * (1.0 - ca)).b;
+      if (inP) { vec2 pu = pq * 0.5, pc = pu * 0.012 * smoothstep(0.5, 1.0, pr); col = vec3(texture2D(tPip, 0.5 + pu + pc).r, texture2D(tPip, 0.5 + pu).g, texture2D(tPip, 0.5 + pu - pc).b) * 0.85; }
       // light unsharp mask: wins back the crispness lost to the lens resample (and to any resolution scaling)
       vec2 sp = 0.5 + d;
       vec3 nb = texture2D(tDiffuse, sp + vec2(uTexel.x, 0.0)).rgb + texture2D(tDiffuse, sp - vec2(uTexel.x, 0.0)).rgb
               + texture2D(tDiffuse, sp + vec2(0.0, uTexel.y)).rgb + texture2D(tDiffuse, sp - vec2(0.0, uTexel.y)).rgb;
+      if (inP) nb = col * 4.0;
       float shK = 0.45 * (1.0 - smoothstep(10.0, 35.0, lin)); vec3 nbA = nb * 0.25;
       float edg = abs(dot(col - nbA, vec3(0.299, 0.587, 0.114))) / (dot(nbA, vec3(0.299, 0.587, 0.114)) + 0.05);
       col = mix(max(col + (col - nbA) * shK, 0.0), mix(col, nbA, 0.6), smoothstep(14.0, 45.0, lin) * smoothstep(0.04, 0.35, edg));
       // camera motion blur: where this pixel's view ray was a moment ago (the turn of the camera over the shutter time);
       // the gun and hands move with the camera, so they stay sharp
-      if (uMB > 0.0 && lin > 0.75) {
+      if (uMB > 0.0 && lin > 0.75 && !inP) {
         vec3 vr = vec3((sp.x * 2.0 - 1.0) * uTanH.x, (sp.y * 2.0 - 1.0) * uTanH.y, -1.0), pr = uDR * vr;
         vec2 pv = vec2(pr.x / (-pr.z * uTanH.x), pr.y / (-pr.z * uTanH.y)) * 0.5 + 0.5, vel = (sp - pv) * uMB;
         float vl = length(vel); if (vl > 0.06) vel *= 0.06 / vl;
@@ -698,7 +702,7 @@ const postMat = new THREE.ShaderMaterial({
 
       // ---- ambient occlusion (screen space, from depth): corners, wall feet, under things. Each sample is compared with
       // where the local surface plane says it should be, so open floors and walls don't darken themselves.
-      if (zb < 0.99999 && lin > 0.75) {
+      if (zb < 0.99999 && lin > 0.75 && !inP) {
         if (uGI > 0.0) { vec4 gi = texture2D(tGI, sp); float mx = max(max(col.r, col.g), col.b); vec3 alb = (col + 0.02 * mx) / (mx * 1.02 + 1e-4);
           col = col * mix(1.0, gi.a, uGI) + gi.rgb * alb * uGI * 0.95; }
         float rf = 1.0 - texture2D(tDiffuse, sp).a;
@@ -735,7 +739,7 @@ const postMat = new THREE.ShaderMaterial({
         }
       }
       float bc = uBC, bw = uBC * uBCW;
-      if (bw > 0.0) { bool isS = zb >= 0.99999; float hz = isS ? 1.0 : 1.0 - exp(-max(lin - 5.0, 0.0) * uHzK); col = mix(col, vec3(0.8, 0.93, 1.0) * exp2(texture2D(tLum, vec2(0.5)).r) * (isS ? 16.0 : 4.2), hz * bw); }   // pale haze; the sky clips white
+      if (bw > 0.0) { bool isS = zb >= 0.99999; float hz = isS ? 1.0 : 1.0 - exp(-max(lin - 5.0, 0.0) * uHzK); if (inP && !isS) hz *= 0.4; col = mix(col, vec3(0.8, 0.93, 1.0) * exp2(texture2D(tLum, vec2(0.5)).r) * (isS ? 16.0 : 4.2), hz * bw); }   // pale haze; the sky clips white
       if (fm > 0.0) {
         // coarse soft blocks + wide blur: reads clearly as a censor, not as a smooth face
         vec2 qs = (suv - 0.5) * vec2(uAspect, 1.0), bs = vec2(fr * 0.6);
@@ -752,11 +756,11 @@ const postMat = new THREE.ShaderMaterial({
         for (int i = 0; i < 8; i++) { float an = float(i) * 0.785 + 0.3; bo += texture2D(tDiffuse, vUv + vec2(cos(an) / uAspect, sin(an)) * 0.04).rgb; }
         col = mix(col, bo / 8.0 * uScOut, uScope * smoothstep(0.97, 1.0, scr)); }
       // bright light blooms in the cheap lens (and the sky clips white) - from the quarter-res glow pass
-      col += texture2D(tBloom, sp).rgb * 0.16 * uBloom * (1.0 + 1.5 * bw) * mix(vec3(1.0), vec3(0.8, 0.96, 1.1), bw);
+      col += texture2D(tBloom, sp).rgb * 0.16 * uBloom * (1.0 + 1.5 * bw) * (inP ? 0.3 : 1.0) * mix(vec3(1.0), vec3(0.8, 0.96, 1.1), bw);
       // auto exposure: the camera opens up in the dark and stops down in daylight, a beat behind
       float ev = clamp(0.18 / exp2(texture2D(tLum, vec2(0.5)).r), 0.42, uEvMax) * uExpo;
       col *= ev; { vec4 wb = texture2D(tLum, vec2(0.5)); float wt = clamp((wb.g - wb.b) * 0.5, -0.45, 0.45) * 0.6 * uFx; col *= exp2(vec3(-wt, 0.0, wt)); }   // warm-cold only: a lawn must not turn the sky pink
-      float vig = smoothstep(1.25, 0.2, length(cc) * 1.15); if (bc > 0.0) { col *= 1.0 + 0.62 * bw; if (lin < 0.75) col *= mix(1.0, mix(0.75, 0.36, bw), bc * (1.0 - uScope)); }
+      float vig = smoothstep(1.25, 0.2, length(cc) * 1.15); if (bc > 0.0) { col *= 1.0 + 0.62 * bw; if (lin < 0.75 && !inP) col *= mix(1.0, mix(0.75, 0.36, bw), bc * (1.0 - uScope)); }
       col *= mix(1.0, vig, 0.7 * uFx + 0.12);
       col *= 1.0 + uFlash * vec3(0.55, 0.38, 0.2);
       gl_FragColor = vec4(col, 1.0);
@@ -789,9 +793,12 @@ const postMat = new THREE.ShaderMaterial({
       { vec3 g3 = clamp(gl_FragColor.rgb, 0.0, 1.0); gl_FragColor.rgb = mix(gl_FragColor.rgb, g3 * g3 * (3.0 - 2.0 * g3), 0.2); }   // a little more contrast, blacks a touch deeper
       if (uOps > 0.0) { vec3 o3 = clamp(gl_FragColor.rgb, 0.0, 1.0); float ol = dot(o3, vec3(0.299, 0.587, 0.114));
         o3 = mix(o3, vec3(ol), 0.5); o3 *= mix(vec3(0.9, 0.99, 1.05), vec3(1.01, 1.0, 0.95), smoothstep(0.08, 0.7, ol)); o3 = max(o3 - 0.012, 0.0); o3 *= 1.0 - 0.38 * smoothstep(0.35, 1.0, length(vUv - 0.5) * 1.35); gl_FragColor.rgb = mix(gl_FragColor.rgb, o3 / (1.0 + 0.16 * o3), uOps); }
-      if (bc > 0.0) { vec3 o = clamp(gl_FragColor.rgb, 0.0, 1.0); float l = dot(o, vec3(0.299, 0.587, 0.114)); o = mix(o, vec3(l), 0.55);
-        o *= mix(vec3(0.74, 0.95, 1.16), vec3(0.97, 1.0, 1.03), smoothstep(0.35, 0.95, l)); o = mix(o, o * o * (3.0 - 2.0 * o), 0.3 * bw); o = o * 0.985 + vec3(0.006, 0.012, 0.019) * bw;
+      if (bc > 0.0) { vec3 o = clamp(gl_FragColor.rgb, 0.0, 1.0); float l = dot(o, vec3(0.299, 0.587, 0.114)); float em = smoothstep(0.3, 0.6, max(o.r - max(o.g, o.b), o.g - max(o.r, o.b))); o = mix(o, vec3(l), 0.55 * (1.0 - em));   // lit reticles keep their colour
+        o *= mix(mix(vec3(0.74, 0.95, 1.16), vec3(0.97, 1.0, 1.03), smoothstep(0.35, 0.95, l)), vec3(1.0), em); o = mix(o, o * o * (3.0 - 2.0 * o), 0.3 * bw); o = o * 0.985 + vec3(0.006, 0.012, 0.019) * bw;
         o = mix(o, vec3(1.0), smoothstep(0.86, 1.05, l) * 0.5 * bw); gl_FragColor.rgb = mix(gl_FragColor.rgb, o, bc); }
+      if (inP) { vec4 rc = texture2D(tPipR, pq * 0.5 + 0.5); gl_FragColor.rgb = gl_FragColor.rgb * (1.0 - rc.a) + rc.rgb;   // the etched reticle, then the shadow at the edge of the glass
+        gl_FragColor.rgb *= (1.0 - smoothstep(0.955, 1.0, pr)) * (1.0 - 0.96 * smoothstep(0.82, 1.06, length(pq - uPipO))) * uPip.w; }
+      if (uDot.w > 0.0) { vec2 dq = (suv - uDot.xy) * vec2(uAspect, 1.0) / uDot.z; float dl = length(dq); if (dl < 3.0) { float da = dl < 0.5 ? texture2D(tPipR, dq + 0.5).a : 0.0; gl_FragColor.rgb = mix(gl_FragColor.rgb, uDotC, clamp(da * 1.5, 0.0, 1.0) * uDot.w) + uDotC * 0.10 * uDot.w * exp(-dl * dl * 3.0); } }
       // flashbang: the sensor (and your eyes) white out, then the last thing you saw stays burnt in, fading
       if (uGl > 0.0) { float gt = mod(floor(uTime * 30.0), 991.0), gs = rand(floor(vUv * vec2(420.0, 240.0)) + gt); gl_FragColor.rgb *= 1.0 - (0.05 + 0.18 * uGl) * step(0.5, fract(vUv.y * 150.0)) * min(1.0, uGl * 12.0);
         gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(gs), clamp(uGl * uGl * 0.55 + step(rand(vec2(floor(vUv.y * 70.0), gt)), uGl * 0.09) * 0.5, 0.0, 0.9)); }
@@ -12427,7 +12434,7 @@ const EYE = 1.68;
 const W = { holstered: true, holK: 1, cap: 17, mag: 17, slideLocked: false, reloading: false, rT: 0, rEmpty: false, magDropped: false, magShown: false, inserted: false, released: false,
   last: -1, aim: 0, aimHeld: false, aimToggle: false, slideT: 1, flashT: 1, wisp: 0, wispT: 0, trigT: 1,
   trigHeld: false, padTrig: false, burst: 0, bloom: 0, sw: null, rack: -1, boltT: -1, scoped: false };
-function scopeSens() { return cur && cur.scope ? lerp(1, 0.25 * clamp(cur.zoom / 0.18, 0.4, 1.6), W.aim) : cur && cur.zoom < 0.8 ? lerp(1, Math.max(0.3, cur.zoom * 1.05), W.aim) : 1; }   // slower look through a scope (or a magnified sight)   // slower look through a scope
+function scopeSens() { { const A = cur && ATT.cfg[cur.id], m = A && A.opt && A.opt.pip; if (m) return lerp(1, clamp(1.25 / m, 0.3, 0.8), W.aim); } return cur && cur.scope ? lerp(1, 0.25 * clamp(cur.zoom / 0.18, 0.4, 1.6), W.aim) : cur && cur.zoom < 0.8 ? lerp(1, Math.max(0.3, cur.zoom * 1.05), W.aim) : 1; }   // slower look through a scope (or a magnified sight)   // slower look through a scope
 const lean = { x: 0, v: 0, last: 0 }; let touchLean = 0;
 let sprintLatch = false, sprintIdle = 0, sprintArmed = 0, sprintRan = false;
 function setSprintLatch(v) { if (!v) { if (W.runLock) W.runOff = true; W.runLock = false; } stickBase.classList.toggle("lock", !!(v && W.runLock)); sprintLatch = v; sprintArmed = 0; sprintIdle = 0; sprintRan = false; const el = document.getElementById("tSprint"); if (el) el.classList.toggle("on", v); }
@@ -15444,7 +15451,7 @@ function attDisk(r, mat, x, y, z, par, back) { const g = new THREE.CircleGeometr
 
 // ---- the pieces. Each is built with its origin where it meets the gun.
 // optics: origin on the rail top under the window; hc = the window centre's height above that (a riser fills the gap)
-function attOptic(kind, hc) {
+function attOptic0(kind, hc) {
   const g = new THREE.Group(), M = ATT_M;
   if (kind === "rds") {   // a micro tube red dot on a riser
     const ro = 0.0145, ri = 0.0112, L = 0.044, by = hc - ro;
@@ -15502,6 +15509,7 @@ function attOptic(kind, hc) {
 }
 // muzzle devices: origin on the muzzle, along -z. Returns where the flash comes out.
 function attMuzzle(kind, pistol) {
+  if (ATU[kind]) return ATU[kind]();
   const g = new THREE.Group(), M = ATT_M;
   if (kind === "sup") {
     const R = pistol ? 0.0165 : 0.0195, L = pistol ? 0.15 : 0.165, rb = pistol ? 0.0058 : 0.0062;
@@ -15523,6 +15531,7 @@ function attMuzzle(kind, pistol) {
 }
 // a grip hanging under the handguard; origin on the bottom of the handguard
 function attGrip(kind) {
+  if (ATG[kind]) return ATG[kind]();
   const g = new THREE.Group(), M = ATT_M;
   attMesh(attRBox(0.022, 0.007, 0.044, 0.002), M.poly, 0, -0.0035, 0, g);
   if (kind === "vert") {
@@ -15632,10 +15641,10 @@ function attFit(w) {
 function attBuild(w, c, into) {
   const F = attFit(w), out = { opt: null, muz: null, light: null, laser: null, unit: null };
   if (c.opt !== "none") {
-    const hn = c.opt === "rmr" ? 0.0135 : c.opt === "rds" ? 0.0255 : 0.03;
+    const hn = ATT_HN[c.opt] ? ATT_HN[c.opt] : c.opt === "rmr" ? 0.0135 : c.opt === "rds" ? 0.0255 : 0.03;
     let yw = F.pistol ? F.opt.y + hn : Math.max(F.opt.eyeY, F.opt.y + hn, F.opt.clear + 0.007, F.opt.front + 0.004);
     const o = attOptic(c.opt, yw - F.opt.y); o.g.position.set(F.muz.x, F.opt.y, F.opt.z); into.add(o.g);
-    out.opt = { g: o.g, win: o.win.clone().add(o.g.position), rw: o.rw, dy: yw - F.opt.eyeY, base: o.g.position.clone() };
+    out.opt = { g: o.g, win: o.win.clone().add(o.g.position), rw: o.rw, pip: o.pip || 0, dy: yw - F.opt.eyeY, base: o.g.position.clone() };
   }
   if (c.muz !== "none") { const m = attMuzzle(c.muz, F.pistol); m.g.position.copy(F.muz); m.g.position.z += F.pistol ? 0.003 : 0.014; into.add(m.g); out.muz = { tip: m.tip + (F.pistol ? 0.003 : 0.014), flashK: m.flashK }; }
   if (c.grip !== "none" && F.grip) { const g = attGrip(c.grip); g.position.copy(F.grip); into.add(g); }
@@ -15646,8 +15655,8 @@ function attBuild(w, c, into) {
       if (u.emit) out.laser = { p: u.emit.clone().add(F.under), green: c.las === "green" };
     }
   } else {
-    if (c.light !== "none") { const l = attLight(-1); l.g.position.copy(F.light); into.add(l.g); out.light = { p: l.front.clone().add(F.light), lens: l.lens }; }
-    if (c.las !== "none") { const l = attLaser(1, c.las === "green"); l.g.position.copy(F.laser); into.add(l.g); out.laser = { p: l.emit.clone().add(F.laser), green: c.las === "green" }; }
+    if (c.light !== "none") { const l = c.light === "big" ? atBigLight(-1) : attLight(-1); l.g.position.copy(F.light); into.add(l.g); out.light = { p: l.front.clone().add(F.light), lens: l.lens }; }
+    if (c.las !== "none") { const l = c.las === "box" ? atLaserBox(1) : attLaser(1, c.las === "green"); l.g.position.copy(F.laser); into.add(l.g); out.laser = { p: l.emit.clone().add(F.laser), green: c.las !== "red" }; }
   }
   return out;
 }
@@ -15682,6 +15691,111 @@ function attEquip(w) {
 // how each sight is held: the eye this far behind its window (m), and how much the view closes in. A red dot or holo sits
 // close so its window frames the view; the 3x prism's eyepiece is right at the eye and the view through it magnified.
 const ATT_HAND = new V3(0, -0.016, -0.025), ATT_HAND_G = { hk416: 0.02, m870: 0.02 }, ATT_EYE = { holo: 0.085, rds: 0.09, prism: 0.13, rmr: 0.16 }, ATT_ZOOM = { holo: 0.84, rds: 0.84, prism: 0.4, rmr: 0.9 };
+// ================================================================ MORE ATTACHMENTS, and glass that magnifies only what is in the glass
+Object.assign(ATT_M, (() => { const m = (c, r, me, x) => { const k = new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: r, metalness: me }, x || {})); k.userData.noSky = true; return k; };
+  return { fde: m(0x7d6746, 0.62, 0.12), grey: m(0x3c3e41, 0.42, 0.6), mark: m(0xb9bab4, 0.7, 0.0), fibre: m(0x5a0a06, 0.35, 0.0, { emissive: 0xff2412, emissiveIntensity: 0.55 }), eye: m(0x07090c, 0.08, 0.6), coatV: m(0x7a54c8, 0.05, 1.0, { transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide }), objG: m(0x1a3a34, 0.04, 0.9), objR: m(0x4a1a12, 0.04, 0.9) }; })());
+for (const k of ['coat', 'coatB', 'coatV', 'glass']) ATT_M[k].envMapIntensity = 0.22;   // clear glass, not frosted
+for (const k of ['dark', 'lens', 'emitR', 'emitG', 'eye', 'objG', 'objR', 'poly']) ATT_M[k].side = THREE.DoubleSide;
+const atB = (w, h, l, m, x, y, z, g, r = 0.0015) => attMesh(attRBox(w, h, l, r), m, x, y, z, g), atX = (w, h, l, m, x, y, z, g) => attMesh(new THREE.BoxGeometry(w, h, l), m, x, y, z, g);
+const atC = (r0, r1, l, m, x, y, z, g, ax = "y", n = 24) => { const c = new THREE.CylinderGeometry(r0, r1, l, n); if (ax === "x") c.rotateZ(-Math.PI / 2); if (ax === "z") c.rotateX(-Math.PI / 2); return attMesh(c, m, x, y, z, g); };
+const atL = (pts, m, x, y, z, g, n = 40) => { let a = 0; pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; a += p[0] * q[1] - q[0] * p[1]; }); return attMesh(attLathe(a > 0 ? [...pts].reverse() : pts, n), m, x, y, z, g); };   // whichever way the outline was drawn, its outside faces out
+// a capped dial: a skirt, a fluted cap, a coin slot
+function atDial(r, h, x, y, z, g, ax = "y", M = ATT_M, slot = 1) { const d = ax === "x" ? [1, 0] : ax === "-x" ? [-1, 0] : [0, 1], at = k => [x + d[0] * k, y + d[1] * k, z], a2 = ax === "y" ? "y" : "x"; atC(r * 1.12, r * 1.12, h * 0.25, M.ano, ...at(h * 0.12), g, a2, 28); atC(r, r, h * 0.72, M.ano, ...at(h * 0.6), g, a2, 28);
+  for (let i = 0; i < 18; i++) { const a = i / 18 * TAU, c = Math.cos(a) * r, s = Math.sin(a) * r, p = at(h * 0.62); const b = ax === "y" ? atX(0.0007, h * 0.56, 0.0009, M.dark, p[0] + c, p[1], p[2] + s, g) : atX(h * 0.56, 0.0007, 0.0009, M.dark, p[0], p[1] + c, p[2] + s, g); b.castShadow = false; }
+  if (slot) { const p = at(h * 0.965); ax === "y" ? atX(r * 1.3, 0.0004, 0.001, M.dark, ...p, g) : atX(0.0004, r * 1.3, 0.001, M.dark, ...p, g); } }
+// the clamp every sight stands on: a rail grabber with its cross bolts, and a riser up to what it carries
+function atMount(g, top, len, o = {}) { const M = ATT_M, w = o.w || 0.024, z = o.z || 0; atB(w + 0.007, 0.0075, len, M.ano, 0, 0.0036, z, g, 0.002); if (top > 0.0075) { const h = top - 0.0065; atB(w * 0.8, h, len * 0.82, M.ano, 0, 0.0065 + h / 2, z, g, 0.0015); if (h > 0.009) for (const s of [-1, 1]) atB(0.0008, h * 0.55, len * 0.5, M.dark, s * w * 0.405, 0.0065 + h * 0.5, z, g, 0.0003); }
+  for (const dz of o.nuts || [0]) { atX(0.0045, 0.0095, 0.0125, M.ano, w / 2 + 0.004, 0.0052, z + dz, g); if (o.lever) { atB(0.0035, 0.008, 0.026, M.grey, w / 2 + 0.0075, 0.0052, z + dz + 0.007, g, 0.001); } else { atC(0.0042, 0.0042, 0.0045, M.steel, w / 2 + 0.008, 0.0052, z + dz, g, "x", 6); atX(0.0006, 0.0008, 0.006, M.dark, w / 2 + 0.0104, 0.0052, z + dz, g); } } }
+// a frame with a window in it whose bottom sits at y0 (window centre at hc)
+const atHood = (g, m, ow, y0, top, iw, ih, d, z, hc, ir = 0.004) => attMesh(attFrame(ow, top - y0, iw, ih, d, ir, hc - y0), m, 0, y0, z, g);
+const atGlass = (g, w, h, z, hc, coat = ATT_M.coat) => { attMesh(new THREE.PlaneGeometry(w, h), coat, 0, hc, z, g).castShadow = false; };
+// the eyepiece of a magnified sight: rim, rubber eye guard, dark glass (what you see in it while aiming is drawn by the lens pass)
+function atEyepiece(g, r, hc, z, cup = 0.006) { const M = ATT_M; atL([[r, z - 0.002], [r + 0.0018, z - 0.002], [r + 0.0026, z + cup * 0.6], [r + 0.0021, z + cup], [r + 0.0008, z + cup], [r, z + 0.0004]], M.rub, 0, hc, 0, g, 48); attDisk(r, M.eye, 0, hc, z - 0.0015, g, true).userData.noDark = 1; }
+const ATO = {
+  // ---- red dots: nothing magnified, both eyes open
+  reflex(hc) { const g = new THREE.Group(), M = ATT_M, y0 = hc - 0.0135; atMount(g, y0, 0.036, { nuts: [0.002] }); atB(0.0285, 0.0052, 0.048, M.ano, 0, y0 + 0.0022, 0.002, g, 0.0015);
+    const s = new THREE.Shape(), t = hc + 0.0128 - y0; s.moveTo(-0.0145, 0); s.lineTo(0.0145, 0); s.lineTo(0.0145, t * 0.62); s.quadraticCurveTo(0.0138, t, 0.006, t); s.lineTo(-0.006, t); s.quadraticCurveTo(-0.0138, t, -0.0145, t * 0.62); s.lineTo(-0.0145, 0);
+    const h = new THREE.Path(), b = hc - y0; h.moveTo(-0.0122, b - 0.0082); h.lineTo(0.0122, b - 0.0082); h.lineTo(0.0122, b + 0.002); h.quadraticCurveTo(0.0116, b + 0.0105, 0.005, b + 0.0105); h.lineTo(-0.005, b + 0.0105); h.quadraticCurveTo(-0.0116, b + 0.0105, -0.0122, b + 0.002); h.lineTo(-0.0122, b - 0.0082); s.holes.push(h);
+    const e = new THREE.ExtrudeGeometry(s, { depth: 0.0075, bevelEnabled: true, bevelThickness: 0.0007, bevelSize: 0.0005, bevelSegments: 2, curveSegments: 10 }); attMesh(e, M.ano, 0, y0, -0.021, g); atGlass(g, 0.0244, 0.0186, -0.018, hc + 0.001);
+    atB(0.0265, 0.0032, 0.026, M.grey, 0, y0 + 0.006, 0.011, g, 0.001); atX(0.006, 0.0012, 0.006, M.dark, 0, y0 + 0.0078, 0.0, g); for (const x of [-0.0075, 0.0075]) { atC(0.0021, 0.0021, 0.0012, M.steel, x, y0 + 0.0079, 0.018, g); atX(0.003, 0.0004, 0.0006, M.dark, x, y0 + 0.0086, 0.018, g); } for (const s of [-1, 1]) atB(0.0014, 0.0036, 0.0085, M.rub, s * 0.0146, y0 + 0.004, 0.006, g, 0.0005);
+    return { g, win: new V3(0, hc + 0.001, -0.018), rw: 0.0102 }; },
+  tube30(hc) { const g = new THREE.Group(), M = ATT_M, r = 0.0158, R = 0.0186; atMount(g, hc - R + 0.002, 0.04, { nuts: [0], w: 0.026 });
+    atL([[r, 0.036], [R + 0.0008, 0.036], [R + 0.0012, 0.03], [R, 0.026], [R, -0.02], [R + 0.0016, -0.023], [R + 0.0016, -0.029], [R + 0.0008, -0.031], [r, -0.031], [r, 0.036]], M.ano, 0, hc, 0, g, 48); attMesh(new THREE.CylinderGeometry(r - 0.0003, r - 0.0003, 0.063, 40, 1, true).rotateX(Math.PI / 2), M.dark, 0, hc, 0.0025, g); for (const z of [0.0315, 0.0335]) atL([[R + 0.0009, z], [R + 0.0015, z], [R + 0.0015, z - 0.0009], [R + 0.0009, z - 0.0009]], M.dark, 0, hc, 0, g, 48);
+    atB(0.02, 0.006, 0.026, M.ano, 0, hc + R + 0.0008, 0.002, g, 0.002); atDial(0.0075, 0.011, 0, hc + R + 0.003, 0.002, g); atB(0.005, 0.02, 0.024, M.ano, R + 0.0014, hc, 0.002, g, 0.002); atDial(0.0075, 0.01, R + 0.003, hc, 0.002, g, "x"); atB(0.005, 0.018, 0.024, M.ano, -R - 0.0014, hc, 0.002, g, 0.002); atDial(0.0098, 0.0115, -R - 0.003, hc, 0.002, g, "-x");
+    attDisk(r, M.coat, 0, hc, -0.027, g); return { g, win: new V3(0, hc, 0), rw: 0.0138 }; },
+  boxdot(hc) { const g = new THREE.Group(), M = ATT_M, y0 = hc - 0.0155; atMount(g, y0, 0.042, { nuts: [-0.004], lever: 1 }); atHood(g, M.ano, 0.036, y0, hc + 0.0145, 0.0275, 0.0225, 0.05, 0, hc, 0.003);
+    atHood(g, M.grey, 0.038, y0 - 0.0005, hc + 0.0155, 0.0282, 0.0232, 0.005, -0.024, hc, 0.003); for (const s of [-1, 1]) for (let i = 0; i < 4; i++) atX(0.0006, 0.0016, 0.03, M.dark, s * 0.0181, hc - 0.004 + i * 0.0042, 0.004, g); atB(0.0052, 0.013, 0.02, M.ano, 0.0195, hc - 0.007, 0.01, g, 0.0012); for (const y of [-0.0105, -0.0035]) atC(0.0028, 0.0028, 0.0014, M.rub, 0.0226, hc + y, 0.01, g, "x");
+    for (const x of [-0.013, 0.013]) atC(0.0019, 0.0019, 0.0008, M.steel, x, hc + 0.0149, 0.018, g); atGlass(g, 0.0275, 0.0225, -0.023, hc); atGlass(g, 0.0275, 0.0225, 0.023, hc, M.glass); return { g, win: new V3(0, hc, 0), rw: 0.0118 }; },
+  wide(hc) { const g = new THREE.Group(), M = ATT_M, y0 = hc - 0.0165; atMount(g, y0, 0.05, { nuts: [-0.013, 0.013] }); atB(0.045, 0.0075, 0.062, M.ano, 0, y0 + 0.0035, 0.004, g, 0.002); atHood(g, M.ano, 0.0475, y0 + 0.003, hc + 0.0155, 0.0415, 0.0255, 0.009, -0.019, hc + 0.0005, 0.0065);
+    for (const s of [-1, 1]) { const k = new THREE.Shape(); k.moveTo(-0.014, 0); k.lineTo(0.02, 0); k.lineTo(0.02, 0.003); k.lineTo(-0.01, 0.023); k.lineTo(-0.014, 0.023); const e = new THREE.ExtrudeGeometry(k, { depth: 0.0022, bevelEnabled: true, bevelThickness: 0.0004, bevelSize: 0.0004, bevelSegments: 1 }); e.rotateY(-Math.PI / 2); attMesh(e, M.ano, s * 0.0222 + 0.0011, y0 + 0.006, 0, g); }
+    atB(0.02, 0.0045, 0.018, M.grey, 0, y0 + 0.008, 0.022, g, 0.0015); for (const x of [-0.013, 0.013]) atB(0.0055, 0.0022, 0.007, M.rub, x, y0 + 0.0082, 0.026, g, 0.001); atC(0.0065, 0.0065, 0.009, M.ano, -0.024, y0 + 0.004, 0.018, g, "x", 24); atX(0.0004, 0.008, 0.001, M.dark, -0.0287, y0 + 0.004, 0.018, g); atGlass(g, 0.0415, 0.0255, -0.017, hc + 0.0005, M.coatV); return { g, win: new V3(0, hc, -0.017), rw: 0.0125 }; },
+  // ---- magnified: the world stays its own size round the sight, the glass shows it bigger
+  mini2(hc) { const g = new THREE.Group(), M = ATT_M; atMount(g, hc - 0.0125, 0.036, { nuts: [0] }); atB(0.032, 0.029, 0.03, M.ano, 0, hc, -0.004, g, 0.006); atL([[0, -0.016], [0.0166, -0.016], [0.0176, -0.021], [0.0176, -0.03], [0.0165, -0.032], [0.0142, -0.032], [0.0142, -0.029], [0, -0.029]], M.ano, 0, hc, 0, g, 48); attDisk(0.0142, M.objG, 0, hc, -0.0295, g);
+    atL([[0, 0.01], [0.0162, 0.01], [0.0172, 0.014], [0.0172, 0.024], [0.0162, 0.026], [0, 0.026]], M.ano, 0, hc, 0, g, 48); atDial(0.0062, 0.008, 0, hc + 0.0145, -0.004, g); atDial(0.0062, 0.008, 0.016, hc, -0.004, g, "x"); atDial(0.0085, 0.008, -0.016, hc, -0.004, g, "-x"); atEyepiece(g, 0.0142, hc, 0.027, 0.007); return { g, win: new V3(0, hc, 0.0255), rw: 0.0139, pip: 2 }; },
+  combat4(hc) { const g = new THREE.Group(), M = ATT_M, y0 = hc - 0.017; atMount(g, y0, 0.056, { nuts: [-0.016, 0.016] });
+    // a forged body that narrows from the big front lens to the eye end, its own rounded square turret block, the light pipe along the top
+    atL([[0, -0.02], [0.0135, -0.02], [0.0172, -0.034], [0.0192, -0.042], [0.0192, -0.064], [0.018, -0.067], [0.0158, -0.067], [0.0158, -0.063], [0, -0.063]], M.ano, 0, hc, 0, g, 48); attDisk(0.0158, M.objR, 0, hc, -0.0637, g); for (let i = 0; i < 3; i++) atL([[0.0193, -0.046 - i * 0.004], [0.0197, -0.046 - i * 0.004], [0.0197, -0.048 - i * 0.004], [0.0193, -0.048 - i * 0.004]], M.grey, 0, hc, 0, g, 48);
+    atB(0.032, 0.03, 0.036, M.ano, 0, hc - 0.0005, 0, g, 0.007); atL([[0, 0.016], [0.0135, 0.016], [0.0145, 0.03], [0.0166, 0.04], [0.0166, 0.056], [0.0158, 0.058], [0, 0.058]], M.ano, 0, hc, 0, g, 48); atX(0.02, 0.012, 0.05, M.ano, 0, y0 + 0.004, 0.004, g);
+    atB(0.0095, 0.0055, 0.062, M.ano, 0, hc + 0.0162, -0.012, g, 0.002); atB(0.0048, 0.0024, 0.054, M.fibre, 0, hc + 0.0186, -0.013, g, 0.001); atDial(0.0062, 0.0095, 0.0155, hc + 0.001, 0, g, "x"); atDial(0.0062, 0.0085, 0.0105, hc + 0.012, 0.008, g, "y"); for (const z of [-0.012, 0.012]) for (const s of [-1, 1]) atC(0.0017, 0.0017, 0.001, M.steel, s * 0.0163, hc - 0.009, z, g, "x");
+    atEyepiece(g, 0.0142, hc, 0.0585, 0.006); return { g, win: new V3(0, hc, 0.057), rw: 0.0139, pip: 3.2 }; },
+  magni(hc) { const o = attOptic0("holo", hc), g = o.g, M = ATT_M, z0 = 0.088, y0 = hc - 0.0175; const s = new THREE.Group(); s.position.z = z0; g.add(s); atMount(s, 0.009, 0.034, { nuts: [0], lever: 1 }); atB(0.007, hc - 0.004, 0.022, M.ano, 0.0175, hc / 2 + 0.003, 0, s, 0.0015); atC(0.004, 0.004, 0.032, M.steel, 0.0205, 0.011, 0, s, "z", 16); atB(0.018, 0.006, 0.022, M.ano, 0.0085, y0 + 0.001, 0, s, 0.0015);
+    atL([[0, -0.036], [0.0165, -0.036], [0.0176, -0.033], [0.0176, -0.02], [0.0162, -0.017], [0.0162, 0.014], [0.0174, 0.018], [0.0174, 0.034], [0.0164, 0.037], [0, 0.037]], M.ano, 0, hc, 0, s, 48); attDisk(0.0145, M.objG, 0, hc, -0.0363, s); for (let i = 0; i < 7; i++) atL([[0.0174, 0.031 - i * 0.0018], [0.0178, 0.031 - i * 0.0018], [0.0178, 0.0302 - i * 0.0018], [0.0174, 0.0302 - i * 0.0018]], M.dark, 0, hc, 0, s, 48); atC(0.0035, 0.0035, 0.004, M.ano, 0, hc + 0.0175, -0.004, s); atB(0.012, 0.006, 0.02, M.ano, 0.0125, hc - 0.007, 0, s, 0.002);
+    const e = new THREE.Group(); s.add(e); atEyepiece(e, 0.0142, hc, 0.0375, 0.006); return { g, win: new V3(0, hc, z0 + 0.036), rw: 0.0139, pip: 2.8 }; },
+  long5(hc) { const g = new THREE.Group(), M = ATT_M, r = 0.0152; atMount(g, hc - r - 0.002, 0.07, { nuts: [-0.02, 0.02], w: 0.026, z: -0.004 }); for (const z of [-0.036, 0.034]) { atL([[r, z + 0.0075], [r + 0.0045, z + 0.0075], [r + 0.0045, z - 0.0075], [r, z - 0.0075]], M.ano, 0, hc, 0, g, 40); atB(0.022, 0.01, 0.015, M.ano, 0, hc - r - 0.001, z, g, 0.0015); for (const s of [-1, 1]) { atB(0.0055, 0.006, 0.013, M.ano, s * (r + 0.0052), hc, z, g, 0.001); for (const d of [-0.0035, 0.0035]) atC(0.0015, 0.0015, 0.0066, M.steel, s * (r + 0.0062), hc + 0.0004, z + d, g); } }
+    atL([[0, -0.118], [0.0165, -0.118], [0.0165, -0.121], [0.0185, -0.121], [0.0185, -0.088], [r, -0.078], [r, 0.05], [0.0168, 0.056], [0.0168, 0.061], [0.0188, 0.064], [0.0188, 0.098], [0.0178, 0.101], [0, 0.101]], M.ano, 0, hc, 0, g, 56); attDisk(0.0163, M.objG, 0, hc, -0.1185, g);
+    atB(0.0295, 0.0295, 0.026, M.ano, 0, hc, -0.001, g, 0.007); atDial(0.0098, 0.0155, 0, hc + 0.0135, -0.001, g); atDial(0.0098, 0.0135, 0.0135, hc, -0.001, g, "x"); atDial(0.0098, 0.011, -0.0135, hc, -0.001, g, "-x"); for (let i = 0; i < 5; i++) atX(0.0007, 0.0026, 0.0007, M.mark, Math.sin((i - 2) * 0.28) * 0.0112, hc + 0.0162, -0.001 + Math.cos((i - 2) * 0.28) * 0.0112, g);
+    atL([[0.0189, 0.078], [0.0198, 0.078], [0.0198, 0.066], [0.0189, 0.066]], M.grey, 0, hc, 0, g, 48); for (let i = 0; i < 26; i++) { const a = i / 26 * TAU; atX(0.0009, 0.0009, 0.011, M.dark, Math.cos(a) * 0.0199, hc + Math.sin(a) * 0.0199, 0.072, g).castShadow = false; } atB(0.0045, 0.0125, 0.007, M.grey, 0.0165, hc + 0.0205, 0.072, g, 0.0012).rotation.z = -0.68;
+    atEyepiece(g, 0.0158, hc, 0.1015, 0.007); return { g, win: new V3(0, hc, 0.1), rw: 0.0155, pip: 4 }; },
+  // ---- on a pistol's slide
+  pbox(hc) { const g = new THREE.Group(), M = ATT_M; atB(0.0262, 0.0042, 0.046, M.ano, 0, 0.002, 0.002, g, 0.0012); atHood(g, M.ano, 0.0272, 0.002, hc + 0.0098, 0.0212, 0.0158, 0.034, -0.002, hc, 0.0025); atHood(g, M.grey, 0.0282, 0.0018, hc + 0.0104, 0.0214, 0.016, 0.003, -0.018, hc, 0.0025); for (const s of [-1, 1]) { atB(0.0014, 0.006, 0.011, M.rub, s * 0.0141, hc - 0.002, 0.002, g, 0.0005); for (let i = 0; i < 3; i++) atX(0.0004, 0.0008, 0.018, M.dark, s * 0.0138, hc + 0.0035 + i * 0.0017, 0, g); }
+    atGlass(g, 0.0212, 0.0158, -0.017, hc); atGlass(g, 0.0212, 0.0158, 0.0135, hc, M.glass); return { g, win: new V3(0, hc, -0.004), rw: 0.0088 }; },
+  pbig(hc) { const g = new THREE.Group(), M = ATT_M, t = hc + 0.0125; atB(0.0268, 0.0044, 0.05, M.fde, 0, 0.0021, 0.002, g, 0.0012); const s = new THREE.Shape(); s.moveTo(-0.0155, 0); s.lineTo(0.0155, 0); s.lineTo(0.0155, t * 0.6); s.quadraticCurveTo(0.0148, t, 0.004, t); s.lineTo(-0.004, t); s.quadraticCurveTo(-0.0148, t, -0.0155, t * 0.6); s.lineTo(-0.0155, 0); const h = new THREE.Path(); h.absellipse(0, hc, 0.013, 0.0098, 0, TAU, false, 0); s.holes.push(h);
+    attMesh(new THREE.ExtrudeGeometry(s, { depth: 0.008, bevelEnabled: true, bevelThickness: 0.0008, bevelSize: 0.0005, bevelSegments: 2, curveSegments: 14 }), M.fde, 0, 0, -0.023, g); atB(0.0258, 0.0042, 0.026, M.fde, 0, 0.0058, 0.011, g, 0.0014); atB(0.011, 0.0012, 0.009, M.dark, 0, 0.0082, 0.004, g, 0.0004); for (const x of [-0.0085, 0.0085]) atC(0.002, 0.002, 0.001, M.steel, x, 0.0083, 0.018, g); for (const q of [-1, 1]) atB(0.0014, 0.004, 0.008, M.rub, q * 0.0152, 0.006, -0.014, g, 0.0005);
+    attMesh(new THREE.CircleGeometry(1, 32).scale(0.0128, 0.0096, 1), M.coatV, 0, hc, -0.02, g); return { g, win: new V3(0, hc, -0.019), rw: 0.0092 }; },
+};
+const ATT_HN = { reflex: 0.027, tube30: 0.0295, boxdot: 0.0285, wide: 0.029, mini2: 0.027, combat4: 0.031, magni: 0.032, long5: 0.033, pbox: 0.0142, pbig: 0.0152 };
+Object.assign(ATT_EYE, { reflex: 0.12, tube30: 0.15, boxdot: 0.115, wide: 0.125, mini2: 0.085, combat4: 0.085, magni: 0.085, long5: 0.092, pbox: 0.17, pbig: 0.17, prism: 0.085, holo: 0.11, rds: 0.1 });
+Object.assign(ATT_ZOOM, { reflex: 0.92, tube30: 0.92, boxdot: 0.92, wide: 0.92, mini2: 0.9, combat4: 0.88, magni: 0.88, long5: 0.86, pbox: 0.93, pbig: 0.93, prism: 0.88, holo: 0.92, rds: 0.92 });
+const ATT_RET = { wide: ["holo", 0.075, 1], boxdot: ["holo", 0.06, 0], pbig: ["dot", 0.02, 1] };   // which reticle a dot sight shows, how big, its colour
+function attOptic(kind, hc) { if (ATO[kind]) return ATO[kind](hc); const o = attOptic0(kind, hc); if (kind === "prism") { o.g.traverse(m => { if (m.userData.mask) m.visible = false; m.userData.thru = 0; }); const e = new THREE.Group(); o.g.add(e); attDisk(0.0127, ATT_M.eye, 0, hc, 0.0528, e, true); o.win.set(0, hc, 0.0528); o.rw = 0.0126; o.pip = 2.6; } return o; }
+const ATU = {
+  brake() { const g = new THREE.Group(), M = ATT_M, R = 0.0128; atL([[0.006, 0.004], [R, 0.004], [R, -0.012], [0.0088, -0.013], [0.0088, -0.062], [0.0058, -0.062]], M.steel, 0, 0, 0, g); for (const z of [-0.02, -0.036, -0.052]) { atL([[0.0084, z + 0.0035], [R, z + 0.0035], [R + 0.0005, z], [R, z - 0.0035], [0.0084, z - 0.0035]], M.ano, 0, 0, 0, g); } for (const s of [-1, 1]) atB(0.006, 0.0062, 0.052, M.ano, 0, s * 0.0098, -0.036, g, 0.001); atL([[0.0058, -0.06], [R, -0.06], [R, -0.066], [R - 0.0015, -0.068], [0.0058, -0.068]], M.ano, 0, 0, 0, g); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; atX(0.005, 0.0008, 0.008, M.dark, Math.cos(a) * R, Math.sin(a) * R, -0.003, g).rotation.z = a + Math.PI / 2; } attDisk(0.0058, M.dark, 0, 0, -0.0682, g); return { g, tip: -0.071, flashK: 1.3 }; },
+  prong() { const g = new THREE.Group(), M = ATT_M; atL([[0.006, 0.004], [0.0112, 0.004], [0.0112, -0.012], [0.0098, -0.015], [0.0098, -0.024], [0.0062, -0.024]], M.ano, 0, 0, 0, g); for (let i = 0; i < 3; i++) { const L = new THREE.LatheGeometry([[0.0062, 0.02], [0.0106, 0.02], [0.0112, 0.03], [0.0112, 0.058], [0.0098, 0.063], [0.0066, 0.063], [0.0062, 0.02]].map(a => new THREE.Vector2(...a)), 10, i * TAU / 3 + 0.22, TAU / 3 - 0.44); L.rotateX(-Math.PI / 2); const m = attMesh(L, M.ano, 0, 0, 0, g); m.material = ATU.ds || (ATU.ds = Object.assign(M.ano.clone(), { side: THREE.DoubleSide })); m.material.userData.noSky = true; } attDisk(0.0062, M.dark, 0, 0, -0.0238, g); return { g, tip: -0.064, flashK: 0.35 }; },
+  ksup() { const g = new THREE.Group(), M = ATT_M, R = 0.0215; atL([[0.0062, 0.006], [0.014, 0.006], [0.0155, 0.0], [0.0155, -0.012], [R, -0.018], [R, -0.092], [R - 0.003, -0.097], [0.008, -0.097], [0.0062, -0.094]], M.cer, 0, 0, 0, g, 48); for (let i = 0; i < 5; i++) atL([[R - 0.0004, -0.03 - i * 0.012], [R + 0.0006, -0.031 - i * 0.012], [R + 0.0006, -0.035 - i * 0.012], [R - 0.0004, -0.036 - i * 0.012]], M.ano, 0, 0, 0, g, 48); for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; atX(0.0016, 0.003, 0.009, M.dark, Math.cos(a) * 0.0155, Math.sin(a) * 0.0155, -0.006, g).rotation.z = a; } for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; attDisk(0.0018, M.dark, Math.cos(a) * 0.0125, Math.sin(a) * 0.0125, -0.0972, g); } attDisk(0.0062, M.dark, 0, 0, -0.0945, g); return { g, tip: -0.1, flashK: 0.3 }; },
+  hsup() { const g = new THREE.Group(), M = ATT_M, R = 0.0205, L = 0.205; atL([[0.0062, 0.006], [0.015, 0.006], [0.015, -0.014], [R, -0.02], [R, -0.034], [R - 0.0012, -0.036], [R - 0.0012, -L + 0.022], [R, -L + 0.02], [R, -L + 0.003], [R - 0.003, -L], [0.0085, -L], [0.0062, -L + 0.004]], M.fde, 0, 0, 0, g, 48); for (let k = 0; k < 9; k++) for (let i = 0; i < 8; i++) { const a = (i + (k % 2) * 0.5) / 8 * TAU, m = attMesh(new THREE.CapsuleGeometry(0.0022, 0.0045, 3, 8).rotateX(Math.PI / 2), M.dark, Math.cos(a) * (R - 0.0026), Math.sin(a) * (R - 0.0026), -0.05 - k * 0.0148, g); m.castShadow = false; } atL([[0.0152, 0.002], [0.0162, 0.002], [0.0162, -0.011], [0.0152, -0.011]], M.steel, 0, 0, 0, g, 12); attDisk(0.0062, M.dark, 0, 0, -L + 0.0035, g); return { g, tip: -L - 0.004, flashK: 0.15 }; },
+  block() { const g = new THREE.Group(), M = ATT_M; atB(0.0245, 0.0275, 0.036, M.grey, 0, -0.0005, -0.017, g, 0.0045); for (const z of [-0.012, -0.0245]) { atX(0.0145, 0.0022, 0.0062, M.dark, 0, 0.0131, z, g); for (const s of [-1, 1]) atX(0.002, 0.007, 0.0055, M.dark, s * 0.0121, 0.005, z, g); } for (const s of [-1, 1]) for (let i = 0; i < 4; i++) atX(0.0006, 0.009, 0.0012, M.dark, s * 0.0123, -0.0075, -0.009 - i * 0.0048, g); attDisk(0.0062, M.dark, 0, 0, -0.0364, g); return { g, tip: -0.038, flashK: 1.25 }; },
+};
+const ATG = {
+  stub() { const g = new THREE.Group(), M = ATT_M; atB(0.024, 0.0085, 0.05, M.poly, 0, -0.004, 0, g, 0.002); const p = []; for (let i = 0; i <= 22; i++) { const t = i / 22; p.push(new THREE.Vector2(0.0152 - 0.0022 * Math.sin(t * Math.PI) + (t > 0.85 ? (t - 0.85) * 0.018 : 0), -0.007 - t * 0.052)); } p.push(new THREE.Vector2(0.0145, -0.061), new THREE.Vector2(0, -0.0615)); attMesh(new THREE.LatheGeometry(p, 28), M.poly, 0, 0, 0.003, g); for (let i = 0; i < 6; i++) attMesh(new THREE.TorusGeometry(0.0141 - 0.0004 * Math.sin(i / 5 * Math.PI) * 3, 0.0008, 6, 28).rotateX(Math.PI / 2), M.rub, 0, -0.018 - i * 0.0058, 0.003, g); for (const s of [-1, 1]) atC(0.003, 0.003, 0.0016, M.steel, s * 0.0122, -0.004, -0.014, g, "x", 6); return g; },
+  stop() { const g = new THREE.Group(), M = ATT_M; atB(0.0225, 0.0065, 0.062, M.ano, 0, -0.003, 0.002, g, 0.002); const s = new THREE.Shape(); s.moveTo(0.03, 0); s.lineTo(-0.028, 0); s.quadraticCurveTo(-0.034, -0.012, -0.031, -0.026); s.quadraticCurveTo(-0.027, -0.03, -0.022, -0.026); s.quadraticCurveTo(-0.014, -0.009, 0.03, -0.003); const e = new THREE.ExtrudeGeometry(s, { depth: 0.014, bevelEnabled: true, bevelThickness: 0.002, bevelSize: 0.0018, bevelSegments: 3, curveSegments: 10 }); e.rotateY(-Math.PI / 2); e.translate(0.007, -0.005, 0); attMesh(e, M.ano, 0, 0, 0, g); for (let i = 0; i < 4; i++) atX(0.0145, 0.0008, 0.0016, M.dark, 0, -0.0135 - i * 0.0038, -0.0225 - i * 0.0014, g); return g; },
+  bipod() { const g = new THREE.Group(), M = ATT_M; atB(0.028, 0.011, 0.044, M.ano, 0, -0.0055, 0, g, 0.003); atC(0.0065, 0.0065, 0.04, M.steel, 0, -0.0135, -0.004, g, "x", 20); for (const s of [-1, 1]) { const l = new THREE.Group(); l.position.set(s * 0.015, -0.0135, -0.004); l.rotation.set(-0.16, 0, s * 0.42); g.add(l); atB(0.013, 0.022, 0.014, M.ano, 0, -0.006, 0, l, 0.003); atC(0.0054, 0.0054, 0.075, M.ano, 0, -0.05, 0, l); atC(0.0068, 0.0068, 0.011, M.grey, 0, -0.088, 0, l); atC(0.0038, 0.0038, 0.055, M.steel, 0, -0.118, 0, l); for (let i = 0; i < 5; i++) atX(0.0082, 0.0013, 0.0022, M.dark, 0, -0.1 - i * 0.008, 0, l); atL([[0, 0.009], [0.0068, 0.009], [0.0088, 0.002], [0.0088, -0.003], [0.006, -0.006], [0, -0.006]], M.rub, 0, -0.147, 0, l).rotation.x = Math.PI / 2; atC(0.0028, 0.0028, 0.003, M.steel, s * 0.0072, -0.018, 0, l, "x"); } return g; },
+};
+for (const k of Object.keys(ATG)) { const f = ATG[k]; ATG[k] = () => { const g = new THREE.Group(), q = f(); q.position.y = 0.0045; g.add(q); return g; }; }   // the clamp bites up into the handguard
+function atBigLight(sd) { const g = new THREE.Group(), M = ATT_M, ox = sd * 0.031; atB(0.02, 0.016, 0.034, M.ano, sd * 0.011, 0, 0.012, g, 0.002); atC(0.0045, 0.0045, 0.006, M.steel, sd * 0.011, 0.0105, 0.012, g, "y", 6); atL([[0, 0.074], [0.0112, 0.074], [0.0136, 0.07], [0.0136, 0.0], [0.0148, -0.008], [0.0225, -0.024], [0.0235, -0.03], [0.0235, -0.052], [0.0215, -0.055], [0.0195, -0.055], [0.0195, -0.051]], M.fde, ox, 0, 0, g, 48);
+  for (let i = 0; i < 9; i++) atL([[0.0135, 0.062 - i * 0.0058], [0.0144, 0.0612 - i * 0.0058], [0.0144, 0.0592 - i * 0.0058], [0.0135, 0.0584 - i * 0.0058]], M.fde, ox, 0, 0, g, 40); for (let i = 0; i < 4; i++) atL([[0.0234, -0.033 - i * 0.004], [0.0241, -0.0335 - i * 0.004], [0.0241, -0.0355 - i * 0.004], [0.0234, -0.036 - i * 0.004]], M.ano, ox, 0, 0, g, 48); for (let i = 0; i < 9; i++) { const a = i / 9 * TAU; atB(0.0062, 0.0026, 0.005, M.fde, ox + Math.cos(a) * 0.0218, Math.sin(a) * 0.0218, -0.057, g, 0.0008).rotation.z = a + Math.PI / 2; } atC(0.0082, 0.0082, 0.005, M.rub, ox, 0, 0.0765, g, "z"); const lens = attDisk(0.0195, M.lens, ox, 0, -0.0513, g); return { g, front: new V3(ox, 0, -0.056), lens }; }
+function atLaserBox(sd) { const g = new THREE.Group(), M = ATT_M, ox = sd * 0.0225; atX(0.014, 0.013, 0.034, M.ano, sd * 0.006, 0, 0.006, g); atB(0.034, 0.03, 0.074, M.fde, ox, 0.003, 0.004, g, 0.004); atB(0.0345, 0.008, 0.03, M.fde, ox, 0.0185, 0.018, g, 0.002); atB(0.011, 0.0035, 0.013, M.rub, ox, 0.0235, 0.018, g, 0.0015); atDial(0.0068, 0.006, ox - 0.008, 0.0175, -0.018, g); for (const [x, y, r, m] of [[-0.009, 0.0095, 0.0048, M.emitG], [0.009, 0.0095, 0.0048, M.eye], [0.004, -0.005, 0.0075, M.eye]]) { atL([[r - 0.0006, -0.033], [r + 0.0012, -0.033], [r + 0.0012, -0.038], [r - 0.0006, -0.038]], M.ano, ox + x, y, 0, g, 28); attDisk(r - 0.0004, m, ox + x, y, -0.0374, g); } atB(0.0008, 0.014, 0.03, M.mark, ox + sd * 0.0175, 0.004, 0.008, g, 0.0002); for (let i = 0; i < 4; i++) atX(0.0003, 0.0007, 0.02 - (i % 2) * 0.007, M.dark, ox + sd * 0.018, 0.008 - i * 0.0026, 0.008, g); return { g, emit: new V3(ox - 0.009, 0.0095, -0.039) }; }
+const ATT_QUIET = { sup: 1, ksup: 1, hsup: 1 }, ATT_RK = { comp: 0.82, brake: 0.78, block: 0.8, sup: 0.92, ksup: 0.94, hsup: 0.86 }, ATT_GK = { vert: 0.84, angled: 0.84, stub: 0.86, stop: 0.9, bipod: 0.8 };
+// ---- what the glass shows: the world drawn a second time, only as big as the eyepiece looks, through a narrower lens
+const PIP = { rt: null, cam: new THREE.PerspectiveCamera(20, 1, 0.02, 1600), on: 0, tex: {}, v: new V3(), sx: 0, sy: 0, ly: 0, lp: 0 };
+function pipRet(kind) { return PIP.tex[kind] || (PIP.tex[kind] = (() => { const N = 1024, cv = document.createElement("canvas"); cv.width = cv.height = N; const x = cv.getContext("2d"), c = N / 2, red = "#ff2414", bl = "#060606"; const ln = (a, b, d, e, w, col) => { x.strokeStyle = col; x.lineWidth = w; x.beginPath(); x.moveTo(c + a * c, c + b * c); x.lineTo(c + d * c, c + e * c); x.stroke(); }, tx = (s, a, b) => { x.fillStyle = bl; x.font = "600 26px ui-monospace, Menlo, monospace"; x.textBaseline = "middle"; x.fillText(s, c + a * c, c + b * c); };
+  if (kind === "magni") { x.strokeStyle = red; x.lineWidth = 7; x.beginPath(); x.arc(c, c, c * 0.3, 0, TAU); x.stroke(); x.fillStyle = red; x.beginPath(); x.arc(c, c, 8, 0, TAU); x.fill(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1]]) ln(a * 0.3, b * 0.3, a * 0.36, b * 0.36, 7, red); }
+  else if (kind === "mini2") { x.strokeStyle = bl; x.lineWidth = 6; x.beginPath(); x.arc(c, c, c * 0.22, 0.35, Math.PI - 0.35); x.stroke(); x.beginPath(); x.arc(c, c, c * 0.22, Math.PI + 0.35, TAU - 0.35); x.stroke(); for (const s of [-1, 1]) ln(s * 0.34, 0, s * 0.99, 0, 5, bl); ln(0, 0.34, 0, 0.99, 5, bl); x.fillStyle = red; x.beginPath(); x.arc(c, c, 10, 0, TAU); x.fill(); }
+  else if (kind === "long5") { for (const s of [-1, 1]) { ln(s * 0.06, 0, s, 0, 3, bl); ln(s * 0.62, 0, s, 0, 12, bl); } ln(0, 0.06, 0, 1, 3, bl); ln(0, 0.68, 0, 1, 12, bl); ln(0, -0.06, 0, -0.45, 3, bl); for (let i = 1; i <= 9; i++) { const h = i % 2 ? 0.014 : 0.026; for (const s of [-1, 1]) ln(s * i * 0.06, -h, s * i * 0.06, h, 3, bl); if (i > 1) ln(-h * (i > 5 ? 1.4 : 1), i * 0.065, h * (i > 5 ? 1.4 : 1), i * 0.065, 3, bl); } tx("4", 0.05, 0.26); tx("6", 0.05, 0.39); tx("8", 0.05, 0.52); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) ln(a * 0.012, b * 0.012, a * 0.045, b * 0.045, 6, red); }
+  else { ln(-0.99, 0, -0.42, 0, 4, bl); ln(0.42, 0, 0.99, 0, 4, bl); ln(0, 0.09, 0, 0.6, 4, bl); [[0.17, 0.1, "4"], [0.27, 0.078, "5"], [0.36, 0.06, "6"], [0.45, 0.045, "8"]].forEach(([y, w, n]) => { ln(-w, y, w, y, 4, bl); tx(n, w + 0.02, y); }); x.strokeStyle = red; x.lineWidth = 9; x.lineJoin = "miter"; x.beginPath(); x.moveTo(c - 38, c + 42); x.lineTo(c, c); x.lineTo(c + 38, c + 42); x.stroke(); }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4; t.premultiplyAlpha = true; return t; })()); }
+// a red dot's reticle: laid on after the camera's grade so it stays the colour it is lit, only inside the window
+function dotTick(U, A, o) { const D = U.uDot.value; D.w = 0; if (!o || o.pip || state !== "play" || !vm.visible || W.holstered || W.aim < 0.2) return;
+  const p = ATT.g[cur.id].localToWorld(PIP.v.copy(o.win)); camera.worldToLocal(p); const d = -p.z; if (d < 0.02) return; const k = A.c.opt, rk = ATT_RET[k], th = Math.tan(camera.fov * Math.PI / 360) * 2, a = THREE.MathUtils.smoothstep(1 - Math.hypot(p.x, p.y) / o.rw, 0, 0.3) * THREE.MathUtils.smoothstep(W.aim, 0.25, 0.75);
+  D.set(0.5, 0.5, (rk ? rk[1] : k === "holo" ? 0.085 : 0.024) / th, a); rk && rk[2] ? U.uDotC.value.set(0.12, 1, 0.22) : U.uDotC.value.set(1, 0.1, 0.05); U.tPipR.value = attRetMk(rk ? rk[0] : k); }
+function pipTick() {   // where the eyepiece is in the picture, and what is seen through it
+  const U = postMat.uniforms, A = cur && ATT.cfg[cur.id], o = A && A.opt, a = o && o.pip && state === "play" && vm.visible && !W.holstered && !W.scoped ? THREE.MathUtils.smoothstep(W.aim, 0.6, 0.95) : 0; if (a <= 0) { U.uPip.value.w = 0; dotTick(U, A, o); PIP.ly = player.yaw; PIP.lp = player.pitch; return; }
+  const p = ATT.g[cur.id].localToWorld(PIP.v.copy(o.win)); camera.worldToLocal(p); const d = -p.z; if (d < 0.025) { U.uPip.value.w = 0; return; } const th = Math.tan(camera.fov * Math.PI / 360), rt2 = o.rw / d; U.uDot.value.w = 0; U.uPip.value.set(0.5 + p.x / d / (th * camera.aspect) / 2, 0.5 + p.y / d / th / 2, rt2 / th / 2, a);
+  let dy = player.yaw - PIP.ly; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); const dp = player.pitch - PIP.lp; PIP.ly = player.yaw; PIP.lp = player.pitch; PIP.sx += (clamp(dy * 5, -0.3, 0.3) + clamp(p.x / d / rt2, -0.4, 0.4) * 0.8 - PIP.sx) * 0.25; PIP.sy += (clamp(-dp * 5, -0.3, 0.3) + clamp(p.y / d / rt2, -0.4, 0.4) * 0.8 - PIP.sy) * 0.25; U.uPipO.value.set(PIP.sx, PIP.sy);
+  const N = clamp(Math.ceil(rt.height * U.uPip.value.z * 2 / 32) * 32, 64, 1024); if (!PIP.rt) { PIP.rt = new THREE.WebGLRenderTarget(N, N, { type: THREE.HalfFloatType, samples: rt.samples }); PIP.rt.depthTexture = new THREE.DepthTexture(N, N); } if (PIP.rt.samples !== rt.samples) { PIP.rt.samples = rt.samples; PIP.rt.dispose(); } if (PIP.rt.width !== N) PIP.rt.setSize(N, N);
+  const c = PIP.cam; camera.updateMatrixWorld(); camera.matrixWorld.decompose(c.position, c.quaternion, c.scale); c.near = camera.near; c.far = camera.far; c.fov = 2 * Math.atan(rt2 / o.pip) * 180 / Math.PI; c.updateProjectionMatrix(); c.updateMatrixWorld();
+  const sm = renderer.shadowMap, au = sm.autoUpdate, nu = sm.needsUpdate, vis = camera.children.map(q => q.visible); for (const q of camera.children) if (!q.isLight) q.visible = false; sm.autoUpdate = false; sm.needsUpdate = false; renderer.setRenderTarget(PIP.rt); renderer.render(scene, c); camera.children.forEach((q, i) => q.visible = vis[i]); sm.autoUpdate = au; sm.needsUpdate = nu;
+  U.tPip.value = PIP.rt.texture; U.tPipZ.value = PIP.rt.depthTexture; U.tPipR.value = pipRet(A.c.opt);
+}
 const _aeM = new THREE.Matrix4(), _aeM2 = new THREE.Matrix4(), _aeQ = new THREE.Quaternion(), _aeEu = new THREE.Euler(), _aeS1 = new V3(1, 1, 1);
 // where the sight's window will be when fully aimed (the holder at ads, the kick at rest), and the aimed hold moved so it sits
 // straight ahead at the sight's eye distance
@@ -15696,8 +15810,8 @@ function attEyeFit(w, A) {
   w.ads.add(d);
 }
 function attRefresh() { for (const id in ATT.key) ATT.key[id] = ""; if (typeof cur !== "undefined" && cur) attEquip(cur); }
-function attSup() { const A = cur && ATT.cfg[cur.id]; return !!(A && A.c && A.c.muz === "sup"); }
-function attRecoilK() { const A = cur && ATT.cfg[cur.id]; if (!A || !A.c) return 1; let k = 1; if (A.c.grip !== "none") k *= 0.84; if (A.c.muz === "comp") k *= 0.82; if (A.c.muz === "sup") k *= 0.92; return k; }
+function attSup() { const A = cur && ATT.cfg[cur.id]; return !!(A && A.c && ATT_QUIET[A.c.muz]); }
+function attRecoilK() { const A = cur && ATT.cfg[cur.id]; if (!A || !A.c) return 1; let k = 1; k *= (ATT_GK[A.c.grip] || 1) * (ATT_RK[A.c.muz] || 1); return k; }
 function attLaserOn() { const A = cur && ATT.cfg[cur.id]; return !!(A && A.laser && ATT.on && !W.holstered); }
 function attTacToggle() { const A = cur && ATT.cfg[cur.id]; if (OPS.on && !(A && (A.light || A.laser))) { ATT.on = !ATT.on; SFX.dry && SFX.dry(); toast("Flashlight " + (ATT.on ? "ON" : "OFF")); return; } if (!A || !(A.light || A.laser)) return; ATT.on = !ATT.on; SFX.dry && SFX.dry(); toast((A.light && A.laser ? "Light + laser " : A.light ? "Weapon light " : "Laser ") + (ATT.on ? "ON" : "OFF")); }
 
@@ -15774,7 +15888,7 @@ function attTick() {
     (A.laser.green ? ATT_M.emitG : ATT_M.emitR).emissiveIntensity = 6;
   } else { attDot.material.opacity = 0; attBeamMat.opacity = 0; ATT_M.emitR.emissiveIntensity = ATT_M.emitG.emissiveIntensity = 0; }
   // the red dot: where the bore line (parallel to the sight) crosses the window - only seen through the glass
-  const ok = A && A.opt && state === "play" && vm.visible && !W.holstered && W.aim > 0.2;
+  const ok = false && A && A.opt && state === "play" && vm.visible && !W.holstered && W.aim > 0.2;
   if (ok) {   // the dot sits where your shots go (the middle of the view), and shows only through the glass
     G.localToWorld(_atA.copy(A.opt.win)); camera.worldToLocal(_atA);
     const d = -_atA.z, off = Math.hypot(_atA.x, _atA.y) / A.opt.rw, a = THREE.MathUtils.smoothstep(1.0 - off, 0, 0.3) * THREE.MathUtils.smoothstep(W.aim, 0.25, 0.75);
@@ -15793,7 +15907,7 @@ function attTick() {
       if (Math.abs(_atA.y) < 0.06 && Math.abs(_atA.x) < 0.04) { const v = new V3(-_atA.x * 0.9, -_atA.y * 0.9, (-_atA.z - (ATT_EYE[A.c.opt] || -_atA.z)) * 0.9); w.ads.add(v); ATT.adj = ATT.adj || {}; const kk = w.id + A.c.opt; ATT.adj[kk] = (ATT.adj[kk] || new V3()).add(v); if (v.length() < 0.0004) A.cal = 99; } }
   } else if (A && W.aim < 0.5) A.calT = 0;
   // looking through the prism: its solid body and glass would fill the eyepiece, so they go once you're aimed in
-  const thru = !!(A && A.opt && A.c.opt === "prism" && state === "play" && W.aim > 0.55 && vm.visible);
+  const thru = !!(A && A.opt && !A.opt.pip && A.c.opt === "prism" && state === "play" && W.aim > 0.55 && vm.visible);
   if (thru !== ATT.thru) attThru(thru, A);
   // pistols: the slide red dot rides the slide
   if (A && A.opt && !w.rifle && w.slide) A.opt.g.position.z = A.opt.base.z + (w.slide.position.z || 0);
@@ -15922,7 +16036,7 @@ function render() { gunBusTick();
   updateFaceCensor();
   postMat.uniforms.uTime.value = timeNow; postMat.uniforms.uFx.value = fx ? 1 : 0; postMat.uniforms.uBC.value = BCL.on ? 1 : 0;
   gfxFrame(); skyOccTick(); attTick(); snzTick(); DRN.clean(true);
-  renderer.setRenderTarget(rt); perfIn(); try { renderer.render(scene, camera); } finally { perfOut(); }
+  renderer.setRenderTarget(rt); perfIn(); try { renderer.render(scene, camera); } finally { perfOut(); } pipTick();
   const now = performance.now(), dtR = render.last ? Math.min(0.1, (now - render.last) / 1000) : 0; render.last = now;
   postPasses(dtR); postMat.uniforms.uEvMax.value = OPS.on ? OPS.ev : Math.min(HOST.on ? HOST.ev : 5.5, MAP === "home" ? 3.6 : 9); postMat.uniforms.uOps.value = Math.max(OPS.on ? 1 : 0, canDie && state === "play" ? 0.85 * (HURT.k || 0) : 0); scopeTick(dtR);
   renderer.setRenderTarget(null); renderer.render(postScene, postCam); attOverlay();
@@ -16247,13 +16361,13 @@ function armyCamoTex(key) { return cached("army" + key, () => texFromData(armyCa
 function armyFab(key) { return solMat("armyFab" + key, () => clothMat({ color: 0xc4c4c4, map: armyCamoTex(key) })); }
 const ARMY_UNI = Object.keys(ARMY_CAMO).map(k => [k, ARMY_CAMO[k][0]]);
 const ATT_ROWS = [
-  { k: "rOpt", label: "OPTIC", slot: "opt", rifle: 1, opts: [["none", "IRON SIGHTS"], ["rds", "RED DOT"], ["holo", "HOLOGRAPHIC"], ["prism", "3X PRISM SCOPE"]] },
-  { k: "rMuz", label: "MUZZLE", slot: "muz", rifle: 1, opts: [["none", "STANDARD"], ["sup", "SUPPRESSOR"], ["comp", "COMPENSATOR"]] },
-  { k: "rGrip", label: "UNDERBARREL", slot: "grip", rifle: 1, opts: [["none", "NONE"], ["vert", "VERTICAL GRIP"], ["angled", "ANGLED GRIP"]] },
-  { k: "rLas", label: "LASER", slot: "las", rifle: 1, opts: [["none", "NONE"], ["red", "RED LASER"], ["green", "GREEN LASER"]] },
-  { k: "rLight", label: "FLASHLIGHT", slot: "light", rifle: 1, opts: [["none", "NONE"], ["light", "WEAPON LIGHT"]] },
-  { k: "pOpt", label: "OPTIC", slot: "opt", opts: [["none", "IRON SIGHTS"], ["rmr", "SLIDE RED DOT"]] },
-  { k: "pMuz", label: "MUZZLE", slot: "muz", opts: [["none", "STANDARD"], ["sup", "SUPPRESSOR"], ["comp", "COMPENSATOR"]] },
+  { k: "rOpt", label: "OPTIC", slot: "opt", rifle: 1, opts: [["none", "IRON SIGHTS"], ["rds", "RED DOT"], ["holo", "HOLOGRAPHIC"], ["prism", "3X PRISM SCOPE"], ["reflex", "OPEN REFLEX"], ["tube30", "30MM RED DOT"], ["boxdot", "CLOSED RED DOT"], ["wide", "WIDE GREEN REFLEX"], ["mini2", "2X MINI PRISM"], ["combat4", "4X COMBAT SCOPE"], ["magni", "HOLO + MAGNIFIER"], ["long5", "5X LONG SCOPE"]] },
+  { k: "rMuz", label: "MUZZLE", slot: "muz", rifle: 1, opts: [["none", "STANDARD"], ["sup", "SUPPRESSOR"], ["comp", "COMPENSATOR"], ["brake", "MUZZLE BRAKE"], ["prong", "FLASH HIDER"], ["ksup", "SHORT SUPPRESSOR"], ["hsup", "HEAVY SUPPRESSOR"]] },
+  { k: "rGrip", label: "UNDERBARREL", slot: "grip", rifle: 1, opts: [["none", "NONE"], ["vert", "VERTICAL GRIP"], ["angled", "ANGLED GRIP"], ["stub", "STUBBY GRIP"], ["stop", "HAND STOP"], ["bipod", "BIPOD"]] },
+  { k: "rLas", label: "LASER", slot: "las", rifle: 1, opts: [["none", "NONE"], ["red", "RED LASER"], ["green", "GREEN LASER"], ["box", "TACTICAL LASER BOX"]] },
+  { k: "rLight", label: "FLASHLIGHT", slot: "light", rifle: 1, opts: [["none", "NONE"], ["light", "WEAPON LIGHT"], ["big", "HEAVY LIGHT"]] },
+  { k: "pOpt", label: "OPTIC", slot: "opt", opts: [["none", "IRON SIGHTS"], ["rmr", "SLIDE RED DOT"], ["pbox", "CLOSED SLIDE DOT"], ["pbig", "BIG GREEN DOT"]] },
+  { k: "pMuz", label: "MUZZLE", slot: "muz", opts: [["none", "STANDARD"], ["sup", "SUPPRESSOR"], ["comp", "COMPENSATOR"], ["block", "BLOCK COMPENSATOR"]] },
   { k: "pLas", label: "LASER", slot: "las", opts: [["none", "NONE"], ["red", "RED LASER"], ["green", "GREEN LASER"]] },
   { k: "pLight", label: "FLASHLIGHT", slot: "light", opts: [["none", "NONE"], ["light", "WEAPON LIGHT"]] }
 ];
@@ -16338,7 +16452,7 @@ function saveLO() { LCN.ok = lcClean(LO); try { localStorage.setItem("llLoadout"
 const LC_P = {
   gun: { lr1: 0, lp9: 0, g17: 2500, g19: 3000, g2c: 3500, m9: 4500, xd: 5500, mp443: 7000, p08: 12000, de: 25000, mp5: 12000, ak: 15000, lr5: 18000, m870: 18000, m4: 20000, m4c: 25000, bren2: 30000, hk416: 40000, msr: 75000 },
   skin: { orig: 0, black: 1500, fde: 1500, od: 1500, grey: 1500, chrome: 12000, tiger: 15000, gold: 30000 },   // camo ones: 3,500
-  att: { "opt:rds": 4000, "opt:holo": 5000, "opt:prism": 9000, "opt:rmr": 3000, "muz:sup": 7500, "muz:comp": 4500, "grip:vert": 2500, "grip:angled": 3000, "las:red": 2000, "las:green": 3000, "light:light": 1500 },
+  att: { "opt:rds": 4000, "opt:holo": 5000, "opt:prism": 9000, "opt:rmr": 3000, "muz:sup": 7500, "muz:comp": 4500, "grip:vert": 2500, "grip:angled": 3000, "las:red": 2000, "las:green": 3000, "light:light": 1500, "opt:reflex": 4500, "opt:tube30": 5500, "opt:boxdot": 6500, "opt:wide": 7000, "opt:mini2": 8000, "opt:combat4": 12000, "opt:magni": 14000, "opt:long5": 18000, "opt:pbox": 4500, "opt:pbig": 5000, "muz:brake": 5500, "muz:prong": 3500, "muz:ksup": 8500, "muz:hsup": 11000, "muz:block": 5000, "grip:stub": 2000, "grip:stop": 1800, "grip:bipod": 6000, "las:box": 6500, "light:big": 3500 },
   melee: { nr43: 1500, sh0: 10000, sh1: 13000, sh2: 18000 }, gren: { gFrag: 3000, gRgo: 5000, gFlash: 4000, gSmoke: 2500 }, drone: 50000,
   army: 6000, swat: 12000, oper: 18000, heavy: 30000, ghost: 40000,
   kill: 50, head: 25, win: 300, loss: 100, mission: 500
