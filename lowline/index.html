@@ -2970,13 +2970,34 @@ function buildSoldier(kit, ghost) {
 }
 const _sq = new THREE.Quaternion(), _sq2 = new THREE.Quaternion(), _sv = new V3(), _sv2 = new V3();
 // pose the soldier's bones from the particle body (called from place())
+const SKX = { p: new THREE.Quaternion(), c: new THREE.Quaternion(), a: [new THREE.Quaternion(), new THREE.Quaternion()], q: new THREE.Quaternion(), u: new THREE.Quaternion(), e: new V3(), g: new V3() };
+function skFlex(n, R, qT) {   // the trunk as it really lies: hips, chest, and what is between them
+  let M = R._flex; if (M === undefined) {
+    const nm = R.names, t = nm.map(() => -1), S = nm.map((x, i) => /spine/i.test(x) ? i : -1).filter(i => i >= 0), f = s => nm.findIndex(x => x === "Left" + s || x === "foot_l"), root = R.parent[S[0]];
+    M = R._flex = S.length && root >= 0 ? { t, last: S[S.length - 1], fl: f("Foot"), fr: nm.findIndex(x => x === "RightFoot" || x === "foot_r"), d: new V3() } : null;
+    if (M) { for (let i = root; i >= 0; i = R.parent[i]) t[i] = R.parent[i] < 0 ? 0 : -1; S.forEach((i, k) => t[i] = (k + 1) / S.length); M.d.copy(R.BWP[M.last]).sub(R.ANCHOR).multiplyScalar(R.K); M.d.x += (RV[P.LP].x + RV[P.RP].x - RV[P.LS].x - RV[P.RS].x) / 2; M.d.y += (RV[P.LP].y + RV[P.RP].y - RV[P.LS].y - RV[P.RS].y) / 2; M.d.z += (RV[P.LP].z + RV[P.RP].z - RV[P.LS].z - RV[P.RS].z) / 2; } }
+  if (!M) return null; const X = SKX, G = n.rag, w = smooth(n.flexW); X.t = M.t; X.fl = M.fl; X.fr = M.fr; X.M = M; X.w = w;
+  const K = n.skK || (n.skK = [0, 1, 2, 3].map(() => new THREE.Quaternion())), q = X.q, u = X.u.copy(qT).invert();   // how far hips, chest and feet are turned from the plain pose: read off the body while it is physics, then let go of slowly
+  if (n.mode === "phys") { K[0].copy(u).multiply(G.Q[B.PEL]).multiply(q.copy(G.Q0[B.PEL]).invert()); K[1].copy(u).multiply(G.Q[B.CH]).multiply(q.copy(G.Q0[B.CH]).invert()); for (let i = 0; i < 2; i++) K[2 + i].copy(q.copy(G.Q[i ? B.SHR : B.SHL]).invert()).multiply(G.Q[i ? B.FTR : B.FTL]); }
+  X.p.copy(qT).multiply(q.identity().slerp(K[0], w)); X.c.copy(qT).multiply(q.identity().slerp(K[1], w));
+  for (let i = 0; i < 2; i++) { const s = G.Q[i ? B.SHR : B.SHL]; X.a[i].copy(s).multiply(q.identity().slerp(K[2 + i], w)).multiply(q.copy(s).invert()); }
+  X.e.copy(M.d).multiplyScalar(n.s).applyQuaternion(X.c); for (const i of [P.LS, P.RS]) { X.e.x += n.p[i * 3] / 2; X.e.y += n.p[i * 3 + 1] / 2; X.e.z += n.p[i * 3 + 2] / 2; }   // where the top of the back has to be
+  return X;
+}
+function skSpine(n, R, X, i, t, k, Pw, Qw) {
+  const pa = R.parent[i]; Qw[i].slerpQuaternions(X.p, X.c, t).multiply(R.BWQ[i]); Pw[i].copy(R.LP[i]).multiplyScalar(k).applyQuaternion(Qw[pa]).add(Pw[pa]);
+  Pw[i].lerp(X.e, i === X.M.last ? X.w : 0);
+}
 function driveSoldier(n) {
   const S = n.sol; if (!S) return;
   const R = S.rig, k = R.K * n.s, Pw = S.Pw, Qw = S.Qw, f = n.bz, ST = R.ST;
   _m4.makeBasis(n.bx, n.by, n.bz); const qT = _sq2.setFromRotationMatrix(_m4).multiply(SOL_REST_F.qi);   // rest torso -> now
+  const X = n.rag && n.flexW > 0.004 ? skFlex(n, R, qT) : null;
   for (let i = 0; i < R.n; i++) {
     const pa = R.parent[i], dv = R.DRV[i];
-    if (pa < 0) { Qw[i].copy(qT).multiply(R.BWQ[i]); Pw[i].copy(R.BWP[i]).sub(R.ANCHOR).multiplyScalar(k).applyQuaternion(qT).add(n.origin); }
+    const sp = X ? X.t[i] : -1, qR = X && X.t[i] === 0 ? X.p : qT;
+    if (sp > 0) skSpine(n, R, X, i, sp, k, Pw, Qw);
+    else if (pa < 0) { Qw[i].copy(qR).multiply(R.BWQ[i]); Pw[i].copy(R.BWP[i]).sub(R.ANCHOR).multiplyScalar(k).applyQuaternion(qR).add(n.origin); }
     else {
       Pw[i].copy(R.LP[i]).multiplyScalar(k).applyQuaternion(Qw[pa]).add(Pw[pa]);
       if (dv) {
@@ -2984,7 +3005,7 @@ function driveSoldier(n) {
         basisQ(_sv, f, Qw[i]);
         if (dv.head && n.alive) Qw[i].premultiply(_sq.setFromAxisAngle(_y, n.headYaw * 0.85));
         Qw[i].multiply(dv.C);
-      } else Qw[i].copy(Qw[pa]).multiply(R.LQ[i]);
+      } else { Qw[i].copy(Qw[pa]).multiply(R.LQ[i]); if (X && (i === X.fl || i === X.fr)) Qw[i].premultiply(X.a[i === X.fl ? 0 : 1]); }
     }
     const b = S.bones[i]; b.position.copy(Pw[i]); b.quaternion.copy(Qw[i]);
     if (ST && ST[i] !== 1) b.scale.set(k, k * ST[i], k); else b.scale.setScalar(k);
@@ -10273,21 +10294,26 @@ function collidePlayer(pos, r, dt) {
   else { player.vy = (player.vy || 0) - GRAV * dt; pos.y = Math.max(sup, pos.y + player.vy * dt); if (pos.y === sup) player.vy = 0; }
 }
 
-const B = { PEL: 0, CH: 1, HD: 2, UAL: 3, FAL: 4, UAR: 5, FAR: 6, THL: 7, SHL: 8, THR: 9, SHR: 10 }, NB = 11;
+const B = { PEL: 0, CH: 1, HD: 2, UAL: 3, FAL: 4, UAR: 5, FAR: 6, THL: 7, SHL: 8, THR: 9, SHR: 10, ABD: 11, FTL: 12, FTR: 13, HNL: 14, HNR: 15 }, NB = 16;
+const B_KID = { [B.SHL]: B.FTL, [B.SHR]: B.FTR, [B.FAL]: B.HNL, [B.FAR]: B.HNR };   // what hangs on the end of each limb
 const PT_BODY = [B.HD, B.CH, B.CH, B.CH, B.UAL, B.UAR, B.FAL, B.FAR, B.PEL, B.PEL, B.THL, B.THR, B.SHL, B.SHR];
 const LIMB_B = [[B.UAL, P.LS, P.LE], [B.FAL, P.LE, P.LH], [B.UAR, P.RS, P.RE], [B.FAR, P.RE, P.RH], [B.THL, P.LP, P.LK], [B.SHL, P.LK, P.LF], [B.THR, P.RP, P.RK], [B.SHR, P.RK, P.RF]];
-const RMASS = [12, 24, 5, 2.4, 1.8, 2.4, 1.8, 9, 4.5, 9, 4.5];
+const RMASS = [11, 19, 5, 2.4, 1.2, 2.4, 1.2, 9, 3.1, 9, 3.1, 6, 1.6, 1.6, 0.9, 0.9];
 const RCEN = [[0, 0.98, -0.01], [0, 1.31, -0.05], [0, 1.75, 0.003]];   // pelvis, chest, head centres in the rest pose
 // [parent, child, pivot (skeleton point or rest position), [swing-x min, max, swing-z min, max, twist], muscle torque N·m]
 // swing is measured in the parent's frame (x = sideways axis, z = forward axis); twist about the bone
 const JOINTS = [
-  [B.PEL, B.CH, [0, 1.08, -0.03], [-0.35, 0.85, -0.42, 0.42, 0.5], 420],
+  [B.ABD, B.CH, [0, 1.17, -0.035], [-0.25, 0.5, -0.27, 0.27, 0.3], 420],
   [B.CH, B.HD, P.N, [-0.7, 0.85, -0.6, 0.6, 1.1], 50],
   [B.CH, B.UAL, P.LS, [-2.8, 0.9, -0.35, 2.6, 1.2], 95], [B.UAL, B.FAL, P.LE, [-0.12, 2.4, -0.1, 0.1, 0.9], 55],
   [B.CH, B.UAR, P.RS, [-2.8, 0.9, -2.6, 0.35, 1.2], 95], [B.UAR, B.FAR, P.RE, [-0.12, 2.4, -0.1, 0.1, 0.9], 55],
   [B.PEL, B.THL, P.LP, [-2.0, 0.45, -0.35, 0.85, 0.6], 380], [B.THL, B.SHL, P.LK, [-2.4, 0.02, -0.06, 0.06, 0.15], 320],
-  [B.PEL, B.THR, P.RP, [-2.0, 0.45, -0.85, 0.35, 0.6], 380], [B.THR, B.SHR, P.RK, [-2.4, 0.02, -0.06, 0.06, 0.15], 320]
+  [B.PEL, B.THR, P.RP, [-2.0, 0.45, -0.85, 0.35, 0.6], 380], [B.THR, B.SHR, P.RK, [-2.4, 0.02, -0.06, 0.06, 0.15], 320],
+  [B.PEL, B.ABD, [0, 1.04, -0.02], [-0.22, 0.5, -0.25, 0.25, 0.28], 420],
+  [B.SHL, B.FTL, P.LF, [-0.85, 0.4, -0.4, 0.4, 0.45], 160], [B.SHR, B.FTR, P.RF, [-0.85, 0.4, -0.4, 0.4, 0.45], 160],
+  [B.FAL, B.HNL, P.LH, [-1.15, 1.15, -0.5, 0.5, 0.2], 14], [B.FAR, B.HNR, P.RH, [-1.15, 1.15, -0.5, 0.5, 0.2], 14]
 ];
+const J_WAIST = 10, J_ANKL = 11, J_WRL = 13;
 const NJ = JOINTS.length, J_SPINE = 0, J_NECK = 1, J_HIPL = 6, J_KNEEL = 7, J_HIPR = 8, J_KNEER = 9;
 const LEGJ = [J_HIPL, J_KNEEL, J_HIPR, J_KNEER];
 const qArr = () => Array.from({ length: NB }, () => new THREE.Quaternion()), vArr = (n = NB) => Array.from({ length: n }, () => new V3());
@@ -10297,14 +10323,19 @@ const _fa = new V3(), _fb = new V3(), _fx = new V3(), _fy = new V3(), _fzc = new
 const pv = (p, i, o) => o.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
 function ragFrames(p, Q, A) {
   pv(p, P.LP, _fa); pv(p, P.RP, _fb); A[B.PEL].addVectors(_fa, _fb).multiplyScalar(0.5);
-  _fx.subVectors(_fa, _fb).normalize(); _fy.set(0, 1, 0).addScaledVector(_fx, -_fx.y).normalize(); _fzp.crossVectors(_fx, _fy);
+  _fx.subVectors(_fa, _fb).normalize(); _fy.set(0, 1, 0); { const N = P.N * 3, x = p[N] - A[B.PEL].x, y = p[N + 1] - A[B.PEL].y, z = p[N + 2] - A[B.PEL].z, l = Math.hypot(x, y, z) || 1, k = smooth((0.55 - y / l) / 0.3); if (k > 0) _fy.set(x / l * k, y / l * k + 1 - k, z / l * k); }   // lying down his hips lie down too
+  _fy.addScaledVector(_fx, -_fy.dot(_fx)).normalize(); _fzp.crossVectors(_fx, _fy);
   Q[B.PEL].setFromRotationMatrix(_fM.makeBasis(_fx, _fy, _fzp));
   pv(p, P.LS, _fa); pv(p, P.RS, _fb); A[B.CH].addVectors(_fa, _fb).multiplyScalar(0.5);
   _fx.subVectors(_fa, _fb).normalize(); _fy.subVectors(A[B.CH], A[B.PEL]); _fy.addScaledVector(_fx, -_fy.dot(_fx)).normalize(); _fzc.crossVectors(_fx, _fy);
   Q[B.CH].setFromRotationMatrix(_fM.makeBasis(_fx, _fy, _fzc));
   pv(p, P.N, A[B.HD]); basisQ(pv(p, P.H, _fa).sub(A[B.HD]), _fzc, Q[B.HD]);
   for (const [b, i, j] of LIMB_B) { pv(p, i, _fa); pv(p, j, _fb); A[b].addVectors(_fa, _fb).multiplyScalar(0.5); basisQ(_fb.sub(_fa), b >= B.THL ? _fzp : _fzc, Q[b]); }
+  Q[B.ABD].slerpQuaternions(Q[B.PEL], Q[B.CH], 0.5); A[B.ABD].lerpVectors(A[B.PEL], A[B.CH], RAG_WT);
+  for (const [k, a, b, y, z, l] of RAG_ENDS) { pv(p, a, _fa); const q = pv(p, b, _fb).distanceTo(_fa) / l; Q[k].copy(Q[k < B.HNL ? k === B.FTL ? B.SHL : B.SHR : k === B.HNL ? B.FAL : B.FAR]); A[k].set(0, y * q, z * q).applyQuaternion(Q[k]).add(_fb); }   // a pose has no ankles or wrists of its own: straight on from the bone above
 }
+const RAG_LEN = (a, b) => Math.hypot(REST[a][0] - REST[b][0], REST[a][1] - REST[b][1], REST[a][2] - REST[b][2]), RAG_WT = (1.105 - REST[P.LP][1]) / (REST[P.LS][1] - REST[P.LP][1]);
+const RAG_ENDS = [[B.FTL, P.LK, P.LF, 0.045, 0.05, RAG_LEN(P.LK, P.LF)], [B.FTR, P.RK, P.RF, 0.045, 0.05, RAG_LEN(P.RK, P.RF)], [B.HNL, P.LE, P.LH, 0.065, 0.01, RAG_LEN(P.LE, P.LH)], [B.HNR, P.RE, P.RH, 0.065, 0.01, RAG_LEN(P.RE, P.RH)]];
 // relative joint rotations of a pose (parent^-1 * child)
 function poseRel(p, out, Q = poseRel.Q, A = poseRel.A) {
   ragFrames(p, Q, A);
@@ -10413,20 +10444,22 @@ class Rag {
     this.bodies = [];
     for (let b = 0; b < NB; b++) {
       const body = new CANNON.Body({ mass: RMASS[b], type: KIN, collisionFilterGroup: G_KIN, collisionFilterMask: G_RAG | G_PROP,
-        linearDamping: 0.04, angularDamping: b === B.HD ? 0.5 : 0.35, allowSleep: true, sleepSpeedLimit: 0.12, sleepTimeLimit: 1e9 });
+        linearDamping: 0.04, angularDamping: b === B.HD ? 0.3 : b > B.ABD ? 0.88 : 0.35, allowSleep: true, sleepSpeedLimit: 0.12, sleepTimeLimit: 1e9 });
       if (b === B.PEL) body.addShape(new CANNON.Box(new CV(0.14 * s, 0.1 * s, 0.1 * s)));
-      else if (b === B.CH) body.addShape(new CANNON.Box(new CV(0.13 * s, 0.21 * s, 0.1 * s)));
+      else if (b === B.CH) body.addShape(new CANNON.Box(new CV(0.13 * s, 0.17 * s, 0.1 * s)), new CV(0, 0.04 * s, 0));
+      else if (b === B.ABD) body.addShape(new CANNON.Box(new CV(0.12 * s, 0.07 * s, 0.092 * s)));
+      else if (b === B.FTL || b === B.FTR) body.addShape(new CANNON.Box(new CV(0.045 * s, 0.045 * s, 0.12 * s)));
+      else if (b === B.HNL || b === B.HNR) body.addShape(new CANNON.Sphere(0.042 * s));
       else if (b === B.HD) body.addShape(new CANNON.Sphere(0.11 * s));
       else {
         const L = len(b);
         if (b === B.UAL || b === B.UAR) for (const t of [-0.25, 0.22]) body.addShape(new CANNON.Sphere(0.05 * s), new CV(0, t * L, 0));
-        else if (b === B.FAL || b === B.FAR) { body.addShape(new CANNON.Sphere(0.045 * s), new CV(0, -0.15 * L, 0)); body.addShape(new CANNON.Sphere(0.045 * s), new CV(0, L / 2 + 0.06 * s, 0.01 * s)); }
+        else if (b === B.FAL || b === B.FAR) { for (const t of [-0.15, 0.36]) body.addShape(new CANNON.Sphere(0.042 * s), new CV(0, t * L, 0)); }
         else if (b === B.THL || b === B.THR) for (const t of [-0.28, 0, 0.3]) body.addShape(new CANNON.Sphere(0.07 * s), new CV(0, t * L, 0));
-        else { for (const t of [-0.26, 0.14]) body.addShape(new CANNON.Sphere(0.055 * s), new CV(0, t * L, 0));
-          body.addShape(new CANNON.Box(new CV(0.045 * s, 0.045 * s, 0.12 * s)), new CV(0, L / 2 + 0.045 * s, 0.05 * s)); }
+        else { for (const t of [-0.26, 0.05, 0.36]) body.addShape(new CANNON.Sphere(0.053 * s), new CV(0, t * L, 0)); }
       }
       body.position.set(C0[b].x, C0[b].y, C0[b].z); body.quaternion.set(Q0[b].x, Q0[b].y, Q0[b].z, Q0[b].w);
-      body.rag = this; body.bi = b; body.material = b === B.HD ? RGM.skin : b === B.SHL || b === B.SHR ? RGM.boot : RGM.cloth;
+      body.rag = this; body.bi = b; body.material = b === B.HD ? RGM.skin : b === B.FTL || b === B.FTR ? RGM.boot : b >= B.HNL ? RGM.skin : RGM.cloth;
       body.addEventListener("wakeup", () => { if (this.asleep) this.wake(); });
       body.addEventListener("collide", e => this.onContact(body, e));
       this.bodies.push(body);
@@ -10445,7 +10478,7 @@ class Rag {
     }
     this.mus = JOINTS.map(([a, b]) => new Muscle(this.bodies[a], this.bodies[b]));
     this.balP = new Muscle(ANCHOR, this.bodies[B.PEL]); this.balC = new Muscle(ANCHOR, this.bodies[B.CH]);
-    this.cons.push(...this.mus, this.balP, this.balC);
+    this.cons.push(...this.mus, this.balP, this.balC, Object.assign(new CANNON.Constraint(this.bodies[B.PEL], this.bodies[B.CH], { collideConnected: false }), { update() {} }));
     this.inw = false; this.inWorld(true);
     this.jon = false;
     this.dynamic = false; this.asleep = false; this.still = 0;
@@ -10487,6 +10520,7 @@ class Rag {
         const v = this.bodies[PT_BODY[i]].velocity, k = 1 / dt / PT_BODY.filter(x => x === PT_BODY[i]).length;
         v.x += clamp((p1[i * 3] - p0[i * 3]) * k, -4, 4); v.y += clamp((p1[i * 3 + 1] - p0[i * 3 + 1]) * k, -4, 4); v.z += clamp((p1[i * 3 + 2] - p0[i * 3 + 2]) * k, -4, 4);
       }
+      const V = b => this.bodies[b].velocity; V(B.PEL).lerp(V(B.CH), 0.5, V(B.ABD)); for (const k in B_KID) V(B_KID[k]).copy(V(+k));
       this.dynamic = true;
     }
     this.wake();
@@ -10518,8 +10552,9 @@ class Rag {
   }
   // muscle settings for this frame
   setMuscles(gain = 12) {
-    const jo = this.jolt;
-    for (let j = 0; j < NJ; j++) { const m = this.mus[j]; m.tmax = JOINTS[j][4] * this.str[j] * (jo ? 1 - jo[j] : 1); m.wq = this.wT[j]; m.gain = this.gainJ[j] || gain; }
+    const jo = this.jolt, n = this.n, S = this.str, up = n.alive && !n.fall && !n.hurt;   // on his feet the ankles hold; once he lets go they only drag
+    S[J_WAIST] = Math.max(S[J_SPINE], S[J_WAIST] < 0.12 ? S[J_WAIST] : 0); for (let j = J_ANKL; j < NJ; j++) S[j] = up ? 1 : 0;
+    for (let j = 0; j < NJ; j++) { const m = this.mus[j]; m.tmax = JOINTS[j][4] * this.str[j] * (jo ? 1 - jo[j] : 1); m.wq = this.wT[j]; m.gain = this.gainJ[j] || (up && (j === J_WAIST || j === J_SPINE || j >= J_ANKL && j < J_WRL) ? 20 : gain); }
     this.balP.tmax = 900 * this.sup * this.upK; this.balC.tmax = 350 * this.sup * this.upK;
   }
   // per physics sub-step: the balance "support" (weight, height spring, sway spring) under the pelvis and chest
@@ -10528,7 +10563,7 @@ class Rag {
     // a planted foot grips the floor (static friction, which the solver only approximates)
     for (let i = 0; i < 2; i++) if (this.plant[i]) {
       const sh = this.bodies[i ? B.SHR : B.SHL];
-      if (sh.position.y - (this.n.y0 || 0) < 0.4 * this.n.s) { const g = 0.6 * this.sup; sh.velocity.x *= 1 - g; sh.velocity.z *= 1 - g; }
+      if (sh.position.y - (this.n.y0 || 0) < 0.4 * this.n.s) { const g = 0.6 * this.sup, ft = this.bodies[i ? B.FTR : B.FTL]; sh.velocity.x *= 1 - g; sh.velocity.z *= 1 - g; ft.velocity.x *= 1 - g; ft.velocity.z *= 1 - g; }
     }
     // foot placement: the swinging foot is guided to where it should land
     for (let i = 0; i < 2; i++) { const T = this.footT[i]; if (!T) continue;
@@ -10632,9 +10667,9 @@ function gpFrames(n, kind, mirror, slow) {
 // stiffness, landings that depend on how hard and on what, doors that give way, and a safety net against ending up inside
 // walls or floors.
 const RG = { n: 0, far: 32, t: 0, stat: { lift: 0, side: 0 } };
-const RG_PAS = [16 / 420, 3 / 50, 4.5 / 95, 2 / 55, 4.5 / 95, 2 / 55, 13 / 380, 6 / 320, 13 / 380, 6 / 320];   // what a limp joint still resists with (N·m over its muscle)
+const RG_PAS = [16 / 420, 3 / 50, 4.5 / 95, 2 / 55, 4.5 / 95, 2 / 55, 13 / 380, 6 / 320, 13 / 380, 6 / 320, 16 / 420, 1.1 / 160, 1.1 / 160, 0.35 / 14, 0.35 / 14];   // what a limp joint still resists with (N·m over its muscle)
 const RG_ARM = [[P.LS, P.LE, P.LH, 2, 3, 1], [P.RS, P.RE, P.RH, 4, 5, -1]];
-const RG_TOUCH = [[0, 6, 8], [0, 1], [1], [2, 3], [3], [4, 5], [5], [6, 7], [7], [8, 9], [9]];   // the joints at each body part
+const RG_TOUCH = [[0, 6, 8], [0, 1], [1], [2, 3], [3], [4, 5], [5], [6, 7], [7], [8, 9], [9], [0, 10], [7, 11], [9, 12], [3, 13], [5, 14]];   // the joints at each body part
 // friction = the body part's number times the surface's; soft = how much of a landing it swallows
 const rgMat = (id, friction, soft) => ({ id: 9000 + id, friction, restitution: 0, soft });
 const RGM = { skin: rgMat(1, 0.9), cloth: rgMat(2, 1), boot: rgMat(3, 1.2), grass: rgMat(4, 0.92, 0.55), dirt: rgMat(5, 0.95, 0.4), sand: rgMat(6, 1.05, 0.7), hard: rgMat(7, 0.82, 0), tile: rgMat(8, 0.58, 0), wood: rgMat(9, 0.68, 0.15), wall: rgMat(10, 0.42, 0), step: rgMat(11, 0.6, 0) };
@@ -10773,7 +10808,7 @@ function rgWrist(n, i, v) {
   const W = n.rgWr || (n.rgWr = [{ d: v.clone(), o: v.clone() }, { d: v.clone(), o: v.clone() }]), w = W[i], dt = clamp(n.lastDt || 0.016, 0, 0.05);
   if (n.mode !== "phys" || n.alive && !n.fall) { w.d.copy(v); w.k = 0; return; }
   if (n.rag.asleep) { v.copy(w.d); return; }
-  w.k = Math.min(1, (w.k || 0) + dt * 3); _rd.copy(v); _rd.y -= 0.55; _rd.normalize();
+  w.k = Math.min(1, (w.k || 0) + dt * 3); { const q = n.rag.Q[i ? B.HNR : B.HNL]; _rd.set(0, 1, 0).applyQuaternion(q); }
   const y = n.p[(i ? P.RH : P.LH) * 3 + 1]; if (y - rgFloor(n.p[(i ? P.RH : P.LH) * 3], n.p[(i ? P.RH : P.LH) * 3 + 2], y + 0.05) < 0.1 && _rd.y < -0.1) { _rd.y = -0.1; _rd.normalize(); }   // the hand lies on the floor, not in it
   w.d.lerp(_rd, 1 - Math.exp(-dt * 11)).normalize(); v.lerp(w.d, w.k).normalize(); w.d.copy(v);
 }
@@ -10799,12 +10834,12 @@ function rgKeep(n) {
   const c = R.bodies[B.CH].position, q = R.bodies[B.PEL].position; _cva.set(q.x, q.y, q.z);
   for (const b of [B.HD, B.FAL, B.FAR, B.SHL, B.SHR]) { const o = R.bodies[b]; _cvb.set(o.position.x, o.position.y, o.position.z); const w = _cva.distanceToSquared(_cvb) > 0.01 && segBlocked(b < 7 ? _rd.set(c.x, c.y, c.z) : _cva, _cvb);
     const tall = w && w.top - w.bot > 0.9; if (tall) RG.stat.side++;
-    if (!!tall !== !!o.rgOut) { o.rgOut = !!tall; for (const x of b === B.HD ? [b] : [b, b - 1]) R.bodies[x].collisionFilterMask = (tall ? G_RAG : G_GROUND | G_RAG) | G_KIN | G_PLAYER | G_PROP; }
+    if (!!tall !== !!o.rgOut) { o.rgOut = !!tall; for (const x of b === B.HD ? [b] : [b, b - 1, B_KID[b]]) R.bodies[x].collisionFilterMask = (tall ? G_RAG : G_GROUND | G_RAG) | G_KIN | G_PLAYER | G_PROP; }
     if (tall) { const p = b < 7 ? c : q, dx = p.x - o.position.x, dz = p.z - o.position.z, l = Math.hypot(dx, dz) || 1; o.velocity.x += dx / l * 0.6; o.velocity.z += dz / l * 0.6; } }
 }
 function rgPre(dt) {   // once a frame, before the physics
   let m = 0; for (const n of npcs) { if (!n.rag.dynamic || n.rag.asleep) continue; m++; n.rgFar = Math.hypot(n.pos.x - player.pos.x, n.pos.z - player.pos.z) > RG.far; rdWeigh(n, dt); if (((RG.t + n.rgId) & 3) === 0) rgKeep(n); }
-  RG.t++; RG.n = m; world.solver.iterations = m <= 7 ? 12 : m <= 12 ? 10 : 8;
+  RG.t++; RG.n = m; world.solver.iterations = m <= 4 ? 12 : m <= 8 ? 10 : 8;
   if (m) { if (RG.gone.length) { for (const b of RG.gone) world.removeBody(b); RG.gone.length = 0; } rgDoors(); }
 }
 let _rgId = 0;
@@ -11856,7 +11891,7 @@ class NPC {
     if (!this.legsFree()) return;
     const up = _c1.set(0, 1, 0).applyQuaternion(cq(R.bodies[B.CH], _cq)), tUp = _c2.set(0, 1, 0).applyQuaternion(this.stum ? R.chQ : R.tQ[B.CH]);
     const tilt = Math.acos(clamp(up.dot(tUp), -1, 1)), pelY = R.bodies[B.PEL].position.y - (this.y0 || 0), b = this.bal;
-    if (this.stum) { const h = rdHang(this); b.hang = h > 0.3 ? (b.hang || 0) + dt * (h > 0.42 ? 2 : 1) : 0; if (b.hang > 0.12) { b.hang = 0; this.startFall(); return; } } else b.hang = 0;   // his weight is past his feet: nothing holds him up
+    if (this.stum) { const h = rdHang(this); const o = this.stum.run ? 0.1 : 0; b.hang = h > 0.3 + o ? (b.hang || 0) + dt * (h > 0.42 + o ? 2 : 1) : Math.max(0, (b.hang || 0) - dt * 2); if (b.hang > (o ? 0.17 : 0.12)) { b.hang = 0; this.startFall(); return; } } else b.hang = 0;   // his weight is past his feet: nothing holds him up
     const sg = !!this.stum;   // mid-stagger he's allowed to be far more off balance: the steps are what catch him
     if (tilt > (sg ? this.stum.run ? 1.15 : 0.95 : 0.7) || pelY < (sg ? 0.52 : 0.6) * (R.hT - (this.y0 || 0)) || (b.steps > (sg ? this.stum.run ? 22 : 14 : 9) && b.err > 0.2 * this.s) || b.err > (sg ? this.stum.run ? 2.1 : 1.4 : 0.8) * this.s) { this.startFall(); return; }
     R.com(_c3, _c4);
@@ -12026,6 +12061,7 @@ class NPC {
       _z.copy(f).addScaledVector(_v, -f.dot(_v)).normalize(); _x.crossVectors(_v, _z);
       _m4.makeBasis(_x, _v, _z); pt[nm].quaternion.setFromRotationMatrix(_m4); pt[nm].position.copy(_a);
     }
+    { const ph = this.mode === "phys" ? 1 : 0; this.flexW = clamp((this.flexW || 0) + (ph ? 9 : -4) * (this.lastDt || 0.016), 0, 1); }
     driveSoldier(this);
     const open = this.alive && this.surr && !this.arrest ? smooth(this.surr.k) : 0;   // hands up: empty, open palms
     if (this.sol && this.alive && !this.ownHands && this.gunL && this.gunL.kind && open < 0.05) this.gripHands();
