@@ -2055,11 +2055,11 @@ const GOB = (() => {
     const sp = d.v.length() || 1, slant = clamp(Math.abs(d.v.dot(n)) / sp, 0.28, 1), w = d.r * rnd(5.4, 7.6); _d.copy(d.v);
     if (slant < 0.62) mark(p, n, _d.negate(), w, w * Math.min(2.8, 1 / slant), 7); else { _d.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)); mark(p, n, _d, w * 1.25, w * 1.25, (Math.random() * 4) | 0); }
     if (d.r > 0.0052 && sp > 2.6 && Math.random() < 0.6) { _hp.copy(p).addScaledVector(b.copy(d.v).addScaledVector(n, -d.v.dot(n)).normalize(), rnd(0.03, 0.08)); _d.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)); mark(_hp, n, _d, w * 1.7, w * 1.7, 5 + ((Math.random() * 2) | 0)); }
-    if (Math.abs(n.y) < 0.3 && d.r > 0.0056 && Math.random() < 0.55) { const i = mark(p, n, up, 0.012, 0.01, 4); runs.push({ i, p: p.clone(), n: n.clone(), t: 0, L: rnd(0.07, 0.26) * (d.r / 0.008), w: d.r * rnd(1.8, 2.6), dur: rnd(1.8, 4) }); if (runs.length > 40) runs.shift(); }
+    if (Math.abs(n.y) < 0.3 && (d.jet || d.r > 0.0056) && Math.random() < (d.jet ? 0.7 : 0.55)) { const i = mark(p, n, up, 0.012, 0.01, 4); runs.push({ i, p: p.clone(), n: n.clone(), t: 0, L: rnd(0.07, 0.26) * (d.r / 0.008), w: d.r * rnd(1.8, 2.6), dur: rnd(1.8, 4) }); if (runs.length > 40) runs.shift(); }
   }
   let near = [], nearT = -1; const nearP = new THREE.Vector3(1e9, 0, 0);
   function gather(p) { if (timeNow - nearT < 0.4 && nearP.distanceToSquared(p) < 1) return near; nearT = timeNow; nearP.copy(p); near = (ROY.on ? (pgOk() && pgCell(p.x, p.z)) || [] : STATIC_PROPS).filter(q => q.x0 < p.x + 4 && q.x1 > p.x - 4 && q.z0 < p.z + 4 && q.z1 > p.z - 4 && q.bot < p.y + 3 && q.top > p.y - 4); return near; }
-  function drop(p, v, r) { const d = drops[dk]; dk = (dk + 1) % ND; d.on = true; d.p.copy(p); d.v.copy(v); d.r = r; d.t = 0; d.box = gather(p); return d; }
+  function drop(p, v, r) { const d = drops[dk]; dk = (dk + 1) % ND; d.on = true; d.p.copy(p); d.v.copy(v); d.r = r; d.t = 0; d.jet = false; d.box = gather(p); return d; }
   let budT = -1, bud = 0; const J = new THREE.Vector3(), A = new THREE.Vector3(), B = new THREE.Vector3(), W3 = new THREE.Vector3();
   function spray(p, dir, n, v0, v1, spread, r0, r1) {
     J.copy(dir).normalize(); A.set(0, 1, 0); if (Math.abs(J.y) > 0.9) A.set(1, 0, 0); A.cross(J).normalize(); B.crossVectors(J, A);
@@ -2087,9 +2087,43 @@ const GOB = (() => {
     h.strokeStyle = "#fff"; h.lineCap = "round"; for (let i = 0; i < 3 + v; i++) { let x = C + rnd(-24, 24), y = C + 12; const L = rnd(38, 104), w = rnd(3, 6.5); h.lineWidth = w; h.beginPath(); h.moveTo(x, y); for (let k = 0; k < 6; k++) { x += rnd(-4, 4); y += L / 6; h.lineTo(x, y); } h.stroke(); rag(x, y, w * 0.85, 0.1, 1); }
     const T = new THREE.CanvasTexture(cc); T.colorSpace = THREE.SRGBColorSpace; const Al = new THREE.CanvasTexture(ac); T.anisotropy = Al.anisotropy = 4;
     return new THREE.MeshStandardMaterial({ map: T, color: new THREE.Color().setRGB(1.25, 0.5, 0.5), envMapIntensity: 0.3, alphaMap: Al, transparent: true, depthWrite: false, roughness: 0.3, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40 }); });
+  // the thin stream that leaks out of a hole: a string of points thrown out by the heartbeat, drawn as one round thread; it thins, breaks up and lands
+  const NJ = 6, JN = 38, JS = 5, jGeo = new THREE.BufferGeometry(), jP = new Float32Array(NJ * JN * 2 * JS * 3), jNo = new Float32Array(jP.length), jIx = new Uint16Array(NJ * JN * 2 * JS * 6);
+  jGeo.setAttribute("position", new THREE.BufferAttribute(jP, 3).setUsage(THREE.DynamicDrawUsage)); jGeo.setAttribute("normal", new THREE.BufferAttribute(jNo, 3).setUsage(THREE.DynamicDrawUsage)); jGeo.setIndex(new THREE.BufferAttribute(jIx, 1).setUsage(THREE.DynamicDrawUsage)); jGeo.setDrawRange(0, 0);
+  const JM = new THREE.Mesh(jGeo, new THREE.MeshStandardMaterial({ ...wet, color: new THREE.Color().setRGB(0.27, 0, 0), roughness: 0.24, envMapIntensity: 0.6 })); JM.frustumCulled = false; JM.castShadow = false; scene.add(JM);
+  let BODY = null; const jets = [], jn = new THREE.Vector3(), jt = new THREE.Vector3(), ju = new THREE.Vector3(), jw = new THREE.Vector3(), jq = new THREE.Vector3(), jc = Array.from({ length: JS }, (_, i) => [Math.cos(i / JS * TAU), Math.sin(i / JS * TAU)]);
+  function jet(npc, w, part) { for (let i = 0, c = 0; i < jets.length; i++) if (jets[i].npc === npc && ++c > 1) { jets.splice(i, 1); break; } if (jets.length >= NJ) jets.shift();
+    const head = part === "head", limb = part && part !== "torso"; jets.push({ npc, w, t: 0, em: 0, k: 0, dur: rnd(7.5, 10.4), v0: head ? 1.25 : limb ? 1.75 : 1.5, r: head ? 0.004 : 0.0054, ph: rnd(0, TAU), pts: [], box: [] }); }
+  function jetStep(dt) { BODY = BODY || [[P.N, P.LP, 0.0085], [P.N, P.RP, 0.0085], [P.LP, P.LK, 0.0042], [P.RP, P.RK, 0.0042], [P.LK, P.LF, 0.0026], [P.RK, P.RF, 0.0026], [P.LE, P.LH, 0.0014], [P.RE, P.RH, 0.0014]]; let vi = 0, ii = 0;
+    for (let i = jets.length - 1; i >= 0; i--) { const j = jets[i], w = j.w; j.t += dt; if (SAFE || !j.npc.root || !j.npc.root.parent || npcs.indexOf(j.npc) < 0 || (j.t > j.dur && !j.pts.length)) { jets.splice(i, 1); continue; }
+      const f = j.t / j.dur, O = j.O || (j.O = new THREE.Vector3()), had = j.t > dt * 1.5; jw.copy(O); woundWorld(w, O); if (camera.position.distanceToSquared(O) > 900) { j.pts.length = 0; continue; }
+      if (w.tri) { w.hm.getVertexPosition(w.tri[0], a).applyMatrix4(w.hm.matrixWorld); w.hm.getVertexPosition(w.tri[1], b).applyMatrix4(w.hm.matrixWorld); w.hm.getVertexPosition(w.tri[2], c).applyMatrix4(w.hm.matrixWorld); b.sub(a); c.sub(a); jn.crossVectors(b, c).normalize(); if (jn.y > 0.4) { const l = Math.hypot(jn.x, jn.z), k = 0.917; if (l > 0.05) jn.set(jn.x / l * k, 0.4, jn.z / l * k); else jn.set(Math.cos(j.ph) * k, 0.4, Math.sin(j.ph) * k); } }   // out and over, never a fountain
+      j.box = gather(O); const BP = j.npc.p;
+      for (const q of j.pts) { q.t += dt; q.v.y -= 9.8 * dt; jt.copy(q.p); q.p.addScaledVector(q.v, dt); let hit = q.t > 1.4; const fy = ROY.on ? ISL.ht(q.p.x, q.p.z) : q.p.y < 0.2 ? OVL.y(q.p.x, q.p.z, 0) : -1e9; if (q.p.y < fy) hit = true; else for (const e of j.box) if (q.p.x > e.x0 && q.p.x < e.x1 && q.p.z > e.z0 && q.p.z < e.z1 && q.p.y > e.bot && q.p.y < e.top) { hit = true; break; }
+        if (!hit && q.t > 0.09 && BP) for (const e of BODY) { const x0 = BP[e[0] * 3], y0 = BP[e[0] * 3 + 1], z0 = BP[e[0] * 3 + 2], x = BP[e[1] * 3] - x0, y = BP[e[1] * 3 + 1] - y0, z = BP[e[1] * 3 + 2] - z0, u = clamp(((q.p.x - x0) * x + (q.p.y - y0) * y + (q.p.z - z0) * z) / (x * x + y * y + z * z + 1e-6), 0, 1), dx = q.p.x - x0 - x * u, dy = q.p.y - y0 - y * u, dz = q.p.z - z0 - z * u; if (dx * dx + dy * dy + dz * dz < e[2]) { q.dead = true; break; } }   // it lands on the clothes, not through them
+        if (hit) { q.dead = true; if (q.k % 5 === 0) drop(jt, q.v, rnd(0.0046, 0.0084)).jet = true; } }
+      j.pts = j.pts.filter(q => !q.dead);
+      if (f < 1) { j.em += dt; const step = 1 / 48; while (j.em > step) { j.em -= step; const T = j.t - j.em, beat = Math.pow(0.5 + 0.5 * Math.sin(T * 9.4 + 0.6), 1.4), pr = Math.pow(1 - f, 0.7) * (0.42 + 0.58 * beat), sp = j.v0 * pr; j.k++;
+          if (sp < 0.16) { continue; }
+          A.set(Math.sin(T * 9 + j.ph) + Math.sin(T * 17 + j.ph * 2) * 0.5, Math.sin(T * 11 + j.ph * 3) * 0.6, Math.cos(T * 8 + j.ph)).multiplyScalar(0.05); const v = new THREE.Vector3().copy(jn).add(A).multiplyScalar(sp); v.y += 0.42 * pr;
+          const p = new THREE.Vector3().copy(had ? jw : O).lerp(O, 1 - j.em / Math.max(dt, 1e-4)).addScaledVector(v, j.em); p.y -= 4.9 * j.em * j.em; j.pts.unshift({ p, v, t: j.em, k: j.k, sp, r: j.r * (0.55 + 0.5 * pr) * rnd(0.72, 1.25) }); if (j.pts.length > JN - 2) j.pts.pop(); } }
+      // draw: rings round each point, joined while the points are neighbours
+      const L = f < 1 && j.pts.length && j.pts[0].t < 0.05 ? [{ p: O, t: 0, k: j.pts[0].k, r: j.r * 0.8 }, ...j.pts] : j.pts, nn = L.length; if (nn < 2) continue;
+      for (let s = 0; s < nn * 2 - 1; s++) { const i0 = s >> 1, half = s & 1, q = L[i0], q1 = L[Math.min(nn - 1, i0 + 1)], pv = L[Math.max(0, i0 - 1)], q2 = L[Math.min(nn - 1, i0 + 2)];
+        if (half) { ju.copy(q.p).add(q1.p).multiplyScalar(0.5625).addScaledVector(pv.p, -0.0625).addScaledVector(q2.p, -0.0625); jt.copy(q1.p).sub(q.p); } else { ju.copy(q.p); jt.copy(q1.p).sub(pv.p); } const P0 = jq.copy(ju);
+        if (jt.lengthSq() < 1e-10) jt.set(0, -1, 0); jt.normalize(); ju.copy(camera.position).sub(P0).cross(jt); if (ju.lengthSq() < 1e-8) ju.set(1, 0, 0); ju.normalize(); jw.crossVectors(jt, ju);
+        const sl = Math.sqrt(q1.p.distanceToSquared(q.p)), gap0 = half ? Math.abs(q1.k - q.k) > 1 || sl > 0.17 : s > 0 && (Math.abs(q.k - pv.k) > 1 || pv.p.distanceToSquared(q.p) > 0.029), rad = e => e === L[nn - 1] ? 0 : e.r / Math.sqrt(1 + e.t * 1.6), thin = Math.min(1, Math.sqrt(0.045 / Math.max(sl, 0.02))), R = (half ? (rad(q) + rad(q1)) / 2 : rad(q)) * thin;
+        for (let e = 0; e < JS; e++) { const x = ju.x * jc[e][0] + jw.x * jc[e][1], y = ju.y * jc[e][0] + jw.y * jc[e][1], z = ju.z * jc[e][0] + jw.z * jc[e][1], o = (vi + e) * 3; jP[o] = P0.x + x * R; jP[o + 1] = P0.y + y * R; jP[o + 2] = P0.z + z * R; jNo[o] = x; jNo[o + 1] = y; jNo[o + 2] = z;
+          if (s && !gap0) { const u = (e + 1) % JS, A0 = vi - JS + e, B0 = vi - JS + u, A1 = vi + e, B1 = vi + u; jIx[ii++] = A0; jIx[ii++] = A1; jIx[ii++] = B0; jIx[ii++] = B0; jIx[ii++] = A1; jIx[ii++] = B1; } }
+        vi += JS; } }
+    jGeo.setDrawRange(0, ii); if (ii) { jGeo.attributes.position.needsUpdate = jGeo.attributes.normal.needsUpdate = jGeo.index.needsUpdate = true; } }
+  // the runs down the clothes below a hole: they grow longer as it leaks
+  const leak = Array.from({ length: 3 }, (_, v) => { const W0 = 128, H0 = 512, c = document.createElement("canvas"); c.width = W0; c.height = H0; const h = c.getContext("2d"); h.fillStyle = "#000"; h.fillRect(0, 0, W0, H0); h.fillStyle = "#fff";
+    for (let i = 0; i < 3 + v % 2; i++) { let x = 64 + (i ? rnd(-26, 26) : rnd(-4, 4)), y = 4; const E = i ? rnd(150, 380) : 478, wd = i ? rnd(2.6, 4.6) : rnd(5.5, 7), p1 = rnd(0, TAU), p2 = rnd(0, TAU), x0 = x; for (; y < E; y += 1.5) { x = x0 + Math.sin(y * 0.013 + p1) * 7 + Math.sin(y * 0.041 + p2) * 2.6; const k = y / E, r = wd * (1.25 - 0.65 * k + 0.16 * Math.sin(y * 0.09 + p2)); h.beginPath(); h.ellipse(x, y, r, r * 1.2, 0, 0, TAU); h.fill(); } h.beginPath(); h.ellipse(x, E, wd * 1.05, wd * 2.6, 0, 0, TAU); h.fill(); }
+    const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(0.24, 0, 0), envMapIntensity: 0.3, alphaMap: t, transparent: true, depthWrite: false, roughness: 0.26, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40 }); });
   // the sky's shine would turn dark blood blue: whatever light it gives back stays red, and tone says how deep
-  const tone = { value: 0.6 }; if (tone.value) for (const m of [sMat, D.material, ...pools.map(q => q.m.material), ...soak]) { const f = m.onBeforeCompile, k = m.customProgramCacheKey(); m.onBeforeCompile = (s, r) => { f.call(m, s, r); s.uniforms.uTone = tone; s.fragmentShader = "uniform float uTone;\n" + s.fragmentShader.replace("#include <opaque_fragment>", "outgoingLight = max(outgoingLight.r, dot(outgoingLight, vec3(0.3333))) * uTone * vec3(1.0, 0.035, 0.05);\n#include <opaque_fragment>"); }; m.customProgramCacheKey = () => (soak.includes(m) ? "bd-soak" : k) + "-red"; }
-  return { S, D, pools, drops, soak, drop, tone,
+  const tone = { value: 0.6 }; if (tone.value) for (const m of [sMat, D.material, ...pools.map(q => q.m.material), ...soak, ...leak, JM.material]) { const f = m.onBeforeCompile, k = m.customProgramCacheKey(); m.onBeforeCompile = (s, r) => { f.call(m, s, r); s.uniforms.uTone = tone; s.fragmentShader = "uniform float uTone;\n" + s.fragmentShader.replace("#include <opaque_fragment>", "outgoingLight = max(outgoingLight.r, dot(outgoingLight, vec3(0.3333))) * uTone * vec3(1.0, 0.035, 0.05);\n#include <opaque_fragment>"); }; m.customProgramCacheKey = () => (soak.includes(m) || leak.includes(m) ? "bd-soak" : k) + "-red"; }
+  return { S, D, pools, drops, soak, leak, JM, jets, drop, tone,
     get marks() { return S.count; },
     hit(p, d, part, weak) {   // the round goes through: most of it leaves with the round, a little comes back
       if (SAFE) return; if (budT !== timeNow) { budT = timeNow; bud = 60; } const far = camera.position.distanceToSquared(p) > 1600, k = Math.min(bud, weak ? 6 : far ? 10 : part === "head" ? 28 : 22); if (k <= 0) return; bud -= k + 4;
@@ -2098,12 +2132,12 @@ const GOB = (() => {
       bloodMist.spawn(_hp, _d.copy(d).multiplyScalar(1.1), 0.02, weak ? 0.06 : 0.12, 0.2, 0.32, 0, 4); },
     wall(p, n, d, far) { const m = 7 + ((Math.random() * 6) | 0); a.set(0, 1, 0); if (Math.abs(n.y) > 0.9) a.set(1, 0, 0); a.cross(n).normalize(); A.copy(a); B.crossVectors(n, A); const sp = 0.05 + far * 0.16, H = new THREE.Vector3();
       for (let i = 0; i < m; i++) { const t = rnd(0, TAU), r = sp * Math.sqrt(Math.random()); H.copy(p).addScaledVector(A, Math.cos(t) * r).addScaledVector(B, Math.sin(t) * r); land({ v: W3.copy(d).multiplyScalar(4), r: rnd(0.0026, 0.0095) }, n, H); } },
-    bleed(npc, w, weak) { if (SAFE || w.hm === undefined) return; bleeders.push({ npc, w, t: 0, nx: 0.15, dur: weak ? 2.5 : rnd(6, 9) }); if (bleeders.length > 14) bleeders.shift(); },
+    bleed(npc, w, weak, part) { if (SAFE || w.hm === undefined) return; if (!weak) jet(npc, w, part); bleeders.push({ npc, w, t: 0, nx: 0.15, dur: weak ? 2.5 : rnd(7, 10) }); if (bleeders.length > 14) bleeders.shift(); },
     neck(npc) { bleeders.push({ npc, neck: 1, t: 0, nx: 0, dur: 5 }); },
     pool(x, y, z, size) { y = OVL.y(x, z, y); const q = pools[pk]; pk = (pk + 1) % NP; q.m.position.set(x, y + 0.002 + pk * 0.00008, z); q.m.rotation.y = rnd(0, TAU); q.m.scale.setScalar(size); q.t = 0; q.g.value = 0; q.on = q.m.visible = true; q.who = null; q.oy = 0.002 + pk * 0.00008; return q; },
-    clear() { for (const d of drops) d.on = false; D.count = 0; S.count = 0; sk = 0; runs.length = bleeders.length = 0; for (const q of pools) q.on = q.m.visible = false; },
+    clear() { for (const d of drops) d.on = false; D.count = 0; S.count = 0; sk = 0; runs.length = bleeders.length = jets.length = 0; jGeo.setDrawRange(0, 0); for (const q of pools) q.on = q.m.visible = false; },
     update(dt) {
-      if (!(dt > 0)) return;
+      if (!(dt > 0)) return; jetStep(dt);
       for (let i = bleeders.length - 1; i >= 0; i--) { const q = bleeders[i], n = q.npc; q.t += dt; if (q.t > q.dur || SAFE || !n.root || !n.root.parent || npcs.indexOf(n) < 0) { bleeders.splice(i, 1); continue; }
         if (q.t < q.nx) continue; const f = q.t / q.dur; if (q.neck) { q.nx = q.t + 0.62; n.get(P.N, _hp); if (camera.position.distanceToSquared(_hp) > 900) continue; for (let k = 0; k < 5; k++) drop(_hp, W3.set(rnd(-0.55, 0.55), rnd(1.0, 1.9) * (1 - f * 0.75), rnd(-0.55, 0.55)), rnd(0.004, 0.008)); continue; }
         q.nx = q.t + rnd(0.1, 0.26) + f * 0.9; woundWorld(q.w, _hp); if (camera.position.distanceToSquared(_hp) > 900) continue; drop(_hp, W3.set(rnd(-0.16, 0.16), rnd(-0.1, 0.15), rnd(-0.16, 0.16)), rnd(0.004, 0.0068)); }
@@ -12591,7 +12625,7 @@ const _zAxis = new V3(0, 0, 1);
 // a gunshot wound: the owner's blood stain projected onto the soldier's own skinned clothes/skin at the hit point,
 // riding the skeleton like the body does, and spreading out over a few seconds as it bleeds
 const _wa = new V3(), _wb = new V3(), _wc = new V3(), _wp = new V3(), _wn = new V3(), _wt = new V3(), _wu = new V3();
-function addBodyWound(npc, sh, R, weak) {
+function addBodyWound(npc, sh, R, weak, part, run) {   // run: the long thin leak below the hole instead of the soaked patch
   const S = npc.sol, hm = sh.object, hg = hm.geometry, f = sh.face, bc = sh.barycoord;
   if (!bc || !hg.index) return;
   const hp = hg.attributes.position;
@@ -12604,14 +12638,14 @@ function addBodyWound(npc, sh, R, weak) {
   hm.getVertexPosition(f.a, _wa).applyMatrix4(hm.matrixWorld); hm.getVertexPosition(f.b, _wb).applyMatrix4(hm.matrixWorld); hm.getVertexPosition(f.c, _wc).applyMatrix4(hm.matrixWorld);
   const k = (_wa.distanceTo(_wb) + _wb.distanceTo(_wc) + _wc.distanceTo(_wa)) / Math.max(bl, 1e-9);
   if (!(k > 0)) return;
-  const Rb = R / k, depth = Math.max(Math.min(Rb * 0.55, 0.07 / k), 0.012 / k), lift = 0.0025 / k;
+  const Rb = R / k, depth = run ? (part === "head" ? 0.05 : 0.085) / k : Math.max(Math.min(Rb * 0.55, 0.07 / k), 0.012 / k), lift = (run ? 0.0032 : 0.0025) / k, yLo = run ? run / k : Rb, yHi = run ? 0 : Rb;
   const T = new V3().crossVectors(Math.abs(N.y) < 0.9 ? new V3(0, 1, 0) : new V3(1, 0, 0), N).normalize();
   T.applyAxisAngle(N, rr(0, TAU)); const Bt = new V3().crossVectors(N, T);
   {   // which way is down on this bit of cloth right now: the runs go that way (Bt points up)
     const E1 = _wb.clone().sub(_wa), E2 = _wc.clone().sub(_wa), e1 = new V3().fromBufferAttribute(hp, f.b), e2 = new V3().fromBufferAttribute(hp, f.c), e0 = new V3().fromBufferAttribute(hp, f.a); e1.sub(e0); e2.sub(e0);
     const A = E1.dot(E1), B = E1.dot(E2), C = E2.dot(E2), q = A * C - B * B; if (q > 1e-16) { const x = (E1.y * C - E2.y * B) / q, y = (E2.y * A - E1.y * B) / q; _wt.copy(e1).multiplyScalar(x).addScaledVector(e2, y); _wt.addScaledVector(N, -_wt.dot(N)); if (_wt.lengthSq() > 1e-12) { Bt.copy(_wt).normalize(); T.crossVectors(Bt, N).normalize(); } } }
-  const wMat = GOB.soak[(Math.random() * 3) | 0];
-  const w = { meshes: [], R: Rb, t: 0, grow: rr(5, 8), npc, centre: P.clone(), hm, vi: sh.face.a };
+  const wMat = (run ? GOB.leak : GOB.soak)[(Math.random() * 3) | 0];
+  const w = { meshes: [], R: Rb, t: 0, grow: rr(5, 8), npc, centre: P.clone(), hm, vi: sh.face.a, tri: [f.a, f.b, f.c], bc: bc.clone(), run: run ? yLo : 0 };
   for (const m of S.meshes.concat((S.extra || []).filter(e => !e.userData.armor))) {
     const g = m.geometry, ps = g.attributes.position, ns = g.attributes.normal, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, ix = g.index.array;
     if (m.userData.armor || m.userData.ok) continue;                          // the round stopped in the plate carrier: nothing soaks through
@@ -12621,7 +12655,7 @@ function addBodyWound(npc, sh, R, weak) {
       lo[0] = lo[1] = lo[2] = Infinity; hi[0] = hi[1] = hi[2] = -Infinity;
       for (const v of [a, b, c]) { _wp.fromBufferAttribute(ps, v).sub(P); const x = _wp.dot(T), y = _wp.dot(Bt), z = _wp.dot(N);
         if (x < lo[0]) lo[0] = x; if (x > hi[0]) hi[0] = x; if (y < lo[1]) lo[1] = y; if (y > hi[1]) hi[1] = y; if (z < lo[2]) lo[2] = z; if (z > hi[2]) hi[2] = z; }
-      return lo[0] < Rb && hi[0] > -Rb && lo[1] < Rb && hi[1] > -Rb && lo[2] < depth && hi[2] > -depth;
+      return lo[0] < Rb && hi[0] > -Rb && lo[1] < yHi && hi[1] > -yLo && lo[2] < depth && hi[2] > -depth;
     };
     for (let t = 0; t < ix.length; t += 3) {
       const a = ix[t], b = ix[t + 1], c = ix[t + 2];
@@ -12651,9 +12685,11 @@ function addBodyWound(npc, sh, R, weak) {
     dm.frustumCulled = false; dm.renderOrder = 2; dm.userData.decal = true; w.meshes.push({ dm, dg, C: new Float32Array(oC) });
   }
   if (!w.meshes.length) return;
-  setWoundSize(w, 0.5); (npc.woundList || (npc.woundList = [])).push(w); bodyWounds.push(w); GOB.bleed(npc, w, weak);
+  setWoundSize(w, 0.5); (npc.woundList || (npc.woundList = [])).push(w); bodyWounds.push(w); if (run) return; GOB.bleed(npc, w, weak, part);
+  if (!weak && camera.position.distanceToSquared(npc.pos) < 900) addBodyWound(npc, sh, part === "head" ? 0.03 : 0.045, weak, part, part === "head" ? 0.17 : /^(th|sh)/.test(part) ? 0.5 : /^(ua|fa|hd)/.test(part) ? 0.3 : 0.42);
 }
 function setWoundSize(w, s) {
+  if (w.run) { const r = 0.5 / w.R, l = 1 / (w.run * Math.max(0.12, s * 2 - 1)); for (const { dg, C } of w.meshes) { const uv = dg.attributes.uv.array; for (let i = 0; i < C.length; i += 2) { uv[i] = 0.5 + C[i] * r; uv[i + 1] = 1 + C[i + 1] * l; } dg.attributes.uv.needsUpdate = true; } return; }
   const r = 0.5 / (w.R * s);
   for (const { dg, C } of w.meshes) { const uv = dg.attributes.uv.array; for (let i = 0; i < C.length; i++) uv[i] = 0.5 + C[i] * r; dg.attributes.uv.needsUpdate = true; }
 }
@@ -12670,7 +12706,9 @@ function disposeWounds(npc) {
   npc.woundList = [];
 }
 // where a wound is in the world right now (for the pool under a body that bled out)
-function woundWorld(w, out) { w.hm.getVertexPosition(w.vi, out); return out.applyMatrix4(w.hm.matrixWorld); }
+const _wwa = new V3();
+function woundWorld(w, out) {   // the middle of the hole, on the body as it stands this very moment
+  const S = w.npc.sol; if (S) S.group.updateMatrixWorld(true); out.set(0, 0, 0); w.tri.forEach((v, i) => { w.hm.getVertexPosition(v, _wwa); out.addScaledVector(_wwa, w.bc.getComponent(i)); }); return out.applyMatrix4(w.hm.matrixWorld); }
 const _o = new V3(), _d = new V3(), _mz = new V3(), _ep = new V3(), _gq = new THREE.Quaternion();
 // ---- how each kind of gun kicks and flashes. Looks only: where the rounds go, the climb and the damage are the guns' own.
 // keep: how much of the shared recoil springs the gun still uses; rx/ry/rz (rad), y/z (m): the push of one shot; w: how fast it
@@ -12948,7 +12986,7 @@ function shootNPC(h, o, d, weak) {
     for (let i = 0; i < 5; i++) dust.spawn(h.point, _w.set(rr(-0.5, 0.5), rr(0.2, 0.9), rr(-0.5, 0.5)).addScaledVector(d, -0.8), 0.02, rr(0.15, 0.3), rr(0.4, 0.8), 0.35, 0.1, 2);
     updateNpcCount(); return;
   }
-  if (sh && sh.face && npc.wounds < 12) { npc.wounds++; addBodyWound(npc, sh, weak ? rr(0.06, 0.075) : (part === "head" ? rr(0.085, 0.1) : rr(0.16, 0.2)), weak); }   // blood soaks out where the round went in
+  if (sh && sh.face && npc.wounds < 12) { npc.wounds++; addBodyWound(npc, sh, weak ? rr(0.06, 0.075) : (part === "head" ? rr(0.085, 0.1) : rr(0.16, 0.2)), weak, part); }   // blood soaks out where the round went in
   SFX.flesh(clamp(8 / (h.distance + 2), 0.3, 1) * (weak ? 0.6 : 1));
   updateNpcCount();
   goreHit(h.point, d, part, weak);
@@ -19909,7 +19947,7 @@ else if (MISSION === 2) {   // four robbers about the flat, your partner beside 
   for (const p of [smoke, dust, fireballs, bloodMist, bloodDrops]) show(p.items[0].s);
   for (const p of [holes, bloodPools, bloodSplats]) show(p.items[0].d);
   show(splashes[0].m);
-  show(casings[0].m); show(GOB.pools[0].m); show(GORE.m); show(flash); show(ghost.root); show(handMag); show(lmA); show(handMagA); show(rkA);
+  show(casings[0].m); show(GOB.pools[0].m); show(GOB.JM); show(GORE.m); show(flash); show(ghost.root); show(handMag); show(lmA); show(handMagA); show(rkA);
   kick.add(ak.gun);
   flashLight.intensity = 0.0001;
   // compile every shader in parallel on the GPU driver's own threads (KHR_parallel_shader_compile) instead of one after
