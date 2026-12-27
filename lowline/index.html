@@ -134,6 +134,17 @@
     background: radial-gradient(ellipse at center, rgba(8,10,14,.55), rgba(4,5,8,.88)); overflow-y: auto; }
   .overlay { justify-content: safe center; } .overlay > * { flex-shrink: 0; }
   /* killed: the body cam's feed drops - a burst of static, then a black screen glitching */
+  #cxOv { position: fixed; inset: 0; z-index: 60; pointer-events: none; display: none; overflow: hidden; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  #cxOv.on, #cxOv.off { display: block; } #cxOv .b { position: absolute; inset: 0; background: #000; } #cxOv .g { position: absolute; inset: 0; background: #dfe6ea; opacity: 0; }
+  #cxOv .t { position: absolute; left: 0; right: 0; top: 22%; text-align: center; font-size: clamp(15px, 4vw, 24px); font-weight: 800; letter-spacing: .22em; color: #7dff9a; text-shadow: 0 0 12px rgba(80,255,130,.45); }
+  #cxOv .t i { display: inline-block; width: .55em; height: .55em; border-radius: 50%; background: currentColor; margin-right: .7em; vertical-align: .06em; }
+  #cxOv.off .t { color: #ff4a4a; text-shadow: 0 0 12px rgba(255,60,60,.45); }
+  #cxOv.on .b { animation: cxB .5s linear forwards; } #cxOv.on .g { animation: cxG .75s ease-out forwards; } #cxOv.on .t { animation: cxT 1.4s linear forwards; }
+  #cxOv.off .b { animation: cxC .3s ease-in both; } #cxOv.off .t { animation: cxT2 .3s linear both; }
+  @keyframes cxB { 0%, 30% { opacity: 1; } 38% { opacity: .5; } 46% { opacity: .85; } 100% { opacity: 0; } }
+  @keyframes cxG { 0%, 22% { opacity: 0; } 36% { opacity: .5; } 100% { opacity: 0; } }
+  @keyframes cxT { 0%, 12% { opacity: 0; } 16%, 70% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes cxC { 0% { opacity: 0; } 100% { opacity: 1; } } @keyframes cxT2 { 0%, 40% { opacity: 0; } 50%, 100% { opacity: 1; } }
   #camLost { position: fixed; inset: 0; z-index: 19; background: #000; display: none; overflow: hidden; pointer-events: none; font-family: ui-monospace, Menlo, Consolas, monospace; }
   #camLost.on { display: block; }
   #camLost canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
@@ -6950,7 +6961,7 @@ function meHit(zone, gun, by, dir) {   // true: that was the one that killed you
   const d = dmgOf(gun, zone, playerVest(), false), big = clamp(d / 80, 0.25, 1);
   life.lastHit = timeNow; life.flash = 1; life.hp -= d; if (PVP.on) { PVP.meHurtT = timeNow; if (by) PVP.meLastBy = by; }
   SFX.flesh(0.55); SFX.thud(zone === "chest" && playerVest() ? 0.9 : 0.5); rec.trauma = Math.min(1, rec.trauma + 0.45 + 0.4 * big);
-  HURT.stag = Math.max(HURT.stag, 0.25 + 0.35 * big); if (dir) bmPush(dir.x, dir.z, big);
+  HURT.stag = Math.max(HURT.stag, 0.25 + 0.35 * big); if (dir) bmPush(dir.x, dir.z, big); if (big > 0.42) cxKnock((big - 0.2) * 0.85, dir ? -Math.sign(dir.x * Math.cos(player.yaw) - dir.z * Math.sin(player.yaw)) : 0);
   // the round knocks your view and the gun off, away from where it came from
   const side = dir ? Math.sign(dir.x * Math.cos(player.yaw) - dir.z * Math.sin(player.yaw)) || 1 : Math.random() < 0.5 ? -1 : 1, k = zone === "arm" ? 1.5 : 1;
   rec.vrz += side * rr(5, 9) * big * k; rec.vry += side * rr(4, 8) * big * k; rec.vrx += rr(5, 11) * big * k; rec.vRoll += side * rr(2.5, 4.5) * big; rec.vYaw += side * rr(1.2, 2.6) * big; rec.vKick += rr(1.5, 3) * big;
@@ -7812,7 +7823,7 @@ function pvUI() {
   $("pvNew").addEventListener("click", () => pvLeave(true));
   $("pvMenu").addEventListener("click", () => pvLeave(false));
 }
-function pvLeave(online) { const u = new URL(location.href); let prev = "sandbox"; try { prev = localStorage.getItem("bcPrevMap") || "sandbox"; localStorage.setItem("bcMap", prev); } catch (e) {}
+function pvLeave(online) { if (cxLeave(() => pvLeave(online))) return; const u = new URL(location.href); let prev = "sandbox"; try { prev = localStorage.getItem("bcPrevMap") || "sandbox"; localStorage.setItem("bcMap", prev); } catch (e) {}
   for (const k of ["pvp", "size", "mission", "op", "oc", "hc"]) u.searchParams.delete(k); if (online && HOST.on) try { sessionStorage.setItem("llHostRe", "1"); } catch (e) {} u.searchParams.set("map", prev); if (online) u.searchParams.set("online", "1"); location.replace(u.href); }
 function pvMenuInit() {
   pvUI();
@@ -13114,7 +13125,7 @@ function fire(auto) {
   lastPlayerShot = timeNow; npcHear(player.pos.x, player.pos.z, attSup() ? 28 : 75);
   if (W.sprinting) W.runShot = timeNow;
   const kxB = [rec.vz, rec.vy, rec.vrx, rec.vrz, rec.vry], kxK = lerp(1, cur.adsRec, W.aim) * (1 + 0.4 * (vmS.run || 0)) * attRecoilK();
-  cur.recoil(kxK); kxShot(kxK, kxB);
+  cur.recoil(kxK); kxShot(kxK, kxB); cxShot();
   // muzzle flash + light
   // world-space effects
   camera.updateMatrixWorld(true);
@@ -14609,7 +14620,7 @@ function updateAKArms(dt) {
   const lp = new V3(), lq = new THREE.Quaternion();
   if (lmA.visible) { grip = "mag"; k = 0.85; barGrip(lmAInner.matrixWorld, MH.o, MH.a, MH.p, 0.0135, lp, lq); }
   else if (rkA.visible) { grip = "rack"; k = 1.35; barGrip(rkAInner.matrixWorld, RK_BAR[0], RK_BAR[1], RK_BAR[2], RK_BAR[3], lp, lq); }
-  else { grip = "guard"; k = 1; barGrip(lhAInner.matrixWorld, HG.o.clone().add(cur.guardOff), HG.a, GUARD_P, cur.guardHp, lp, lq, 0.128); GRL.pole.transformDirection(ak.gun.matrixWorld); gripLine(lp, lq, GW); GRL.pole.lerpVectors(GRL.p0, GRL.p1, GRL.k); }
+  else { grip = "guard"; k = 1; barGrip(lhAInner.matrixWorld, HG.o.clone().add(cur.guardOff), HG.a, GUARD_P, cur.guardHp, lp, lq, 0.128); GRL.pole.transformDirection(ak.gun.matrixWorld); gripLine(lp, lq, GW); cxRest(lp); GRL.pole.lerpVectors(GRL.p0, GRL.p1, GRL.k); }
   if (grip !== AKA.lastGrip) { if (AKA.lastGrip) { AKA.prevP.copy(AKA.curP); AKA.prevQ.copy(AKA.curQ); AKA.blendT = 0; } AKA.lastGrip = grip; }
   AKA.blendT = Math.min(1, AKA.blendT + dt / 0.09);
   const b = smooth(AKA.blendT);
@@ -15387,7 +15398,7 @@ function step(dt) {
     if (Math.abs(player.vy || 0) > 0.01) player.vy -= GRAV * 1.1 * dt;
     if (!ROY.air) collidePlayer(player.pos, 0.3, dt);
     if ((player.vy || 0) < -0.01) player.fallV = Math.max(player.fallV || 0, -player.vy);
-    { const air = Math.abs(player.vy || 0) > 0.01; if (player.wasAir && !air) bmLand(player.fallV || 0); if (!air) player.fallV = 0; if (player.wasAir && !air) { SFX.step && SFX.step(0.8); SFX.cloth(0.4); vmS.pv.y -= 0.09; rec.vKick += 0.6; } player.wasAir = air; }
+    { const air = Math.abs(player.vy || 0) > 0.01; if (player.wasAir && !air) { bmLand(player.fallV || 0); if ((player.fallV || 0) > 5.2) cxKnock(clamp((player.fallV - 4) / 6, 0.2, 0.8)); } if (!air) player.fallV = 0; if (player.wasAir && !air) { SFX.step && SFX.step(0.8); SFX.cloth(0.4); vmS.pv.y -= 0.09; rec.vKick += 0.6; } player.wasAir = air; }
     const sp = Math.hypot(player.vel.x, player.vel.z);
     player.bob += Math.PI * (1.5 + 0.32 * sp) * dt * clamp(sp / 0.6, 0, 1);   // cadence: ~2.4 steps/s walking, ~3 at a full run
     player.bobAmt = lerp(player.bobAmt, clamp(sp / 2.7, 0, 1.15), Math.min(1, dt * 9));
@@ -15435,7 +15446,7 @@ function step(dt) {
   const idle = Math.sin(timeNow * 0.37) * 0.0025 + Math.sin(timeNow * 1.35) * 0.0012;
   camera.rotation.set(player.pitch - rec.camKick * 0.45 + shx - rEnv * 0.07 + idle + vmS.stepPitch, player.yaw + shy + rec.camYaw * 0.3 + rEnv * 0.025 + Math.sin(timeNow * 0.29) * 0.002,
     Math.sin(player.bob) * 0.013 * bobA + rec.camRoll * 0.4 - rEnv * 0.03);
-  camera.position.y += rec.camY * 0.9 + vmS.stepY; bmCam(bobA); kxTick(dt);
+  camera.position.y += rec.camY * 0.9 + vmS.stepY; bmCam(bobA); kxTick(dt); cxCam(dt);
   { // running in kit: you sink into the run, each stride drops onto the lead foot, the head nods and the shoulders twist with the arms,
     // and everything strapped to you buzzes; after a run your breathing heaves the view for a while
     const rk = smooth(plSprK) * (1 - W.aim) * (state === "play" ? 1 : 0), ph = player.bob, sb = Math.sin(ph);
@@ -15542,7 +15553,7 @@ function step(dt) {
   { const wk = smooth(vmS.wall = lerp(vmS.wall || 0, wallBlock(), 1 - Math.exp(-dt * 9)));
     const rf = cur.rifle ? 1 : 0;   // a pistol just tips up and comes in to the chest; a rifle goes up to high ready
     _hp.y += (rf ? 0.035 : -0.03) * wk; _hp.z += (rf ? 0.09 : 0.05) * wk; _hp.x -= 0.035 * wk; _w.x += (rf ? 1.05 : 0.5) * wk * (1 - a * 0.3); _w.y += 0.12 * wk; _w.z += 0.18 * wk; }
-  swd = Math.max(swd, grDip() * 1.3, knDip() * 1.3);   // a grenade in the hand: the gun drops right out of view
+  cxGun(_hp, _w); swd = Math.max(swd, grDip() * 1.3, knDip() * 1.3, cxDip());   // a grenade in the hand: the gun drops right out of view
   _hp.y -= 0.22 * swd; _hp.x += 0.03 * swd; _hp.z += 0.05 * swd; _w.x -= 0.85 * swd; _w.y += 0.2 * swd; _w.z += 0.4 * swd;
   const hk = smooth(W.holK); if (!cur.kit) { _hp.y -= 0.42 * hk; _hp.x += 0.05 * hk; _w.x -= 0.9 * hk; } holder.visible = hk < 0.97;   // holstered: out of view
   // second-order follow: a little overshoot and settle instead of rigid motion
@@ -15615,7 +15626,7 @@ function setFaceBlur(on) {
 }
 for (const id of ["blurBtn", "blurBtn2"]) $(id).addEventListener("click", () => setFaceBlur(!faceBlur));
 // main menu / map picker: picking a map reloads the page into it
-function goMenu(map) { if (PVP.on && !map) { try { map = localStorage.getItem("bcPrevMap") || "sandbox"; } catch (e) { map = "sandbox"; } } const u = new URL(location.href); u.searchParams.delete("mission"); u.searchParams.delete("pvp"); u.searchParams.delete("size"); u.searchParams.delete("op"); u.searchParams.delete("oc"); u.searchParams.set("map", map || MAP); try { localStorage.setItem("bcMap", map || MAP); } catch (e) {} location.replace(u.href); }
+function goMenu(map) { if (cxLeave(() => goMenu(map))) return; if (PVP.on && !map) { try { map = localStorage.getItem("bcPrevMap") || "sandbox"; } catch (e) { map = "sandbox"; } } const u = new URL(location.href); u.searchParams.delete("mission"); u.searchParams.delete("pvp"); u.searchParams.delete("size"); u.searchParams.delete("op"); u.searchParams.delete("oc"); u.searchParams.set("map", map || MAP); try { localStorage.setItem("bcMap", map || MAP); } catch (e) {} location.replace(u.href); }
 $("menuMap").textContent = MAP_NAMES[MAP];
 function openMaps() { if (state !== "menu") return; state = "maps"; $("menu").classList.add("hidden"); $("maps").classList.remove("hidden"); setFocus(Math.max(0, MAPS.indexOf(MAP))); }
 function mapsBack() { if (state !== "maps") return; state = "menu"; $("maps").classList.add("hidden"); $("menu").classList.remove("hidden"); setFocus(2); }
@@ -19228,7 +19239,7 @@ function grFragBoom(o) {
   spawnSparks(up, 70, _grE.set(0, 1, 0), 16);
   if (p.y < 0.4) { const s = scorches[scorchK++ % scorches.length]; s.position.set(p.x, 0.008, p.z); s.scale.setScalar(rr(2.2, 3)); s.rotation.z = rr(0, TAU); s.visible = true; }
   else { _grR.set(p, _grB.set(0, -1, 0)); _grR.far = 0.5; const h = _grR.intersectObjects(propMeshes, false)[0]; if (h) wallHole(h.point, _grN.set(0, 1, 0), 0.35); }
-  grBoomSound(p, "frag"); grShake(p, 4.5);
+  grBoomSound(p, "frag"); grShake(p, 4.5); { const e = grPlayerEye(), d = e.distanceTo(p); if (d < 17) cxBlast(p, (1 - d / 18) * (grLOS(up, e) ? 1 : 0.4), 0.95 + 0.6 * (1 - d / 17)); }
   npcHear(p.x, p.z, 90);
   const _gby = PVP.on ? (o.by || PVP.me) : null;
   // people
@@ -19282,7 +19293,7 @@ function grFlashBang(o) {
   for (let i = 0; i < 5; i++) grFire.spawn(up, _grE.set(rr(-1, 1), rr(0, 1), rr(-1, 1)).multiplyScalar(2), 0.2, rr(1.2, 1.8), 0.08, 1, 0, 4);
   for (let i = 0; i < 10; i++) smoke.spawn(up, _grE.set(rr(-1, 1), rr(0.2, 1), rr(-1, 1)).multiplyScalar(rr(1, 3)), 0.2, rr(1, 1.8), rr(2, 4), 0.4, 0.2, 2.5);
   spawnSparks(up, 18, _grE.set(0, 1, 0), 6);
-  grBoomSound(p, "flash"); grShake(p, 2);
+  grBoomSound(p, "flash"); grShake(p, 2); { const e = grPlayerEye(), d = e.distanceTo(p); if (d < 13) cxBlast(p, (1 - d / 14) * (grLOS(up, e) ? 1 : 0.3), 1.1 + 1.5 * (1 - d / 13)); }
   npcHear(p.x, p.z, 70);
   o.m.g.traverse(x => { if (x.isMesh && x.material === grMat.m84) x.material = grMat.odDark; });   // scorched
   // you: how bad depends on how close, whether you could see it and whether you were looking at it
@@ -19348,8 +19359,219 @@ function smokeBlocks(a, b) {
 function boomFlash(p, color, I, dur) { boomLight.color.set(color); boomLight.position.set(p.x, p.y + 0.5, p.z); GR_FX.light = I; GR_FX.lightDur = dur; GR_FX.lightT = 0; }
 
 // ---- every frame
+// ===== the body camera is a real thing clipped to your chest: it gets switched on and off, knocked crooked and set straight again by hand;
+// a blast makes you throw an arm up; and your hands work at the gun - they shift their grip after a burst and tire if you keep firing
+const CX = { was: "", act: null, w: 0, off: 0, r: 0, v: 0, p: 0, vp: 0, fixT: 0, idle: 0, run: 0, runCd: 0, fat: 0, load: 0, shotT: -9, gripT: 0, shakeT: 0, sv: [], N: null, leaving: 0, tr: [0, 0, 0], ph: 0, dark: 0 };
+const CX_LOAD = { p: 0.034, de: 0.1, rev: 0.11, smg: 0.013, ar: 0.021, ak: 0.028, sn: 0.1, sg: 0.09 };
+// where the left hand goes, in the camera's own space: wrist, which way the fingers run, which way the palm looks, how far the fingers open
+const CX_POSE = {
+  face:  { p: new V3(0.075, 0.012, -0.15), y: new V3(0.93, 0.36, 0.05), z: new V3(0.05, -0.12, -1), open: 0.72 },
+  lens:  { p: new V3(-0.03, -0.135, -0.1), y: new V3(0.42, 0.9, 0.02), z: new V3(-0.15, -0.05, 1), open: 0.45 },
+  shake: { p: new V3(-0.15, -0.2, -0.34), y: new V3(0.25, 0.42, -0.86), z: new V3(0.35, -0.85, -0.3), open: 0.75 },
+};
+const _cxP = new V3(), _cxQ = new THREE.Quaternion(), _cxP2 = new V3(), _cxQ2 = new THREE.Quaternion(), _cxM = new THREE.Matrix4(), _cxX = new V3(), _cxY = new V3(), _cxZ = new V3(), _cxS = new V3(), _cxI = new THREE.Quaternion();
+const cxBusy = () => state !== "play" || W.reloading || !!W.sw || !!GR.act || W.scoped || SHD.up || SHD.want || SHD.k > 0.15 || !!DRN.phase || ROY.air || knDip() > 0.02;
+function cxStart(kind, dur, inn, out, k = 1) { const from = CX.act && CX.w > 0.03 && CX.lp ? [CX.lp.clone(), CX.lq.clone(), CX.pl.clone()] : null; CX.act = { kind, from, t: 0, dur, inn, out, k, s: rr(0.8, 1.2), hit: 0, a: rr(0.5, 1) * (Math.random() < 0.5 ? -1 : 1) }; }
+// something heavy: the clip slips and the picture hangs crooked until you put it right (only ever a tilt, so your aim is untouched)
+function cxKnock(k, side) { if (DRN.view || k < 0.05) return; const s = side || (Math.random() < 0.5 ? -1 : 1); CX.off = clamp(CX.off + s * k * rr(0.09, 0.14), -0.15, 0.15); CX.v += s * k * rr(0.8, 1.5); CX.vp -= k * rr(0.3, 0.6); CX.fixT = rr(0.9, 1.5); CX.idle = 0; }
+function cxBlast(p, s, dur) {   // a bang close by: the arm is up before you have thought about it
+  if (state !== "play" || DRN.view || s < 0.12) return; cxKnock(clamp(s * 1.05, 0, 1)); if (!cxBusy()) cxStart("face", dur, 0.17, 0.5, s); }
+function cxShot() { const P = KX.P; let l = 0.03; for (const q in KXP) if (KXP[q] === P) l = CX_LOAD[q] || l; CX.shotT = timeNow; CX.load += l; CX.fat = Math.min(1, CX.fat + l * (1 - 0.35 * CX.fat)); }
+const cxDip = () => !CX.act || cur.rifle ? 0 : CX.act.kind === "face" ? 0.16 * CX.w * (1 - 0.6 * smooth(W.aim)) : CX.act.kind === "power" ? 0.3 * CX.w : 0;
+function cxGun(hp, w) {   // tired arms: the gun trembles and sags a little; the sights stay honest
+  const f = CX.fat, e = f * f * (1 - 0.72 * smooth(W.aim)); if (e < 0.004) return; const t = timeNow, a = Math.sin(t * 27.3) + 0.6 * Math.sin(t * 38.9 + 1) + 0.5 * Math.sin(t * 17.1 + 2), b = Math.sin(t * 24.1 + 3) + 0.6 * Math.sin(t * 41.7) + 0.5 * Math.sin(t * 15.3 + 4);
+  hp.x += a * 0.0017 * e; hp.y += b * 0.0019 * e - 0.012 * e; w.x += b * 0.008 * e - 0.02 * e; w.y += a * 0.007 * e; w.z += a * 0.009 * e;
+}
+// ---- before the arms are posed: put back what was borrowed last frame, move the clip, decide what the hand does next
+function cxCam(dt) {
+  for (const [b, q] of CX.sv) b.quaternion.copy(q); CX.sv.length = 0; if (CX.ra) { GN.RightArm.scale.setScalar(1); CX.ra = false; }
+  if (state !== CX.was) { const o = CX.was; CX.was = state; if (state === "play" && o !== "pause") cxOn(); if (state !== "play" && state !== "pause") { CX.act = null; CX.w = 0; CX.off = CX.r = CX.v = CX.p = CX.vp = 0; CX.fat = CX.load = 0; } }
+  if (state !== "play") { if (CX.vm) { CX.vm = false; if (!GR.act) grVM.visible = false; } return; }
+  const n = Math.max(1, Math.ceil(dt / 0.01)), h = dt / n; for (let i = 0; i < n; i++) { CX.v += (170 * (CX.off - CX.r) - 15 * CX.v) * h; CX.r += CX.v * h; CX.vp += (-150 * CX.p - 13 * CX.vp) * h; CX.p += CX.vp * h; }
+  const a = smooth(W.aim), k = W.scoped || DRN.view ? 0 : 1 - 0.75 * a; camera.rotation.z += CX.r * k; camera.position.y += CX.p * 0.35 * k;
+  // hands
+  const q = timeNow - CX.shotT, busy = cxBusy(), quiet = !busy && !W.trigHeld && !W.padTrig;
+  if (q > 0.45) CX.fat = Math.max(0, CX.fat - dt * (0.07 + 0.09 * CX.fat)); if (q > 2.5) CX.load = 0;
+  // a long hard run shakes the clip loose too
+  CX.runCd -= dt; if (plSprK > 0.7) { CX.run += dt; if (CX.run > 5.5 && CX.runCd < 0 && Math.abs(CX.off) < 0.02) { cxKnock(rr(0.35, 0.5)); CX.runCd = 25; } } else CX.run = Math.max(0, CX.run - dt * 2);
+  if (!CX.act && quiet) {
+    if (Math.abs(CX.off) > 0.012) { CX.idle += dt; if (CX.idle > CX.fixT && q > 0.7 && W.aim < 0.3 && plSprK < 0.35 && timeNow - (life.lastHit || -9) > 0.9) cxStart("fix", rr(1.05, 1.3), 0.32, 0.4); }
+    else if (!W.holstered && CX.fat > 0.72 && q > 0.7 && W.aim < 0.3 && timeNow > CX.shakeT) { cxStart("shake", rr(1.15, 1.5), 0.26, 0.38); CX.shakeT = timeNow + 9; CX.load = 0; }
+    else if (!W.holstered && CX.load > 0.075 && q > 0.28 && timeNow > CX.gripT) { cxStart("grip", rr(0.72, 0.98), 0.2, 0.26, clamp(0.55 + CX.fat * 0.6, 0.5, 1.1)); CX.load = 0; CX.gripT = timeNow + rr(0.8, 1.6); }
+  }
+  if (Math.abs(CX.off) > 0.012 && busy && (CX.idle += dt) > 7) CX.off *= Math.exp(-dt * 0.8);   // never a free hand: it works its own way back
+}
+// ---- after the arms are posed: the left hand leaves the gun for a moment and comes back to exactly where it was
+function cxHand(dt) {
+  const A = CX.act; let tw = 0;
+  if (A) {
+    A.t += dt * (A.kind !== "grip" && A.t < A.dur - A.out && (W.trigHeld || W.padTrig) ? 3 : 1);   // needed on the gun: it hurries back
+    tw = smooth(clamp(A.t / A.inn, 0, 1)) * smooth(clamp((A.dur - A.t) / A.out, 0, 1)); if (A.kind === "power") tw = smooth(clamp((A.dur - A.t) / A.out, 0, 1));
+    if (cxBusy()) { A.drop = (A.drop || 0) + dt * 9; tw *= Math.max(0, 1 - A.drop); if (A.drop >= 1) A.t = A.dur; }
+    if (A.kind === "fix" && A.t > 0.4 && A.hit === 0) { A.hit = 1; CX.v += Math.sign(CX.off) * rr(0.25, 0.4); CX.vp += rr(0.1, 0.2); cxSnd("tap"); }
+    if (A.kind === "fix" && A.t > 0.5 && A.hit === 1) { A.hit = 2; CX.off = 0; CX.v -= Math.sign(CX.r) * 0.35; cxSnd("set"); }
+    if (A.kind === "grip" && A.t > A.dur * 0.55 && !A.hit) { A.hit = 1; SFX.cloth(0.3); if (!W.holstered) { vmS.rv.z += A.a * 0.22; vmS.rv.x -= 0.12; vmS.pv.y += 0.02; } }
+    if (A.t >= A.dur) { if (A.kind === "fix") CX.off = 0; CX.act = null; tw = 0; }
+  }
+  CX.w = tw; CX.fo = 0; CX.tg = null; if (tw < 0.002) CX.push = 0;
+  if (!CX.act || (tw < 0.002 && !(A.from && A.t < 0.16))) { if (CX.vm) { CX.vm = false; if (!GR.act) grVM.visible = false; } return; }
+  // whose arm: the one on the gun if there is a gun in hand, else a spare pair with the right arm folded away
+  const gun = holder.visible && vm.visible && !W.holstered, N = gun ? (cur.rifle ? AN : cur.kit && cur.kit.N && cur.kit.N.LeftArm ? cur.kit.N : null) : null, own = !!N, M = N || GN;
+  if (!own) { if (gun || GR.act || A.kind === "grip" || A.kind === "shake") return; if (!CX.vm) { CX.vm = true; grVM.visible = true; } GN.RightArm.scale.setScalar(1e-3); CX.ra = true; grArms.pose("Idle", 0); grArms.update(0, false); grVM.updateMatrixWorld(true); const b = GN.LeftArm; b.position.copy(b.parent.worldToLocal(grVM.localToWorld(_cxP.copy(GR_SH.Left)))); }
+  else if (CX.vm) { CX.vm = false; if (!GR.act) grVM.visible = false; }
+  camera.updateMatrixWorld(true); const H = M.LeftHand; H.updateWorldMatrix(true, false);
+  if (own) { H.matrixWorld.decompose(_cxP, _cxQ, _cxS); } else grLeftFrame(_cxP2.copy(GR_LREST), _cxP, _cxQ, -0.3);
+  {   // which way the elbow points now, so that it never pops when the hand sets off or comes home
+    const e = M.LeftForeArm.getWorldPosition(CX.eb || (CX.eb = new V3())), sh = M.LeftArm.getWorldPosition(_cxS), d = _cxX.copy(_cxP).sub(sh), l = d.lengthSq() || 1; e.sub(sh); e.addScaledVector(d, -e.dot(d) / l); if (e.lengthSq() < 1e-6) e.set(-0.7, -1, 0.2).transformDirection(camera.matrixWorld); e.normalize(); }
+  let open;
+  if (A.kind === "grip") {   // the palm eases off, slides a little along the gun and closes again
+    const u = clamp(A.t / A.dur, 0, 1), s = Math.sin(u * Math.PI), y = _cxY.set(0, 0, -1).transformDirection(camera.matrixWorld), d = _cxZ.set(0, -1, 0).transformDirection(camera.matrixWorld);
+const R1 = cur.rifle ? 1 : 0.42, sl = u < 0.25 ? 0 : u > 0.75 ? 0 : Math.sin((u - 0.25) / 0.5 * Math.PI);
+    _cxP2.copy(_cxP).addScaledVector(y, A.a * 0.05 * R1 * A.k * sl).addScaledVector(d, (cur.rifle ? 0.034 : 0.012) * A.k * s).addScaledVector(_cxX.set(-1, 0, 0).transformDirection(camera.matrixWorld), (cur.rifle ? 0 : 0.026) * A.k * s);
+    _cxQ2.copy(_cxQ).multiply(_cxI.setFromAxisAngle(_cxX.set(0, 1, 0), 0.14 * R1 * A.k * s)).multiply(_cxI.setFromAxisAngle(_cxX.set(1, 0, 0), -0.2 * R1 * A.k * s)); open = s; }
+  else {
+    const T = CX_POSE[A.kind === "face" ? "face" : A.kind === "shake" ? "shake" : "lens"]; _cxP2.copy(T.p); open = T.open * tw;
+    _cxY.copy(T.y).normalize(); _cxZ.copy(T.z); let wr = 0;
+    if (A.kind === "fix") { const u = clamp((A.t - 0.34) / 0.3, 0, 1), s = Math.sin(u * Math.PI); _cxP2.x += Math.sign(CX.off || CX.r || 1) * 0.02 * s; _cxP2.y += 0.022 * s; wr = 0.2 * s; CX.tw = Math.sign(CX.off || CX.r || 1) * (0.5 * Math.sin(u * Math.PI) - 0.22 * Math.sin(clamp((A.t - 0.62) / 0.25, 0, 1) * Math.PI)); } else CX.tw = 0;
+    if (A.kind === "face") { _cxP2.x += 0.02 * A.a; _cxP2.y += Math.sin(A.t * 9) * 0.004 + 0.012 * A.a; }
+    if (A.kind === "shake") { const u = clamp((A.t - 0.2) / (A.dur - 0.5), 0, 1), e = Math.sin(u * Math.PI); wr = Math.sin(A.t * 34) * 0.55 * e; _cxP2.y += Math.sin(A.t * 34 + 0.8) * 0.012 * e; open += 0.12 * Math.sin(A.t * 34) * e; }
+    _cxP2.y -= Math.sin(clamp(tw, 0, 1) * Math.PI) * (A.kind === "face" ? 0 : 0.035);   // it travels in a curve, under the gun rather than through it
+    _cxZ.addScaledVector(_cxY, -_cxZ.dot(_cxY)).normalize(); _cxX.crossVectors(_cxY, _cxZ); _cxQ2.setFromRotationMatrix(_cxM.makeBasis(_cxX, _cxY, _cxZ)); if (CX.tw) _cxQ2.multiply(_cxI.setFromAxisAngle(_cxX.set(0, 0, 1), CX.tw)); if (wr) _cxQ2.multiply(_cxI.setFromAxisAngle(_cxX.set(1, 0, 0), wr)); _cxI.identity();
+    camera.localToWorld(_cxP2); _cxQ2.premultiply(camera.getWorldQuaternion(_grQ3));
+    _cxP2.lerpVectors(_cxP, _cxP2, tw); if (own) _cxP2.addScaledVector(_cxX.set(-1, 0, 0).transformDirection(camera.matrixWorld), (A.kind === "face" ? 0.12 : 0.05) * Math.sin(clamp(tw, 0, 1) * Math.PI)); if (own && cur.rifle) _cxP2.addScaledVector(_cxX.set(0, -1, 0).transformDirection(kick.matrixWorld), 0.05 * Math.sin(clamp(tw / 0.45, 0, 1) * Math.PI)); if (own && !cur.rifle) _cxP2.addScaledVector(_cxX.set(-0.55, -0.1, -0.8).transformDirection(kick.matrixWorld), 0.055 * Math.sin(clamp(tw / 0.5, 0, 1) * Math.PI)); _cxQ2.slerpQuaternions(_cxQ, _cxQ2, tw); }
+  camera.getWorldQuaternion(_grQ3);
+  if (A.kind !== "grip") { const L = CX.wl || (CX.wl = { p: new V3(), x: 0, vx: 0, z: 0, vz: 0, at: -1 }), c = camera.worldToLocal(_cxX.copy(_cxP2)); if (timeNow - L.at > 0.1) { L.x = L.vx = L.z = L.vz = 0; L.p.copy(c); }
+    const h = Math.max(dt, 1e-3), ty = clamp((c.y - L.p.y) / h * 0.3, -0.7, 0.7), tx = clamp((c.x - L.p.x) / h * 0.26, -0.6, 0.6), n = Math.max(1, Math.ceil(h / 0.008)), q = h / n; L.p.copy(c); L.at = timeNow;
+    for (let i = 0; i < n; i++) { L.vx += (210 * (ty - L.x) - 15 * L.vx) * q; L.x += L.vx * q; L.vz += (210 * (tx - L.z) - 15 * L.vz) * q; L.z += L.vz * q; }
+    _cxQ2.multiply(_cxI.setFromAxisAngle(_cxX.set(1, 0, 0), L.x * tw)).multiply(_cxI.setFromAxisAngle(_cxX.set(0, 0, 1), L.z * tw)); }
+  if (A.from && A.t < 0.16) { const b = smooth(A.t / 0.16); _cxP2.lerpVectors(camera.localToWorld(_cxX.copy(A.from[0])), _cxP2, b); _cxQ2.slerpQuaternions(_cxI.copy(_grQ3).multiply(A.from[1]), _cxQ2, b); }   // caught halfway through something else: on from there
+  CX.lp = camera.worldToLocal((CX.lp || new V3()).copy(_cxP2)); CX.lq = (CX.lq || new THREE.Quaternion()).copy(_grQ3).invert().multiply(_cxQ2);
+  for (const b of ["LeftArm", "LeftForeArm", "LeftHand"]) CX.sv.push([M[b], M[b].quaternion.clone()]);
+  const pole = _cxS.set(...(A.kind === "face" ? [-1, 0.25, -0.25] : A.kind === "grip" ? [0, 0, 0.001] : [-0.75, -1, 0.25])).transformDirection(camera.matrixWorld).multiplyScalar(A.kind === "grip" ? 0 : tw).addScaledVector(CX.eb, A.kind === "grip" ? 1 : 1 - tw + 0.02).normalize().clone(); if (A.from && A.t < 0.16) pole.lerp(_cxX.copy(A.from[2]).transformDirection(camera.matrixWorld), 1 - smooth(A.t / 0.16)).normalize(); CX.pl = pole.clone().applyQuaternion(_cxI.copy(_grQ3).invert());
+  const tg = [_cxP2.clone(), _cxQ2.clone(), pole]; if (own && CX.push > 0) tg[0].addScaledVector(cxDir(), CX.push); solveArm("Left", tg[0], tg[1], tg[2], M); CX.tg = own ? tg : null;
+  CX.fo = open;
+}
+// ---- fingers: every one on its own spring, so they arrive one after another and never all do the same thing.
+// 0 = as posed on the gun, 1 = straight, below 0 = squeezed tighter
+const CX_F = ["Thumb", "Index", "Middle", "Ring", "Pinky"], CX_FK = [300, 460, 400, 330, 270], CX_FJ = [0.75, 1, 1.05], CX_SP = [0.5, 1, 0.2, -0.45, -1.1];
+const CXF = { Left: { x: [0, 0, 0, 0, 0], v: [0, 0, 0, 0, 0], s: 0, sv: 0 }, Right: { x: [0, 0, 0, 0, 0], v: [0, 0, 0, 0, 0], s: 0, sv: 0 }, id: null, idT: 2, grip: "", gT: 9, trig: 0, tap: 0 }, _cxT = [0, 0, 0, 0, 0];
+const cxBump = (u, a, b) => u <= a || u >= b ? 0 : Math.sin((u - a) / (b - a) * Math.PI);
+function cxSpring(S, T, sp, dt) {
+  const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n; for (let j = 0; j < n; j++) { for (let i = 0; i < 5; i++) { const k = CX_FK[i]; S.v[i] += (k * (T[i] - S.x[i]) - 1.25 * Math.sqrt(k) * S.v[i]) * h; S.x[i] += S.v[i] * h; } S.sv += (300 * (sp - S.s) - 22 * S.sv) * h; S.s += S.sv * h; }
+}
+function cxBend(N, side, S, lim) {
+  for (let f = 0; f < 5; f++) { const o = clamp(S.x[f], -lim, 0.96), st = S.s * CX_SP[f]; if (Math.abs(o) < 0.003 && Math.abs(st) < 0.003) continue;
+    for (let i = 1; i <= 3; i++) { const b = N[side + "Hand" + CX_F[f] + i]; if (!b) continue; const q = b.quaternion; CX.sv.push([b, q.clone()]);
+      const w = clamp(q.w, -1, 1), sn = Math.sqrt(1 - w * w); if (sn > 1e-3) { const k = 1 - clamp(o * CX_FJ[i - 1], -0.5, 0.97); q.setFromAxisAngle(_cxX.set(q.x / sn, q.y / sn, q.z / sn), 2 * Math.acos(w) * k); }
+      if (i === 1 && f && Math.abs(st) > 0.002) q.multiply(_cxI.setFromAxisAngle(_cxX.set(0, 0, 1), -st)); } }
+}
+function cxFingers(dt) {
+  if (state === "play" && holder.visible && vm.visible && !W.holstered) { cxHull(); cxFit(dt); }
+  if (state !== "play" || W.scoped || !!DRN.phase) return; const A = CX.act && CX.w > 0.002 ? CX.act : null, gun = holder.visible && vm.visible && !W.holstered;
+  const N = gun ? (cur.rifle ? AN : cur.kit && cur.kit.N && cur.kit.N.LeftArm ? cur.kit.N : null) : null, t = timeNow, T = _cxT, q = t - CX.shotT, a = smooth(W.aim), clip = W.reloading || !!W.sw || W.holK > 0.05;
+  // ---- the left hand
+  let sp = 0, lim = 0.1; T.fill(0); const w = CX.w;
+  if (A && A.kind === "grip") { const u = clamp(A.t / A.dur, 0, 1); for (let i = 0; i < 5; i++) T[i] = 0.72 * Math.min(1.1, A.k) * cxBump(u, 0.02 + (4 - i) * 0.035, 0.7 + i * 0.06) - 0.09 * cxBump(u, 0.8, 1.15); sp = 0.1 * CX.fo; }
+  else if (A && A.kind === "face") { const f = A.t < 0.22 ? 1 : 0; for (let i = 0; i < 5; i++) T[i] = w * ([0.6, 0.55, 0.4, 0.34, 0.5][i] + 0.3 * f + 0.07 * Math.sin(t * (17 + i * 2.3) + i * 1.7)); sp = w * (0.16 + 0.1 * f); }
+  else if (A && A.kind === "shake") { const e = cxBump(A.t, 0.15, A.dur - 0.2); for (let i = 0; i < 5; i++) T[i] = w * 0.55 + e * 0.42 * Math.sin(A.t * 34 - 0.9 - i * 0.45) + 0.35 * cxBump(A.t, A.dur - 0.45, A.dur - 0.05); sp = w * 0.12; lim = 0.45; }
+  else if (A && A.kind === "fix") { const p = smooth(clamp((A.t - 0.24) / 0.12, 0, 1)) * (1 - smooth(clamp((A.t - 0.78) / 0.12, 0, 1)));   // thumb and first finger close on the clip, the rest stay loose and out of the way
+    const o = [0.75, 0.85, 0.7, 0.55, 0.6], c = [0.28, 0.3, 0.42, 0.62, 0.8]; for (let i = 0; i < 5; i++) T[i] = w * (lerp(o[i], c[i], p) + (i > 1 ? 0.06 : 0.03) * Math.sin(A.t * 15 + i * 1.3) * p); sp = w * (0.12 - 0.05 * p); lim = 0.3; }
+  else if (A && A.kind === "power") { const p = 1 - smooth(clamp((A.t - 0.2) / 0.2, 0, 1)), c = [-0.1, 0.95, 0.05, -0.1, -0.1], o = [0.5, 0.6, 0.5, 0.45, 0.5]; for (let i = 0; i < 5; i++) T[i] = w * lerp(o[i], c[i], p); sp = w * 0.08; lim = 0.2; }
+  else if (N) {   // just holding on: fingers shift about, ease off on the move, squeeze when it kicks
+    const F = CXF; if (!F.id && (F.idT -= dt) <= 0 && q > 0.8 && !clip) { F.id = { k: Math.random() * 4 | 0, t: 0, d: rr(0.7, 1.15), a: rr(0.6, 1) * (1 - 0.5 * a) }; F.idT = rr(1.6, 4.6); }
+    if (F.id) { const I = F.id, u = (I.t += dt) / I.d; if (u >= 1 || q < 0.2) F.id = null; else for (let i = 0; i < 5; i++) T[i] += I.a * (I.k === 0 ? 0.5 * cxBump(u, i * 0.12, 0.45 + i * 0.13) : I.k === 1 ? (i === 1 ? 0.55 * (cxBump(u, 0, 0.4) + cxBump(u, 0.45, 0.85)) : 0) : I.k === 2 ? -0.1 * cxBump(u, 0, 0.5) + 0.26 * cxBump(u, 0.35 + i * 0.03, 1) : i < 2 ? 0.45 * cxBump(u, i * 0.15, 0.85) : 0.08 * cxBump(u, 0.2, 1)); }
+    const mv = clamp(player.bobAmt, 0, 1); for (let i = 0; i < 5; i++) T[i] += 0.03 * Math.sin(t * (0.9 + i * 0.13) + i * 2) + mv * 0.09 * Math.max(0, Math.sin(player.bob * 2 - i * 0.5)) + CX.fat * 0.07 * Math.sin(t * (19 + i * 3) + i) - (q < 0.25 ? 0.1 : 0.05 * a);
+    if (q < dt * 1.5) for (let i = 0; i < 5; i++) CXF.Left.v[i] += rr(1.5, 3.2) * (i === 1 ? 1.2 : 0.8);   // the shot rattles them
+  }
+  if (cur.rifle && N) {   // changing what it holds: opens on the way, closes finger by finger once it is there
+    if (AKA.lastGrip !== CXF.grip) { if (CXF.grip) CXF.gT = 0; CXF.grip = AKA.lastGrip; } CXF.gT += dt; if (CXF.gT < 0.4 && !A) { for (let i = 0; i < 5; i++) T[i] += 0.75 * cxBump(CXF.gT, -0.12, 0.2 + (4 - i) * 0.035); sp += 0.08; } }
+  else if (clip && !A) T.fill(0);   // a filmed reload has its own fingers
+  if (A && N && !cur.rifle && A.kind !== "grip") { const o = cxBump(w, -0.12, 0.6); for (let i = 0; i < 5; i++) T[i] = Math.max(T[i], 0.85 * o); }   // let go before it leaves
+  if (cur.rifle && N && cur.cxF && AKA.lastGrip === "guard") { const u = A && A.kind !== "grip" ? 1 - w : 1; for (let i = 0; i < 5; i++) { const b = cur.cxF.B[i]; T[i] = u * b + T[i] * (1 - 0.8 * b * u); if (b > 0.01) T[i] = Math.max(T[i], u * b * 0.97); } }
+  cxSpring(CXF.Left, T, sp, dt); const M = A && !N ? GN : N; if (M && !(GR.act && M === GN)) cxBend(M, "Left", CXF.Left, lim); if (CX.tg && N) cxClear(N, dt);
+  // ---- the right hand: finger along the gun until there is something to shoot, the others work the grip
+  if (!N) return; T.fill(0); const near = a > 0.3 || W.trigHeld || W.padTrig || q < 1.3; CXF.trig += ((near || clip ? 0 : 1) - CXF.trig) * Math.min(1, dt * (near ? 22 : 5));
+  T[1] = 0.62 * CXF.trig; T[0] = 0.16 * cxBump((t * 0.13) % 1, 0.1, 0.32) * (1 - a); for (let i = 2; i < 5; i++) T[i] = 0.02 * Math.sin(t * (1.1 + i * 0.17) + i * 1.9) + 0.12 * cxBump((t * 0.17 + 0.3) % 1, 0.1 + (i - 2) * 0.035, 0.24 + (i - 2) * 0.035) * (1 - a) - (q < 0.2 ? 0.08 : 0);
+  if (clip && !cur.rifle) T.fill(0); cxSpring(CXF.Right, T, 0, dt); cxBend(N, "Right", CXF.Right, 0.1);
+}
+// ---- the gun is solid: for every little square of its side view, how far left and right it reaches (in the gun's own space)
+const CXH = { key: "", nz: 86, ny: 50, dz: 0.015, dy: 0.01, z0: -1, y0: -0.35, a: null, b: null, job: null }, _cxA = new V3(), _cxB = new V3(), _cxC = new V3(), _cxV = new V3(), _cxG = new THREE.Matrix4();
+function cxHull() {   // measured from the model itself, a slice of the work per frame
+  const H = CXH; let key = cur.id; const L = []; const go = o => { if (!o.visible || o === flash) return; if (o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh && o.geometry.attributes.position && !(o.material && o.material.transparent && o.material.opacity < 0.5)) L.push(o); for (const c of o.children) go(c); };
+  if (!H.job && (H.tk = (H.tk || 0) + 1) % 30 && H.id === cur.id) return;
+  if (!H.job) { go(cur.gun); key += L.length; if (key === H.key) return; if (W.reloading || W.sw) { if (H.id !== cur.id) H.a = null; return; } const n = H.nz * H.ny; H.job = { key, id: cur.id, L, m: 0, t: 0, a: new Float32Array(n).fill(9), b: new Float32Array(n).fill(-9) }; H.id = cur.id; if (H.key.indexOf(cur.id) !== 0) H.a = null; }
+  const J = H.job; if (J.id !== cur.id) { H.job = null; H.id = null; return; } const inv = _ikm.copy(kick.matrixWorld).invert(); let left = 2600;
+  while (J.m < J.L.length && left > 0) { const o = J.L[J.m], P = o.geometry.attributes.position, I = o.geometry.index, n = (I ? I.count : P.count) / 3 | 0; _cxG.multiplyMatrices(inv, o.matrixWorld);
+    for (; J.t < n && left > 0; J.t++, left--) { const i = J.t * 3, g = k => I ? I.getX(i + k) : i + k; _cxA.fromBufferAttribute(P, g(0)).applyMatrix4(_cxG); _cxB.fromBufferAttribute(P, g(1)).applyMatrix4(_cxG).sub(_cxA); _cxC.fromBufferAttribute(P, g(2)).applyMatrix4(_cxG).sub(_cxA);
+      const q = Math.min(40, Math.ceil(Math.max(_cxB.length(), _cxC.length()) / 0.008) || 1); for (let u = 0; u <= q; u++) for (let v = 0; v <= q - u; v++) { const x = _cxA.x + (_cxB.x * u + _cxC.x * v) / q, y = ((_cxA.y + (_cxB.y * u + _cxC.y * v) / q - H.y0) / H.dy) | 0, z = ((_cxA.z + (_cxB.z * u + _cxC.z * v) / q - H.z0) / H.dz) | 0; if (y < 0 || z < 0 || y >= H.ny || z >= H.nz) continue; const c = z * H.ny + y; if (x < J.a[c]) J.a[c] = x; if (x > J.b[c]) J.b[c] = x; } }
+    if (J.t >= n) { J.t = 0; J.m++; } }
+  if (J.m >= J.L.length) { H.a = J.a; H.b = J.b; H.key = J.key; H.job = null; }
+}
+function cxIn(p, r) {   // is a ball at p (gun space) touching the gun, or the hand that holds the pistol?
+  const H = CXH; if (!H.a) return false; const y1 = ((p.y - r - H.y0) / H.dy) | 0, y2 = ((p.y + r - H.y0) / H.dy) | 0, z1 = ((p.z - r - H.z0) / H.dz) | 0, z2 = ((p.z + r - H.z0) / H.dz) | 0;
+  for (let z = Math.max(0, z1); z <= z2 && z < H.nz; z++) for (let y = Math.max(0, y1); y <= y2 && y < H.ny; y++) { const c = z * H.ny + y; if (p.x > H.a[c] - r && p.x < H.b[c] + r) return true; }
+  if (!cur.rifle && CXH.rh) for (const h of CXH.rh) if (h.distanceToSquared(p) < (r + 0.009) ** 2) return true;
+  return false;
+}
+const CX_PT = []; for (let i = 0; i < 30; i++) CX_PT.push({ p: new V3(), r: 0 });
+function cxPts(N) {   // the left hand as balls: finger joints and tips, palm, wrist, forearm
+  const inv = _cxG.copy(kick.matrixWorld).invert(); let n = 0; const add = (v, r) => { const o = CX_PT[n++]; o.p.copy(v).applyMatrix4(inv); o.r = r; }; N.LeftArm.updateWorldMatrix(true, true);
+  for (const f of CX_F) { const a = N["LeftHand" + f + "2"], b = N["LeftHand" + f + "3"], c = N["LeftHand" + f + "4"]; if (a) add(_cxA.setFromMatrixPosition(a.matrixWorld), 0.009); if (b) add(_cxB.setFromMatrixPosition(b.matrixWorld), 0.008); if (c) add(_cxC.setFromMatrixPosition(c.matrixWorld), 0.006); }
+  _cxA.setFromMatrixPosition(N.LeftHand.matrixWorld); _cxB.setFromMatrixPosition(N.LeftHandMiddle1.matrixWorld); add(_cxA, 0.026); add(_cxC.lerpVectors(_cxA, _cxB, 0.5), 0.02); add(_cxB, 0.015);
+  if (N.LeftHandPinky1) add(_cxC.setFromMatrixPosition(N.LeftHandPinky1.matrixWorld), 0.013); if (N.LeftHandIndex1) add(_cxC.setFromMatrixPosition(N.LeftHandIndex1.matrixWorld), 0.013);
+  _cxB.setFromMatrixPosition(N.LeftForeArm.matrixWorld); for (const k of [0.2, 0.4, 0.6]) add(_cxC.lerpVectors(_cxA, _cxB, k), 0.032 + k * 0.015);
+  if (!cur.rifle) { const R = CXH.rh || (CXH.rh = []); let m = 0; for (const f of CX_F) for (const i of [1, 2, 3]) { const b = N["RightHand" + f + i]; if (b) (R[m] || (R[m] = new V3())).setFromMatrixPosition(b.matrixWorld).applyMatrix4(inv), m++; } R.length = m; }
+  return n;
+}
+// the hand fitted to this gun: the palm goes down until it lies under it, every finger opens until it lies on it
+function cxFit(dt) {
+  if (!cur.rifle || !CXH.a || CXH.id !== cur.id) return; let F = cur.cxF;
+  if (F && F.key === CXH.key) { F.k = Math.min(1, F.k + dt * 4); return; }
+  if (CX.act || W.reloading || W.sw || W.aim > 0.02 || AKA.lastGrip !== "guard" || AKA.blendT < 1 || CXH.job || GRL.k < 0.995 || CXF.gT < 0.6) { CXF.ft = 0; return; } if ((CXF.ft = (CXF.ft || 0) + dt) < 0.35) return;   // once it has settled
+  const n = cxPts(AN), old = F ? F.d * smooth(F.k) : 0; let d = 0;
+  for (let i = 15; i < Math.min(n, 20); i++) { const o = CX_PT[i], y = o.p.y + old; for (let q = 0; q < 0.045; q += 0.002) { o.p.y = y - q; if (!cxIn(o.p, 0.007)) { d = Math.max(d, q); break; } } }
+  const B = [0, 0, 0, 0, 0], sv = []; F = { key: CXH.key, d, k: F ? F.k : 0, B };
+  for (let f = 0; f < 5; f++) for (let i = 1; i <= 3; i++) { const h = AN["LeftHand" + CX_F[f] + i]; if (h) sv.push([h, h.quaternion.clone(), f, i]); }
+  const got = [0, 0, 0, 0, 0], bd = [9, 9, 9, 9, 9];
+  for (let o = 0; o <= 0.9; o += 0.06) { for (const [h, q, f, i] of sv) { const w = clamp(q.w, -1, 1), sn = Math.sqrt(1 - w * w); if (sn > 1e-3) h.quaternion.setFromAxisAngle(_cxX.set(q.x / sn, q.y / sn, q.z / sn), 2 * Math.acos(w) * (1 - clamp(o * CX_FJ[i - 1], 0, 0.97))); }
+    cxPts(AN); for (let f = 0; f < 5; f++) { if (got[f]) continue; let m = 0; for (let j = 0; j < 3; j++) { const p = CX_PT[f * 3 + j].p, y = p.y + old - d; let q = 0; for (; q < 0.05; q += 0.002) { p.y = y; if (!cxIn(p, 0.008 - q)) break; if (q > 0.006) { q = 0.05; break; } } m += q; } if (m < bd[f] - 1e-4) { bd[f] = m; B[f] = o; } if (m === 0) got[f] = 1; } }
+  for (let f = 0; f < 5; f++) if (B[f] > 0) B[f] = Math.min(0.94, B[f] + 0.05);
+  for (const [h, q] of sv) h.quaternion.copy(q); AN.LeftArm.updateWorldMatrix(true, true); cur.cxF = F;
+}
+const cxRest = (lp) => { const F = cur.cxF; if (F && F.d) lp.addScaledVector(_cxV.set(0, -1, 0).transformDirection(kick.matrixWorld), F.d * smooth(F.k)); };
+// which way is out: a rifle is let go downwards, then round its left side, and over the top to reach the face
+const cxDir = () => _cxV.set(Math.cos(CX.pa), Math.sin(CX.pa), 0).transformDirection(kick.matrixWorld);
+function cxClear(N, dt) {
+  const A = CX.act; if (!A || !CXH.a) return; const w = CX.w, dn = -Math.PI / 2, lf = -Math.PI, s0 = cur.rifle ? dn : lf, e = A.kind === "grip" ? s0 : A.kind === "face" ? -Math.PI * 1.5 : lf, m = A.kind === "face" ? (w < 0.5 ? lerp(s0, lf, smooth(clamp((w - 0.08) / 0.3, 0, 1))) : lerp(lf, e, smooth((w - 0.6) / 0.4 < 0 ? 0 : (w - 0.6) / 0.4))) : lerp(s0, e, smooth(clamp((w - 0.08) / 0.4, 0, 1)));
+  if (!(CX.push > 0.001)) { CX.pa = m; CX.push = 0; } else CX.pa += (m - CX.pa) * Math.min(1, dt * 26);
+  const n = cxPts(N), rk = smooth(clamp(w / 0.3, 0, 1)), cx = Math.cos(CX.pa), sy = Math.sin(CX.pa); let need = 0;
+  for (; need < 0.26; need += 0.007) { let hit = false; for (let i = 0; i < n && !hit; i++) { const p = CX_PT[(i + (CX.li || 0)) % n], d = need - CX.push; _cxA.set(p.p.x + cx * d, p.p.y + sy * d, p.p.z); if (cxIn(_cxA, p.r * rk)) { hit = true; CX.li = (i + (CX.li || 0)) % n; } } if (!hit) break; }   // the whole hand together
+  if (need >= 0.26) need = CX.push;
+  need *= smooth(clamp(w / 0.12, 0, 1)); const k0 = CX.push, d = need - k0; CX.push = k0 + clamp(d, -dt * 0.9, dt * (A.kind === "face" ? 2 : 1.1)) * Math.min(1, dt * (d > 0 ? 60 : 16)); if (Math.abs(CX.push - k0) < 2e-4) return;
+  const g = CX.tg; g[0].addScaledVector(cxDir(), CX.push - k0); solveArm("Left", g[0], g[1], g[2], N);
+}
+// ---- the switch
+function cxSnd(k) {
+  if (!AC) return; const t = AC.currentTime;
+  if (k === "tap") { nz(t, 0.03, "bandpass", 700, 400, 0.22, 1); nz(t + 0.05, 0.12, "bandpass", 1500, 700, 0.05, 0.8); }
+  else if (k === "set") { nz(t, 0.02, "highpass", 2400, 1800, 0.12, 1); tone(t, 0.05, 210, 120, 0.12); }
+  else if (k === "on") { nz(t + 0.02, 0.02, "highpass", 2600, 2000, 0.16, 1); tone(t + 0.14, 0.07, 1650, 1650, 0.05); tone(t + 0.27, 0.11, 2200, 2200, 0.05); }
+  else { nz(t, 0.02, "highpass", 2600, 2000, 0.16, 1); tone(t + 0.05, 0.08, 1900, 1900, 0.05); tone(t + 0.18, 0.16, 1200, 1200, 0.05); }
+}
+function cxOv(on) {
+  let d = $("cxOv"); if (!d) { d = document.createElement("div"); d.id = "cxOv"; d.innerHTML = '<div class="b"></div><div class="g"></div><div class="t"><i></i><span></span></div>'; document.body.appendChild(d); }
+  d.querySelector("span").textContent = on ? "CAMERA ON" : "CAMERA OFF"; d.className = ""; void d.offsetWidth; d.className = on ? "on" : "off"; return d;
+}
+function cxOn() {
+  CX.off = CX.r = CX.v = CX.p = CX.vp = 0; CX.fat = CX.load = 0; CX.leaving = 0; if (ROY.on || TUT.on) return;
+  const d = cxOv(true); clearTimeout(CX.to); CX.to = setTimeout(() => { d.className = ""; }, 1500); cxSnd("on"); if (!cxBusy()) cxStart("power", 0.95, 0.01, 0.6);
+}
+function cxLeave(go) {   // true: switching off first, go() is called when the picture has gone
+  if (CX.leaving === 2) return false; if (CX.leaving === 1) return true; if (state !== "play" && state !== "pause") return false;
+  CX.leaving = 1; cxOv(false); cxSnd("off"); setTimeout(() => { CX.leaving = 2; go(); }, 520); return true;
+}
 function updateGrenades(dt) {
-  if (state === "play") { grUpdateHand(dt); knUpdate(dt); }
+  if (state === "play") { grUpdateHand(dt); knUpdate(dt); cxHand(dt); cxFingers(dt); }
   for (const kk of ["zT", "tT"]) if (SHD[kk] && performance.now() - SHD[kk] > 350) { SHD[kk] = 0; shStow(); }
   shUpdate(dt);
   for (const o of GR.live) {
