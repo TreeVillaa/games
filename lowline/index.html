@@ -6929,7 +6929,7 @@ function meHit(zone, gun, by, dir) {   // true: that was the one that killed you
   const d = dmgOf(gun, zone, playerVest(), false), big = clamp(d / 80, 0.25, 1);
   life.lastHit = timeNow; life.flash = 1; life.hp -= d; if (PVP.on) { PVP.meHurtT = timeNow; if (by) PVP.meLastBy = by; }
   SFX.flesh(0.55); SFX.thud(zone === "chest" && playerVest() ? 0.9 : 0.5); rec.trauma = Math.min(1, rec.trauma + 0.45 + 0.4 * big);
-  HURT.stag = Math.max(HURT.stag, 0.25 + 0.35 * big);
+  HURT.stag = Math.max(HURT.stag, 0.25 + 0.35 * big); if (dir) bmPush(dir.x, dir.z, big);
   // the round knocks your view and the gun off, away from where it came from
   const side = dir ? Math.sign(dir.x * Math.cos(player.yaw) - dir.z * Math.sin(player.yaw)) || 1 : Math.random() < 0.5 ? -1 : 1, k = zone === "arm" ? 1.5 : 1;
   rec.vrz += side * rr(5, 9) * big * k; rec.vry += side * rr(4, 8) * big * k; rec.vrx += rr(5, 11) * big * k; rec.vRoll += side * rr(2.5, 4.5) * big; rec.vYaw += side * rr(1.2, 2.6) * big; rec.vKick += rr(1.5, 3) * big;
@@ -10758,7 +10758,7 @@ function rgFall(n, dt) {
   rgLand(n, D, dt);
   const c = R.bodies[B.CH].position, h = (c.y - rgFloor(c.x, c.z, c.y + 0.02)) / n.s, d = n.rgD || (n.rgD = new V3());
   if (rgWay(n, d) > 0.5 && h > 0.4) f.dir.lerp(d, Math.min(1, dt * 6)).normalize();   // he answers the way he is really falling
-  if (h < 0.3) D.land += dt;
+  if (h < 0.3) { D.land += dt; rfHit(n, D); }
   if (D.land < 0.12 && h > 0.2 && f.t > 0.08 && f.t < 1.8) {
     const k = lerp(0.6, 0.3, clamp((h - 0.35) / 0.6, 0, 1));   // harder the nearer the ground gets
     if (f.style !== 2) rgBrace(n, k, f.style === 1 ? f.arm : 0);
@@ -10803,7 +10803,7 @@ function rgKeep(n) {
     if (tall) { const p = b < 7 ? c : q, dx = p.x - o.position.x, dz = p.z - o.position.z, l = Math.hypot(dx, dz) || 1; o.velocity.x += dx / l * 0.6; o.velocity.z += dz / l * 0.6; } }
 }
 function rgPre(dt) {   // once a frame, before the physics
-  let m = 0; for (const n of npcs) { if (!n.rag.dynamic || n.rag.asleep) continue; m++; n.rgFar = Math.hypot(n.pos.x - player.pos.x, n.pos.z - player.pos.z) > RG.far; if (((RG.t + n.rgId) & 3) === 0) rgKeep(n); }
+  let m = 0; for (const n of npcs) { if (!n.rag.dynamic || n.rag.asleep) continue; m++; n.rgFar = Math.hypot(n.pos.x - player.pos.x, n.pos.z - player.pos.z) > RG.far; rdWeigh(n, dt); if (((RG.t + n.rgId) & 3) === 0) rgKeep(n); }
   RG.t++; RG.n = m; world.solver.iterations = m <= 7 ? 12 : m <= 12 ? 10 : 8;
   if (m) { if (RG.gone.length) { for (const b of RG.gone) world.removeBody(b); RG.gone.length = 0; } rgDoors(); }
 }
@@ -11192,6 +11192,7 @@ function navPath(ax, az, bx, bz) {   // [[x, z], ...] ending at b, or null if th
 // ---- what the soldiers can sense of you: gunshots carry far but only give a rough direction
 let lastPlayerShot = -99;
 function npcHear(x, z, range) {
+  rdNoise(x, player.pos.y + 1, z, range * 0.13);
   for (const n of npcs) {
     if (!n.alive || !n.ai) continue;
     const ai = n.ai, d = Math.hypot(x - n.pos.x, z - n.pos.z); if (d > range) continue;
@@ -11226,7 +11227,7 @@ function rdKnock(n, st, dir) {
 }
 // every frame on his feet but not steady: he leans back against it a moment late, twists, folds, and runs on
 function rdBalance(n, dt) {
-  const R = n.rag, b = n.bal, s = n.s, st = n.stum, k = 1 - Math.exp(-dt / 0.13);
+  const R = n.rag, b = n.bal, s = n.s, st = n.stum, k = 1 - Math.exp(-dt / (b.late || (b.late = rr(0.09, 0.2))));
   b.lx = (b.lx || 0) + ((b.dx || 0) - (b.lx || 0)) * k; b.lz = (b.lz || 0) + ((b.dz || 0) - (b.lz || 0)) * k;   // he feels it late, and answers it late
   const e = Math.hypot(b.lx, b.lz), c = Math.cos(n.yaw), sn = Math.sin(n.yaw);
   if (e > 0.05 * s) { const a = clamp((e / s - 0.05) * 1.1, 0, 0.4) * n.phy.lean; rdTip(R.chQ, -b.lz, 0, b.lx, a); rdTip(R.upQ, b.lz, 0, -b.lx, a * 0.3); }   // the chest goes against it, the hips under it
@@ -11269,7 +11270,8 @@ const RD_ACT = [{ back: ["heel", "heel", "knees", "slide"], front: ["knee", "kne
   { back: ["elbow", "head", "reach", "roll", "elbow"], front: ["push", "head", "drag", "push"], side: ["curl", "head", "open", "reach"], wall: ["elbow", "head", "head", "open"] }];
 function rdActs(n, h, L) {
   const tired = clamp(1 - h.t / 28, 0.4, 1); let tone = 0;
-  for (let i = 0; i < 2; i++) tone = Math.max(tone, rdAct(n, h, L, i, tired));
+  if (rdHears(n, h)) for (const k of ["act", "actL"]) { const o = h[k]; h[k] = { k: k === "act" ? "duck" : "tuck", how: o ? o.how : "side", sd: o ? o.sd : 1, t0: h.t + rr(0.04, 0.14), d: rr(0.8, 1.5), rest: rr(0.3, 1.2), a: rr(0.75, 1), fast: 1 }; }
+  h.wL = rdAct(n, h, L, 0, tired); h.wA = rdAct(n, h, L, 1, tired); tone = Math.max(h.wL, h.wA);
   h.tone = lerp(0.17, 0.72, Math.min(1, tone)) * (0.7 + 0.3 * tired);   // slack while he rests: the floor holds him up, not his muscles
 }
 function rdAct(n, h, L, slot, tired) {
@@ -11277,14 +11279,17 @@ function rdAct(n, h, L, slot, tired) {
   if (!A || h.t > A.t0 + A.d + A.rest) {
     n.frame(); const y = n.bz.y, up = n.by.y, how = up > 0.35 && up < 0.92 ? "wall" : y > 0.45 ? "back" : y < -0.45 ? "front" : "side", list = RD_ACT[slot][how]; let k = list[(Math.random() * list.length) | 0]; if (A && k === A.k) k = list[(Math.random() * list.length) | 0];
     let sd = Math.random() < 0.5 ? 1 : -1; if (!slot && h.kind !== "stomach" && Math.random() < 0.7) sd = -(h.side || 1);   // mostly the good leg
-    A = h[key] = { k, how, sd, t0: h.t + (A ? 0 : rr(0.2, 0.9)), d: rr(1, 2.4) * (1.8 - 0.8 * tired), rest: Math.random() < 0.25 ? rr(1.6, 3.2) : rr(0.15, 1.1) * (2 - tired), a: rr(0.7, 1.15) * tired, two: Math.random() < 0.35 };
+    A = h[key] = { k, how, sd, t0: h.t + (A ? 0 : rr(0.2, 0.9)), d: rr(1, 2.4) * (1.8 - 0.8 * tired), rest: Math.random() < 0.25 ? rr(1.6, 3.2) : rr(0.15, 1.1) * (2 - tired), a: rr(0.7, 1.15) * tired, two: Math.random() < 0.35 }; if (slot && Math.random() < 0.55 && (A.wall = rdFindWall(n, sd) || rdFindWall(n, -sd) && (A.sd = -sd, rdFindWall(n, -sd)))) A.k = "feel";
   }
-  const u = (h.t - A.t0) / A.d, w = u <= 0 || u >= 1 ? 0 : Math.min(smooth(u / 0.38), smooth((1 - u) / 0.45)) * A.a, x = A.sd, k = A.k;
+  const u = (h.t - A.t0) / A.d, w = u <= 0 || u >= 1 ? 0 : Math.min(smooth(u / (A.fast ? 0.1 : 0.38)), smooth((1 - u) / 0.45)) * A.a, x = A.sd, k = A.k;
   if (w < 0.005) return 0;
   const arm = (sd, tx, ty, tz, px, py, pz, q = w) => ik2(L[sd > 0 ? P.LS : P.RS], _pw.set(sd * tx, ty, tz), BLEN.ua, BLEN.fa, _pole.set(sd * px, py, pz), L[sd > 0 ? P.LE : P.RE], L[sd > 0 ? P.LH : P.RH], Math.min(1, q));
   const leg = (sd, tx, ty, tz, px, q = w) => ik2(L[sd > 0 ? P.LP : P.RP], _pw.set(sd * tx, ty, tz), BLEN.th, BLEN.sh, _pole.set(sd * px, 0.2, 1), L[sd > 0 ? P.LK : P.RK], L[sd > 0 ? P.LF : P.RF], Math.min(1, q));
   const bend = (f, sd) => { for (const i of UPPER) bendPt(L[i], f * w, sd * w); }, twist = a => { const c = Math.cos(a * w), s = Math.sin(a * w); for (const i of UPPER) { const X = L[i].x, Z = L[i].z; L[i].x = X * c + Z * s; L[i].z = Z * c - X * s; } };
   if (k === "heel") { const o = smooth((u - 0.45) / 0.3); leg(x, 0.13, lerp(0.42, 0.24, o), lerp(0.1, 0.02, o), 0.15); }   // a heel draws up, pushes, slides away
+  else if (k === "tuck") { leg(1, 0.1, 0.42, 0.2, 0.2, w * 0.85); leg(-1, 0.1, 0.38, 0.16, 0.2, w * 0.7); }
+  else if (k === "duck") { bend(0.3, 0); arm(1, 0.1, 1.62, 0.16, 0.9, -0.2, 0.1, w * 0.8); arm(-1, 0.12, 1.58, 0.14, 0.9, -0.2, 0.1, w * 0.7); }   // head in, arms over it
+  else if (k === "feel") h.feel = [A, w];
   else if (k === "slide") leg(x, 0.24, 0.2, 0.02, 0.6);
   else if (k === "knees") { leg(1, 0.1, 0.36, 0.1, 0.2); leg(-1, 0.1, 0.3, 0.08, 0.2, w * 0.8); }
   else if (k === "elbow") { bend(0.36, x * 0.12); arm(x, 0.36, 1.02, -0.16, 0.6, -0.2, -1); if (A.two) arm(-x, 0.34, 1.0, -0.12, 0.6, -0.2, -1); L[P.H].z += 0.05 * w; }   // tries to get up on an elbow
@@ -11297,6 +11302,74 @@ function rdAct(n, h, L, slot, tired) {
   else if (k === "open") { bend(-0.22, x * 0.1); arm(x, 0.42, 1.12, 0.14, 0.8, -0.4, -0.4, w * 0.6); }
   if (slot) L[P.H].x += x * (k === "head" ? 0.075 : 0.03) * w; L[P.H].z += (k === "head" ? 0.06 : 0) * w; L[P.H].y -= 0.012 * w;   // the head goes with it
   return w;
+}
+// ================================================================ how he goes down, and how the weight settles
+// picked from the way he is really going over (his own frame: +z ahead, +x to his left), never the same one twice running
+const RF_KINDS = { front: ["knees", "knees", "hands", "hands", "roll", "dive"], back: ["sit", "sit", "flat", "turn", "turn"], side: ["hip", "hip", "turn", "roll"] };
+let rfLast = "";
+function rfPick(n, f, com) {
+  const c = Math.cos(n.yaw), s = Math.sin(n.yaw), lx = f.dir.x * c - f.dir.z * s, lz = f.dir.x * s + f.dir.z * c, v = rdSpeed(n), R = n.rag;
+  const way = Math.abs(lx) > 0.72 ? "side" : lz > 0 ? "front" : "back", list = RF_KINDS[way]; let k = list[(Math.random() * list.length) | 0]; if (k === rfLast) k = list[(Math.random() * list.length) | 0];
+  if (way === "front" && v > 2.2 && k === "knees" && Math.random() < 0.6) k = Math.random() < 0.5 ? "dive" : "roll";   // too fast to fold up under himself
+  rfLast = k; const sd = Math.abs(lx) > 0.25 ? Math.sign(lx) : Math.random() < 0.5 ? 1 : -1, first = Math.random() < 0.5 ? 0 : 1, late = rr(0.06, 0.3);
+  f.kind = k; f.sd = sd; f.leg = [0, 1].map(i => ({ t: (k === "hands" || k === "dive" ? rr(0.5, 0.8) : rr(0.16, 0.36)) + (i === first ? 0 : late), d: rr(0.7, 1.25), z: rr(-0.06, 0.06) }));   // one knee always goes before the other
+  f.fold = k === "sit" ? rr(0.35, 0.6) : k === "roll" ? rr(0.4, 0.65) : k === "hands" ? rr(0, 0.15) : k === "dive" ? rr(-0.05, 0.1) : k === "flat" ? rr(0.05, 0.2) : rr(0.1, 0.35); f.lean = way === "side" ? rr(0.1, 0.28) * sd : rr(-0.1, 0.1);
+  if (k === "roll" || k === "turn") { f.twist = sd * rr(0.4, 0.75) * (k === "turn" && way === "back" ? -1 : 1); f.style = 1; f.arm = sd; }   // a shoulder goes in first, or he turns to get a hand down
+  else if (k === "hands" || k === "dive") f.style = Math.random() < 0.8 ? 0 : 1; else if (k === "flat" && Math.random() < 0.5) f.style = 2;
+  // the push that starts it goes in where it would: hips out from under him, or trunk over the feet
+  const P0 = R.bodies[B.PEL], C0 = R.bodies[B.CH], d = f.dir, sp = Math.min(1, 0.45 + v * 0.2);
+  const spin = w => { C0.angularVelocity.x += d.z * w; C0.angularVelocity.z -= d.x * w; }, hips = q => { P0.velocity.x += d.x * q; P0.velocity.z += d.z * q; };
+  if (k === "sit") hips(rr(0.35, 0.7)); else if (k === "flat") spin(rr(0.5, 1)); else if (k === "hip") { hips(rr(0.3, 0.6)); } else if (k === "hands" || k === "dive") spin(rr(0.4, 0.9) * sp); else if (k === "roll") { spin(rr(0.8, 1.5) * sp); C0.angularVelocity.y += sd * rr(0.6, 1.4) * sp; } else if (k === "turn") C0.angularVelocity.y += f.twist * rr(2, 3.4);
+}
+// where the legs are trying to be on the way down
+function rfLegs(n, f, L) {
+  const k = f.kind, turnL = f.twist;
+  for (let i = 0; i < 2; i++) { const hp = i ? P.RP : P.LP, kn = i ? P.RK : P.LK, ft = i ? P.RF : P.LF, q = f.leg[i], g = smooth(f.t / q.t) * q.d, x = i ? -1 : 1;
+    let y = 0.09 + 0.25 * g, z = L[ft].z - 0.08 * g + q.z, X = L[ft].x, px = 0;
+    if (k === "sit") { z = L[ft].z + 0.3 * g + q.z; y = 0.09 + 0.3 * g; px = 0.12 * x; } else if (k === "flat") { y = 0.09 + 0.1 * g; z = L[ft].z + 0.22 * g; }
+    else if (k === "hands" || k === "dive") { y = 0.09 + 0.08 * g; z = L[ft].z - (0.16 + q.z) * g; } else if (k === "hip" || k === "turn") { const near = x * f.sd > 0; y = 0.09 + (near ? 0.34 : 0.14) * g; X += f.sd * (near ? -0.08 : 0.1) * g; } else if (k === "roll") { y = 0.09 + 0.32 * g; z = L[ft].z - 0.02; }
+    ik2(L[hp], _pw.set(X, y, z), BLEN.th, BLEN.sh, _pole.set(px, 0, 1), L[kn], L[ft]); }
+}
+// the moment the trunk meets the floor: speed he still has goes into rolling and sliding, not into a bounce
+function rfHit(n, D) {
+  const R = n.rag, v = rdSpeed(n, _rdx); if (D.met) return; D.met = true; const up = _rdc.set(0, 1, 0).applyQuaternion(cq(R.bodies[B.CH], _rdq)), side = Math.abs(up.x * _rdx.z - up.z * _rdx.x);   // rolls like a log only if he lies across the way he is going
+  if (v > 0.8) for (const b of [B.CH, B.PEL]) { const w = R.bodies[b].angularVelocity, k = Math.min(2.6, v * 0.9) * side * rr(0.6, 1.1); w.x += _rdx.z * k; w.z -= _rdx.x * k; }
+}
+const RF_END = [[B.SHL, P.LF, P.LK, J_KNEEL], [B.SHR, P.RF, P.RK, J_KNEER], [B.FAL, P.LH, P.LE, 3], [B.FAR, P.RH, P.RE, 5]];
+// lying down, nothing is held up for free: a foot or a hand with only air under it sinks, trunk rebounds die, and he stops sliding like cloth on a floor stops
+function rdWeigh(n, dt) {
+  const R = n.rag, c = R.bodies[B.CH], p = R.bodies[B.PEL]; if (n.mode !== "phys" || n.alive && !n.fall) { n.rfT = 0; return; }
+  const fl = rgFloor(c.position.x, c.position.z, c.position.y + 0.02), low = c.position.y - fl < 0.36 * n.s && p.position.y - fl < 0.36 * n.s; if (!low) { n.rfT = 0; return; }
+  n.rfT = (n.rfT || 0) + dt; const h = n.hurt, busy = h && Math.max(h.wL || 0, h.wA || 0);
+  for (const b of [c, p]) if (b.velocity.y > 0.15 && !(busy > 0.05)) b.velocity.y *= Math.exp(-dt * 9);
+  if (n.rgFar && RG.n > 3) return;
+  for (let i = 0; i < 4; i++) { const [b, pt, mid, j] = RF_END[i], w = h ? (i < 2 ? h.wL : h.wA) || 0 : 0; if (w > 0.12) continue;   // he is using it
+    const x = n.p[pt * 3], y = n.p[pt * 3 + 1], z = n.p[pt * 3 + 2], g = y - rgFloor(x, z, y + 0.03) - (i < 2 ? 0.13 : 0.07) * n.s; if (g < 0.04) continue;
+    const B1 = R.bodies[b], a = Math.min(1, g * 5) * smooth(n.rfT / 0.35); R.str[j] *= 1 - 0.9 * a; R.str[j - 1] *= 1 - 0.7 * a; const m = R.mus[j]; if (m) { m.tmax *= 1 - 0.9 * a; R.mus[j - 1].tmax *= 1 - 0.7 * a; }
+    if (B1.velocity.y > -1.1) B1.velocity.y -= 7 * a * dt;
+    if (i < 2 && y > n.p[mid * 3 + 1] + 0.05) {   // a shin standing up from the knee: the leg unfolds, away from the hip, and comes down
+      const hp = (i ? P.RP : P.LP) * 3, X = n.p[mid * 3] - n.p[hp], Z = n.p[mid * 3 + 2] - n.p[hp + 2], l = Math.hypot(X, Z) || 1, u = 6.5 * a * dt; B1.velocity.x += X / l * u; B1.velocity.z += Z / l * u; m.tmax *= 0.2; } }
+}
+// steps that go wrong: now and then a foot lands short or catches, and the weight goes over it
+function rfStep(n, b) {
+  const st = n.stum, k = st ? st.k : 0, q = (st ? 0.05 + 0.07 * k : 0.05) * n.s; b.jx = rr(-q, q); b.jz = rr(-q * 0.8, q * 0.8); b.short = 0;
+  if (st && b.steps > 1 && Math.random() < 0.1 + 0.12 * k + (st.run ? 0.05 : 0)) { b.short = rr(0.3, 0.6); const C = n.rag.bodies[B.CH], v = rdSpeed(n, _rdx); C.velocity.x += _rdx.x * Math.min(0.35, 0.12 + v * 0.1); C.velocity.z += _rdx.z * Math.min(0.35, 0.12 + v * 0.1); }
+}
+// ---- what somebody lying there hurt notices: a shot or a blast close by
+const RN = { t: -9, x: 0, y: 0, z: 0, r: 0, id: 0 };
+function rdNoise(x, y, z, r) { RN.t = timeNow; RN.x = x; RN.y = y; RN.z = z; RN.r = r; RN.id++; }
+function rdHears(n, h) {   // true: he has just flinched
+  if (h.nid === RN.id) return false; h.nid = RN.id; if (timeNow - RN.t > 0.25 || (h.nt || 0) > timeNow) return false;
+  const c = n.rag.bodies[B.CH].position, d = Math.hypot(c.x - RN.x, c.y - RN.y, c.z - RN.z); if (d > RN.r || Math.random() > 1.15 - 0.6 * d / RN.r) return false;
+  h.nt = timeNow + rr(1.2, 3); return true;
+}
+// a hand feels for the wall (or whatever stands next to him) and leans on it
+function rdWallHand(n, h, A, w) {
+  if (!A.wall || w < 0.02) return; const T = n.rgT || (n.rgT = new V3()); T.copy(A.wall); rgHand(n, A.sd > 0 ? 0 : 1, T, 0.3 * w, 8);
+}
+function rdFindWall(n, sd) {
+  const c = n.rag.bodies[B.CH], l = _rdx.set(sd, 0, 0).applyQuaternion(cq(c, _rdq)); l.y = 0; if (l.lengthSq() < 0.05) return null; l.normalize();
+  const d = rgWallAt(n, l, 0.72 * n.s); return d < 0 ? null : new V3(c.position.x + l.x * (d - 0.04), c.position.y + rr(0.1, 0.3), c.position.z + l.z * (d - 0.04));
 }
 class NPC {
   constructor(x, z, yaw, type) {
@@ -11670,7 +11743,7 @@ class NPC {
       if (act <= 0) { this.hurt = null; stopScream(this, 0.4); }
       else {
         poseRel(flatL(this.writhePose(h), this._fl), R.rel);
-        R.str.fill((h.tone ?? 0.32) * act * smooth(h.t / 0.6)); R.str[J_NECK] = 0.5 * act;
+        R.str.fill((h.tone ?? 0.32) * act * smooth(h.t / 0.6)); R.str[J_NECK] = 0.5 * act; if (h.feel) { rdWallHand(this, h, h.feel[0], h.feel[1]); h.feel = null; }
         if (!this._scr) { h.groanT -= dt; if (h.groanT <= 0) { h.groanT = rr(0.25, 1.1) / Math.max(act, 0.3); this.voice(act * rr(0.65, 1)); } }
       }
       R.setMuscles(8);
@@ -11703,6 +11776,7 @@ class NPC {
       out.set(cpx + side.x * w + (b.jx || 0), 0, cpz + side.z * w + (b.jz || 0)); if (this.stum && this.stum.run) { out.x += _c2.x * 0.09; out.z += _c2.z * 0.09; }   // running: the foot has to land ahead of him
       const dx = out.x - o.x, dz = out.z - o.z, dl = Math.hypot(dx, dz), mx = (this.stum ? this.stum.run ? 1.12 : 0.6 : 0.72) * s;
       if (dl > mx) { out.x = o.x + dx / dl * mx; out.z = o.z + dz / dl * mx; }
+      if (b.short && b.sw === i) { out.x += (F[i].x - out.x) * b.short; out.z += (F[i].z - out.z) * b.short; return out; }
       if (dl < 0.16 * s) { out.x = o.x + side.x * w * 1.8; out.z = o.z + side.z * w * 1.8; }
       return out;
     };
@@ -11711,7 +11785,7 @@ class NPC {
       const dL = Math.hypot(F[0].x - cpx, F[0].z - cpz), dR = Math.hypot(F[1].x - cpx, F[1].z - cpz), i = dL > dR ? 0 : 1;
       aim(i, b.to); b.from.copy(F[i]); b.sw = i; b.t = 0; b.steps++; b.stable = 0;
       b.dur = clamp(0.2 + Math.hypot(b.to.x - b.from.x, b.to.z - b.from.z) * 0.25, 0.22, 0.34) * this.phy.stepT * rr(0.85, 1.2) * (stg ? this.stum.run ? 0.55 : 0.72 : 1);   // no two steps alike
-      b.jx = rr(-0.05, 0.05) * s; b.jz = rr(-0.04, 0.04) * s;
+      rfStep(this, b);
     } else if (b.sw >= 0 && b.t < b.dur * 0.7) b.to.lerp(aim(b.sw, _r3), Math.min(1, dt * 10));   // keep adjusting the step mid-swing
     b.lift = 0;
     if (b.sw >= 0) {
@@ -11806,7 +11880,7 @@ class NPC {
       down: dazed ? rr(3.5, 7) : rr(0.7, 2.4), dazed, h: dazed ? { kind: h.kind === "leg" || h.kind === "foot" ? "leg" : "stomach", side: h.side, a: h.a, b: h.b, wt: h.wt, t: 0, ph: rr(0, TAU) } : null };
     this.flail = 0; this.stum = null; this.buckle = null; this.voice(0.7);
     // momentum carries into the tumble: a little spin about the body's own axis
-    const pel = R.bodies[B.PEL]; pel.angularVelocity.y += rr(-1.2, 1.2) + (this.fall.twist * 2); rdPitch(this);
+    rfPick(this, this.fall); const pel = R.bodies[B.PEL]; pel.angularVelocity.y += rr(-1.2, 1.2) + (this.fall.twist * 2); rdPitch(this);
   }
   planFall(dt) {   // let go of balance, arms out toward the ground, chin tucked
     const R = this.rag, f = this.fall, L = this._L2 || (this._L2 = REST.map(r => new V3(...r)));
@@ -11818,7 +11892,7 @@ class NPC {
     }
     for (let i = 0; i < NP; i++) L[i].set(...REST[i]);
     const c = Math.cos(this.yaw), sn = Math.sin(this.yaw), lx = f.dir.x * c - f.dir.z * sn, lz = f.dir.x * sn + f.dir.z * c;
-    for (const i of UPPER) bendPt(L[i], 0.25 * Math.max(0, lz) - 0.05 * Math.max(0, -lz), -0.12 * lx);
+    for (const i of UPPER) bendPt(L[i], (0.12 * Math.max(0, lz) + f.fold) * smooth(f.t / 0.25), -0.12 * lx - f.lean);
     for (const i of UPPER) { const x = L[i].x, z = L[i].z, ct = Math.cos(f.twist), st = Math.sin(f.twist); L[i].x = x * ct + z * st; L[i].z = z * ct - x * st; }
     for (const [S, E, H, x] of [[P.LS, P.LE, P.LH, 1], [P.RS, P.RE, P.RH, -1]]) {
       let T;
@@ -11829,9 +11903,9 @@ class NPC {
     }
     if (lz < 0 || f.style === 2) L[P.H].z += 0.08;
     const kn = smooth(f.t / f.kt);   // knees give way as the fall starts
-    for (const [hp, k, ft] of [[P.LP, P.LK, P.LF], [P.RP, P.RK, P.RF]]) ik2(L[hp], _pw.set(L[ft].x, 0.09 + 0.25 * kn, L[ft].z - 0.08 * kn), BLEN.th, BLEN.sh, _pole.set(0, 0, 1), L[k], L[ft]);
+    rfLegs(this, f, L);
     poseRel(flatL(L, this._fl), R.rel);
-    R.str.fill(0.4); for (const j of LEGJ) R.str[j] = 0.18; R.str[J_NECK] = 0.8;
+    R.str.fill(0.4); for (let i = 0; i < 2; i++) { const q = f.leg[i], g = 0.34 - 0.2 * smooth(f.t / q.t); R.str[i ? J_HIPR : J_HIPL] = g; R.str[i ? J_KNEER : J_KNEEL] = g; } R.str[J_NECK] = 0.8;
     if (f.style === 1) { R.str[f.arm > 0 ? 4 : 2] = 0.12; R.str[f.arm > 0 ? 5 : 3] = 0.12; }
     if (f.ground > 0) {   // landed: the bracing lets go, arms and legs settle where they fell (no arm left pointing at the sky)
       const g = 1 - smooth(clamp(f.ground / 0.5, 0, 1));
@@ -15189,6 +15263,12 @@ function bmTick(dt) {
   B.yaw = clamp(B.yaw, -0.065, 0.065); B.lp = clamp(B.lp, -0.045, 0.045);
   const q = Math.sin(player.bob) > 0; if (q !== B.s0) { B.s0 = q; B.stT = rr(0.82, 1.16); } B.st += (B.stT - B.st) * Math.min(1, dt * 9);   // no two steps land the same
 }
+function bmLand(v) {   // knees take it: down, a nod, a little to one side, and back up without a bounce
+  const q = clamp((v - 1.2) / 6, 0, 1); if (q <= 0) return; BM.vd -= 0.35 + 1.5 * q; BM.vp -= 0.12 + 0.62 * q; BM.vr += rr(-0.3, 0.3) * (0.3 + q); BM.vf += 0.25 * q;
+}
+function bmPush(x, z, k) {   // the body goes the way it was pushed (world direction), the head after it
+  const c = Math.cos(player.yaw), s = Math.sin(player.yaw), r = x * c - z * s, f = -(x * s + z * c); BM.vs += r * 0.75 * k; BM.vf += f * 0.75 * k; BM.vr -= r * 0.5 * k; BM.vp -= f * 0.3 * k; BM.vd -= 0.3 * k;
+}
 function bmCam(bobA) {
   const B = BM, k = (1 - 0.72 * smooth(W.aim)) * (W.scoped ? 0.3 : 1), c = Math.cos(player.yaw), s = Math.sin(player.yaw), sb = Math.sin(player.bob), cr = plCrouch * bobA;
   camera.position.x += (c * B.side - s * B.fwd) * k + c * sb * 0.012 * cr; camera.position.z += (-s * B.side - c * B.fwd) * k - s * sb * 0.012 * cr; camera.position.y += B.dip * k;
@@ -15270,7 +15350,8 @@ function step(dt) {
       jumpReq = 0; if (crouchOn) setCrouch(false); else { player.vy = 5.4; player.pos.y += 0.03; SFX.cloth(0.6); vmS.pv.y += 0.05; } }
     if (Math.abs(player.vy || 0) > 0.01) player.vy -= GRAV * 1.1 * dt;
     if (!ROY.air) collidePlayer(player.pos, 0.3, dt);
-    { const air = Math.abs(player.vy || 0) > 0.01; if (player.wasAir && !air) { SFX.step && SFX.step(0.8); SFX.cloth(0.4); vmS.pv.y -= 0.09; rec.vKick += 0.6; } player.wasAir = air; }
+    if ((player.vy || 0) < -0.01) player.fallV = Math.max(player.fallV || 0, -player.vy);
+    { const air = Math.abs(player.vy || 0) > 0.01; if (player.wasAir && !air) bmLand(player.fallV || 0); if (!air) player.fallV = 0; if (player.wasAir && !air) { SFX.step && SFX.step(0.8); SFX.cloth(0.4); vmS.pv.y -= 0.09; rec.vKick += 0.6; } player.wasAir = air; }
     const sp = Math.hypot(player.vel.x, player.vel.z);
     player.bob += Math.PI * (1.5 + 0.32 * sp) * dt * clamp(sp / 0.6, 0, 1);   // cadence: ~2.4 steps/s walking, ~3 at a full run
     player.bobAmt = lerp(player.bobAmt, clamp(sp / 2.7, 0, 1.15), Math.min(1, dt * 9));
@@ -19095,6 +19176,7 @@ function grDeafen(s) {
 function grShake(p, power) {
   const d = p.distanceTo(camera.getWorldPosition(_grA)), k = clamp(power / (d + 1.5), 0, 1);
   rec.trauma = Math.min(1, rec.trauma + k); rec.vKick += k * 3 * (Math.random() < 0.5 ? -1 : 1); rec.vRoll += k * 4 * (Math.random() < 0.5 ? -1 : 1); rec.vCamY -= k * 1.5;
+  const h = Math.hypot(_grA.x - p.x, _grA.z - p.z) || 1; if (!DRN.view) bmPush((_grA.x - p.x) / h, (_grA.z - p.z) / h, k * 1.4);
 }
 function grPlayerEye() { return DRN.view ? new V3(player.pos.x, player.pos.y + EYE, player.pos.z) : camera.getWorldPosition(new V3()); }
 function grNpcEye(n) { return new V3(n.p[0], n.p[1], n.p[2]); }
