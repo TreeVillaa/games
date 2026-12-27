@@ -1883,6 +1883,17 @@ function updateSparks(dt) {
 }
 
 // ground decals: bullet dents + blood
+const OVL = { L: null, big: null, n: 0,   // every flat surface of the map, by square metre
+  get() { if (this.L) return this.L; const L = this.L = new Map(), big = this.big = [], a = new V3(), b = new V3(), c = new V3(), I = new THREE.Vector3(); scene.updateMatrixWorld(true);
+    scene.traverse(o => { if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || !o.receiveShadow || !o.visible) return; for (let q = o; q; q = q.parent) if (q === camera || !q.visible) return; const m0 = Array.isArray(o.material) ? o.material[0] : o.material; if (!m0 || m0.transparent) return;
+      const P = o.geometry.attributes.position, X = o.geometry.index, N = X ? X.count : P ? P.count : 0; if (!P) return;
+      for (let t = 0; t + 2 < N; t += 3) { const i = X ? X.getX(t) : t, j = X ? X.getX(t + 1) : t + 1, k = X ? X.getX(t + 2) : t + 2; a.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld); b.fromBufferAttribute(P, j).applyMatrix4(o.matrixWorld); if (Math.abs(a.y - b.y) > 0.02) continue; c.fromBufferAttribute(P, k).applyMatrix4(o.matrixWorld); if (Math.abs(a.y - c.y) > 0.02) continue;
+        const ar = (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z); if (Math.abs(ar) < 0.008 || a.y < 0.001) continue; if (ar < 0) { if (m0.side === THREE.FrontSide && o.matrixWorld.determinant() > 0) continue; const h = b.x, w = b.z; b.x = c.x; b.z = c.z; c.x = h; c.z = w; }   // facing up, above the ground, and not a crumb
+        const T = [a.x, a.z, b.x, b.z, c.x, c.z, Math.max(a.y, b.y, c.y)], x0 = Math.floor(Math.min(a.x, b.x, c.x)), x1 = Math.floor(Math.max(a.x, b.x, c.x)), z0 = Math.floor(Math.min(a.z, b.z, c.z)), z1 = Math.floor(Math.max(a.z, b.z, c.z)); this.n++;
+        if ((x1 - x0 + 1) * (z1 - z0 + 1) > 400) { big.push(T); continue; } for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) { const q = x * 8192 + z, l = L.get(q); if (l) l.push(T); else L.set(q, [T]); } } }); return L; },
+  y(x, z, y) { if (ROY.on) return y; let t = y; const l = this.get().get(Math.floor(x) * 8192 + Math.floor(z)), hit = T => { if (T[6] <= t || T[6] > y + 0.125) return; const s = (p, q) => (T[q] - T[p]) * (z - T[p + 1]) - (T[q + 1] - T[p + 1]) * (x - T[p]), u = s(0, 2), v = s(2, 4), w = s(4, 0); if (u <= 1e-6 && v <= 1e-6 && w <= 1e-6) t = T[6]; };
+    if (l) for (const T of l) hit(T); for (const T of this.big) hit(T); return t; } };
+setTimeout(() => { try { if (!ROY.on) OVL.get(); } catch (e) {} }, 1500);   // worked out in the menu, not in the middle of a fight
 class DecalPool {
   constructor(n, tex, size, opts = {}) {
     this.items = []; this.k = 0;
@@ -1896,7 +1907,7 @@ class DecalPool {
   }
   spawn(x, z, scale, grow = 0) {
     const it = this.items[this.k]; this.k = (this.k + 1) % this.items.length;
-    it.d.position.set(x, 0.0015 + this.k * 0.00001, z); it.d.rotation.y = rr(0, TAU); it.target = scale; it.grow = grow; it.age = 0;
+    it.d.position.set(x, OVL.y(x, z, 0) + 0.0015 + this.k * 0.00001, z); it.d.rotation.y = rr(0, TAU); it.target = scale; it.grow = grow; it.age = 0;
     it.d.scale.setScalar(grow ? scale * 0.15 : scale); it.d.visible = true; it.d.material.opacity = 1; return it;
   }
   update(dt) {
@@ -2026,7 +2037,7 @@ const GOB = (() => {
   const wet = { color: new THREE.Color().setRGB(0.17, 0, 0), roughness: 0.42, metalness: 0, envMapIntensity: 0.15 };
   const cellA = new THREE.InstancedBufferAttribute(new Float32Array(NS), 1);
   const sGeo = new THREE.PlaneGeometry(1, 1); sGeo.setAttribute("iC", cellA);
-  const sMat = new THREE.MeshStandardMaterial({ ...wet, alphaMap: atlas, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const sMat = new THREE.MeshStandardMaterial({ ...wet, alphaMap: atlas, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40 });
   sMat.onBeforeCompile = s => { s.vertexShader = "attribute float iC;\n" + s.vertexShader.replace("#include <uv_vertex>", "#include <uv_vertex>\n  vAlphaMapUv = (vec2(mod(iC, 4.0), 1.0 - floor(iC / 4.0)) + uv) / vec2(4.0, 2.0);"); }; sMat.customProgramCacheKey = () => "bd-marks";
   const S = new THREE.InstancedMesh(sGeo, sMat, NS); S.frustumCulled = false; S.renderOrder = 1; S.receiveShadow = true; S.count = 0; scene.add(S);
   const dGeo = new THREE.IcosahedronGeometry(1, 1), D = new THREE.InstancedMesh(dGeo, new THREE.MeshStandardMaterial({ ...wet, roughness: 0.3, envMapIntensity: 0.4 }), ND); D.frustumCulled = false; D.count = 0; scene.add(D);
@@ -2063,7 +2074,7 @@ const GOB = (() => {
       for (let dy = -1; dy < 2; dy++) for (let dx = -1; dx < 2; dx++) { if (!dx && !dy) continue; const j = i + dy * N + dx, t = T[i] + cost[j] * (dx && dy ? 1.414 : 1); if (t < T[j]) { T[j] = t; const u = (t / st) | 0; if (u < 4000) BK[u].push(j); } } }
     const u8 = new Uint8Array(N * N * 4); for (let i = 0; i < N * N; i++) { u8[i * 4 + 1] = clamp(T[i] / edge * 235, 0, 255); u8[i * 4 + 3] = 255; } const t = new THREE.DataTexture(u8, N, N); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return (creep[k] = t); }
   const pGeo = new THREE.PlaneGeometry(1, 1); pGeo.rotateX(-Math.PI / 2); let pk = 0;
-  const pools = Array.from({ length: NP }, (_, i) => { const g = { value: 0 }, mat = new THREE.MeshStandardMaterial({ ...wet, roughness: 0.36, alphaMap: creepTex(i % 4), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const pools = Array.from({ length: NP }, (_, i) => { const g = { value: 0 }, mat = new THREE.MeshStandardMaterial({ ...wet, roughness: 0.36, alphaMap: creepTex(i % 4), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40 });
     mat.onBeforeCompile = s => { s.uniforms.uG = g; s.fragmentShader = "uniform float uG;\n" + s.fragmentShader.replace("#include <alphamap_fragment>", "float av = texture2D(alphaMap, vAlphaMapUv).g; float th = clamp((uG - av) / 0.12, 0.0, 1.0); diffuseColor.a *= smoothstep(uG, uG - 0.035, av); diffuseColor.rgb *= mix(1.15, 0.5, th);"); }; mat.customProgramCacheKey = () => "bd-pool";
     const m = new THREE.Mesh(pGeo, mat); m.visible = false; m.renderOrder = 2; m.receiveShadow = true; scene.add(m); return { m, g, t: 0, on: false }; });
   // the soaked cloth round a hole: dark at the hole, a ragged stain, spots thrown round it, thin runs down from it
@@ -2075,7 +2086,7 @@ const GOB = (() => {
     for (let i = 0; i < 2 + v; i++) { const t = rnd(0, TAU), d = rnd(58, 88); rag(C + Math.cos(t) * d, C + Math.sin(t) * d, rnd(8, 15), 0.34, 0.6); rag(C + Math.cos(t) * d, C + Math.sin(t) * d, rnd(5, 9), 0.34, 1); }
     h.strokeStyle = "#fff"; h.lineCap = "round"; for (let i = 0; i < 3 + v; i++) { let x = C + rnd(-24, 24), y = C + 12; const L = rnd(38, 104), w = rnd(3, 6.5); h.lineWidth = w; h.beginPath(); h.moveTo(x, y); for (let k = 0; k < 6; k++) { x += rnd(-4, 4); y += L / 6; h.lineTo(x, y); } h.stroke(); rag(x, y, w * 0.85, 0.1, 1); }
     const T = new THREE.CanvasTexture(cc); T.colorSpace = THREE.SRGBColorSpace; const Al = new THREE.CanvasTexture(ac); T.anisotropy = Al.anisotropy = 4;
-    return new THREE.MeshStandardMaterial({ map: T, color: new THREE.Color().setRGB(1.25, 0.5, 0.5), envMapIntensity: 0.3, alphaMap: Al, transparent: true, depthWrite: false, roughness: 0.3, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }); });
+    return new THREE.MeshStandardMaterial({ map: T, color: new THREE.Color().setRGB(1.25, 0.5, 0.5), envMapIntensity: 0.3, alphaMap: Al, transparent: true, depthWrite: false, roughness: 0.3, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40 }); });
   // the sky's shine would turn dark blood blue: whatever light it gives back stays red, and tone says how deep
   const tone = { value: 0.6 }; if (tone.value) for (const m of [sMat, D.material, ...pools.map(q => q.m.material), ...soak]) { const f = m.onBeforeCompile, k = m.customProgramCacheKey(); m.onBeforeCompile = (s, r) => { f.call(m, s, r); s.uniforms.uTone = tone; s.fragmentShader = "uniform float uTone;\n" + s.fragmentShader.replace("#include <opaque_fragment>", "outgoingLight = max(outgoingLight.r, dot(outgoingLight, vec3(0.3333))) * uTone * vec3(1.0, 0.035, 0.05);\n#include <opaque_fragment>"); }; m.customProgramCacheKey = () => (soak.includes(m) ? "bd-soak" : k) + "-red"; }
   return { S, D, pools, drops, soak, drop, tone,
@@ -2089,7 +2100,7 @@ const GOB = (() => {
       for (let i = 0; i < m; i++) { const t = rnd(0, TAU), r = sp * Math.sqrt(Math.random()); H.copy(p).addScaledVector(A, Math.cos(t) * r).addScaledVector(B, Math.sin(t) * r); land({ v: W3.copy(d).multiplyScalar(4), r: rnd(0.0026, 0.0095) }, n, H); } },
     bleed(npc, w, weak) { if (SAFE || w.hm === undefined) return; bleeders.push({ npc, w, t: 0, nx: 0.15, dur: weak ? 2.5 : rnd(6, 9) }); if (bleeders.length > 14) bleeders.shift(); },
     neck(npc) { bleeders.push({ npc, neck: 1, t: 0, nx: 0, dur: 5 }); },
-    pool(x, y, z, size) { const q = pools[pk]; pk = (pk + 1) % NP; q.m.position.set(x, y + 0.002 + pk * 0.00008, z); q.m.rotation.y = rnd(0, TAU); q.m.scale.setScalar(size); q.t = 0; q.g.value = 0; q.on = q.m.visible = true; q.who = null; q.oy = 0.002 + pk * 0.00008; return q; },
+    pool(x, y, z, size) { y = OVL.y(x, z, y); const q = pools[pk]; pk = (pk + 1) % NP; q.m.position.set(x, y + 0.002 + pk * 0.00008, z); q.m.rotation.y = rnd(0, TAU); q.m.scale.setScalar(size); q.t = 0; q.g.value = 0; q.on = q.m.visible = true; q.who = null; q.oy = 0.002 + pk * 0.00008; return q; },
     clear() { for (const d of drops) d.on = false; D.count = 0; S.count = 0; sk = 0; runs.length = bleeders.length = 0; for (const q of pools) q.on = q.m.visible = false; },
     update(dt) {
       if (!(dt > 0)) return;
@@ -2103,13 +2114,13 @@ const GOB = (() => {
           if (Math.abs(dy) < 1e-9) { if (y < q.bot || y > q.top) continue; } else { let u = (q.bot - y) / dy, w = (q.top - y) / dy; if (u > w) { const s = u; u = w; w = s; } if (u > t0) { t0 = u; k = 1; } if (w < t1) t1 = w; if (t0 > t1) continue; }
           if (Math.abs(dz) < 1e-9) { if (z < q.z0 || z > q.z1) continue; } else { let u = (q.z0 - z) / dz, w = (q.z1 - z) / dz; if (u > w) { const s = u; u = w; w = s; } if (u > t0) { t0 = u; k = 2; } if (w < t1) t1 = w; if (t0 > t1) continue; }
           if (k >= 0 && t0 < bt) { bt = t0; ax = k; d.hb = q; } }
-        const fy = ROY.on ? ISL.ht(x, z) : 0; if (dy < 0 && y + dy < fy) { const t = clamp((fy - y) / dy, 0, 1); if (t < bt) { bt = t; ax = 3; } }
-        if (bt <= 1) { _hp.set(x + dx * bt, y + dy * bt, z + dz * bt); _n.set(0, 0, 0); if (ax === 3) _n.y = 1; else _n.setComponent(ax, -Math.sign([dx, dy, dz][ax])); d.on = false; if (!(ax < 3 && d.hb.see)) land(d, _n.clone(), _hp.clone()); continue; }
+        const fy = ROY.on ? ISL.ht(x, z) : y < 0.2 ? OVL.y(x, z, 0) : 0; if (dy < 0 && y + dy < fy) { const t = clamp((fy - y) / dy, 0, 1); if (t < bt) { bt = t; ax = 3; } }
+        if (bt <= 1) { _hp.set(x + dx * bt, y + dy * bt, z + dz * bt); _n.set(0, 0, 0); if (ax === 3) _n.y = 1; else _n.setComponent(ax, -Math.sign([dx, dy, dz][ax])); d.on = false; if (_n.y > 0.5) _hp.y = OVL.y(_hp.x, _hp.z, _hp.y); if (!(ax < 3 && d.hb.see)) land(d, _n.clone(), _hp.clone()); continue; }
         d.p.set(x + dx, y + dy, z + dz); const L = d.v.length(); if (L > 1e-3) Q.setFromUnitVectors(zz, W3.copy(d.v).divideScalar(L)); s3.set(d.r * 0.8, d.r * 0.8, d.r * (1 + Math.min(L * 0.5, 3.2))); M.compose(d.p, Q, s3); D.setMatrixAt(n++, M); }
       D.count = n; if (n) D.instanceMatrix.needsUpdate = true;
       for (let i = runs.length - 1; i >= 0; i--) { const r = runs[i]; r.t += dt; const f = 1 - (1 - Math.min(1, r.t / r.dur)) ** 2, L = 0.012 + r.L * f; _hp.copy(r.p); _hp.y -= L * 0.5; put(r.i, _hp, r.n, up, r.w * 5, L * 1.05, 4); if (r.t >= r.dur) runs.splice(i, 1); }
       for (const q of pools) if (q.on) { const n = q.who;   // it stays under the chest until the body lies still
-        if (n) { if (npcs.indexOf(n) < 0) q.who = null; else { n.get(P.N, _hp); n.get(P.H, _n); _hp.lerp(_n, 0.15); const mv = Math.hypot(_hp.x - q.m.position.x, _hp.z - q.m.position.z); if (mv > 0.12 && q.t < 5) { q.m.position.set(_hp.x, supportAt(_hp.x, _hp.z, 0, _hp.y + 0.05) + q.oy, _hp.z); q.t = Math.min(q.t, 0.4); } if (q.t > 5) q.who = null; } }
+        if (n) { if (npcs.indexOf(n) < 0) q.who = null; else { n.get(P.N, _hp); n.get(P.H, _n); _hp.lerp(_n, 0.15); const mv = Math.hypot(_hp.x - q.m.position.x, _hp.z - q.m.position.z); if (mv > 0.12 && q.t < 5) { q.m.position.set(_hp.x, OVL.y(_hp.x, _hp.z, supportAt(_hp.x, _hp.z, 0, _hp.y + 0.05)) + q.oy, _hp.z); q.t = Math.min(q.t, 0.4); } if (q.t > 5) q.who = null; } }
         q.t += dt; q.g.value = 0.9 * (1 - Math.exp(-q.t / 9)) + 0.06 * Math.min(1, q.t); if (q.t > 60) q.on = false; }
     } };
 })();
@@ -12416,12 +12427,31 @@ const ghostNPC = { p: new Float32Array(NP * 3), sol: ghostSol, s: 1, headYaw: 0,
 const plBodyShadowMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 // visible copy: the triangles skinned to the head, neck and arms are left out of the mesh altogether
 const PL_MINPIECE = 120, PL_CUT = 0.22;   // chest down: vest, belt, legs, boots (head and arms only show in your shadow)
+function plTrim(g0, names, cut, bones, th, both) {
+  const A = g0.attributes, pos = A.position, si = A.skinIndex, sw = A.skinWeight, N0 = pos.count, idx = g0.index.array, arm = names.map(n => /^(neck_01|head|upperarm|lowerarm|hand|index|middle|pinky|ring|thumb)/.test(n) || /^(Neck|Head|HeadTop_End)$|^(Left|Right)(Arm|ForeArm|Hand)/.test(n)), tie = names.map((n, i) => arm[i] || /^clavicle|^(Left|Right)Shoulder$/.test(n));
+  let top = names.indexOf("Spine2"); if (top < 0) top = names.indexOf("spine_03"); if (top < 0) top = names.findIndex(n => /spine/i.test(n));
+  let y0 = Infinity; const F = new Float32Array(N0); y0 = 0; const sc = 1 / Math.max(1e-6, (cut - y0) * 0.05);
+  for (let v = 0; v < N0; v++) { let w = 0; if (bones) for (let q = 0; q < 4; q++) if (arm[si.getComponent(v, q)]) w += sw.getComponent(v, q); F[v] = Math.max((pos.getY(v) - cut) * sc, bones ? w - th : -1); }
+  const src = [], T = [], G = [], key = new Map(), mk = (a, b) => { const k = a < b ? a * N0 + b : b * N0 + a; let i = key.get(k); if (i === undefined) { i = N0 + src.length; key.set(k, i); src.push([a, b, F[a] / (F[a] - F[b])]); } return i; };
+  for (const gr of g0.groups.length ? g0.groups : [{ start: 0, count: idx.length, materialIndex: 0 }]) for (let t = gr.start; t < gr.start + gr.count; t += 3) { const v = [idx[t], idx[t + 1], idx[t + 2]], P = []; for (let i = 0; i < 3; i++) { const a = v[i], b = v[(i + 1) % 3]; if (F[a] < 0) P.push(a); if ((F[a] < 0) !== (F[b] < 0)) P.push(mk(a, b)); } for (let i = 2; i < P.length; i++) { T.push(P[0], P[i - 1], P[i]); G.push(gr.materialIndex); } }
+  const N = N0 + src.length, g = new THREE.BufferGeometry(), par = new Int32Array(N).map((_, i) => i), f = i => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; }, u = (a, b) => { a = f(a); b = f(b); if (a !== b) par[a] = b; };
+  for (const k in A) { const a = A[k], n = a.itemSize, B = new a.array.constructor(N * n), near = k === "skinIndex" || k === "skinWeight"; if (a.isInterleavedBufferAttribute) for (let v = 0; v < N0; v++) for (let q = 0; q < n; q++) B[v * n + q] = a.data.array[v * a.data.stride + a.offset + q]; else B.set(a.array.subarray(0, N0 * n));
+    src.forEach(([x, y, t], i) => { for (let q = 0; q < n; q++) { const c = B[x * n + q], d = B[y * n + q]; B[(N0 + i) * n + q] = near ? (F[x] < 0 ? c : d) : c + (d - c) * t; } }); g.setAttribute(k, new THREE.BufferAttribute(B, n, a.normalized)); }
+  const I = g.attributes.skinIndex.array, tw = new Float32Array(N); if (bones) for (let v = 0; v < N; v++) for (let q = 0; q < 4; q++) if (tie[g.attributes.skinIndex.getComponent(v, q)]) tw[v] += g.attributes.skinWeight.getComponent(v, q);
+  if (top >= 0) for (let i = 0; i < I.length; i++) if (tie[I[i]]) I[i] = top;
+  { const m = new Map(), P = g.attributes.position; const r = 1000 / Math.max(1e-6, cut - y0); for (let v = 0; v < N; v++) { const k = Math.round(P.getX(v) * r) + "," + Math.round(P.getY(v) * r) + "," + Math.round(P.getZ(v) * r), o = m.get(k); if (o === undefined) m.set(k, v); else u(v, o); } }
+  for (let t = 0; t < T.length; t += 3) { u(T[t], T[t + 1]); u(T[t], T[t + 2]); } const size = new Map(), was = new Map(), touch = new Set(src.map((q, i) => f(N0 + i)));
+  for (let t = 0; t < T.length; t += 3) { const r = f(T[t]); size.set(r, (size.get(r) || 0) + 1); was.set(r, (was.get(r) || 0) + tw[T[t]]); }
+  const min = Math.min(160, T.length / 3 * 0.04), out = []; let mg = -1, st = 0; for (let t = 0; t < T.length; t += 3) { const r = f(T[t]); if (touch.has(r) && size.get(r) < min || was.get(r) > size.get(r) * 0.4) continue; if (G[t / 3] !== mg && g0.groups.length) { if (mg >= 0) g.addGroup(st, out.length - st, mg); mg = G[t / 3]; st = out.length; } out.push(T[t], T[t + 1], T[t + 2]); if (both) out.push(T[t], T[t + 2], T[t + 1]); } if (g0.groups.length && mg >= 0) g.addGroup(st, out.length - st, mg);   // scraps the cut left loose are dropped
+  g.setIndex(out); g.boundingSphere = g0.boundingSphere; return g;
+}
 const PL_GEO = (() => {
   const g0 = SWAT_RIG.geo.swat, si = g0.attributes.skinIndex, sw = g0.attributes.skinWeight, idx = g0.index.array;
   const hide = new Set(SWAT_RIG.names.map((n, i) => /^(Neck|Head|HeadTop_End)$|^(Left|Right)(Arm|ForeArm|Hand)/.test(n) ? i : -1).filter(i => i >= 0));
   const pos = g0.attributes.position; let y0 = Infinity, y1 = -Infinity; for (let v = 0; v < pos.count; v++) { const y = pos.getY(v); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
-  const cut = y1 - (y1 - y0) * PL_CUT;   // the hood / collar round the neck goes too (it would fill the view when looking down)
+  const cut = y1 - (y1 - y0) * 0.25;   // the hood / collar round the neck goes too (it would fill the view when looking down)
   const hid = v => { if (pos.getY(v) > cut) return true; let w = 0; for (let k = 0; k < 4; k++) if (hide.has(si.getComponent(v, k))) w += sw.getComponent(v, k); return w > 0.35; };
+  return plTrim(g0, SWAT_RIG.names, cut, true, 0.12);
   const out = [], g = new THREE.BufferGeometry();
   for (const k in g0.attributes) g.setAttribute(k, g0.attributes[k]);
   for (const gr of g0.groups) {
@@ -17263,7 +17293,7 @@ OK.helmLite = () => cached("okhl", () => { const G = OK.helm(), P = G.attributes
   const F = (i, d) => new THREE.Float32BufferAttribute(V0.flatMap(a => [a[i] / d(a), a[i + 1] / d(a), a[i + 2] / d(a)]), 3); g.setAttribute("position", F(0, a => a[9])); g.setAttribute("normal", F(3, a => Math.hypot(a[3], a[4], a[5]) || 1)); g.setAttribute("color", F(6, a => a[9])); g.setAttribute("uv", new THREE.Float32BufferAttribute(V0.flatMap(a => [a[0] / a[9] / 30, a[1] / a[9] / 30]), 2)); g.setIndex(out); g.computeBoundingSphere(); return g; });
 OK.mixM = () => solMat("okmix", () => { const g = tx(hqGrain(), 1 / 8); return new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.82, roughnessMap: g, bumpMap: g, bumpScale: 0.12, metalness: 0.05, side: THREE.DoubleSide }); });
 OK.rig = () => OK._r || (OK._r = Object.assign({}, SOL_RIG, { geo: Object.assign({}, SOL_GEO, { pants: OK.pants().g, gloves: OK.armGeo().g, shirt: OK.armGeo().h }) }));
-OK.rigFP = () => OK._rf || (OK._rf = Object.assign({}, SOL_RIG, { geo: { shirt: plCutGeo(OK.armGeo().h, true), pants: plCutGeo(OK.pants().g, true), boots: SOL_GEO.boots } }));
+OK.rigFP = () => OK._rf || (OK._rf = Object.assign({}, SOL_RIG, { geo: { shirt: plCutGeo(OK.armGeo().h, true, true), pants: plCutGeo(OK.pants().g, true, true), boots: SOL_GEO.boots } }));
 // o = what he wears; q = detail; fp = the body you see when you look down
 OK.kit = (o, q = 0, fp = false) => { const wear = (sol, g, m) => { const x = wearSkinned(sol, g, m); x.userData.armor = false; x.userData.ok = o.vest !== 0 ? 1 : 2; return x; };
   const extra = sol => { const G = OK.gear(o, q), cut = g => fp ? g.userData.fp || (g.userData.fp = plCutGeo(g)) : g; if (G.g) wear(sol, cut(G.g), OK.gearM(o.gear)); wear(sol, cut(G.h), OK.mixM()).userData.ok = o.vest !== 0 ? 3 : 2; wear(sol, cut(G.c), OK.pocketM(o.uni)); if (o.patch && o.vest !== 0) wear(sol, OK.patchGeo(), solMat("flagM" + o.patch, () => new THREE.MeshStandardMaterial({ map: flagTex(o.patch), roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }))).castShadow = false; if (fp) return;
@@ -17541,9 +17571,9 @@ function loKit(L, fp, fine) {
   }
   const extra = sol => {
     let vg = null;
-    if (L.vest === "op") { vg = vmGeo("vest"); const g = fp ? plCutGeo(skinLikeTorso(vg)) : vg; wearSkinned(sol, g, VM_MAT.vest); }
-    else if (L.vest === "swat") { const g0 = swatVestGeo(); vg = g0; if (g0) wearSkinned(sol, fp ? plCutGeo(skinLikeTorso(g0)) : g0, swatVestMat(L.gear)); }
-    else if (L.vest !== "none") { vg = baGeo(L.vest); const g = fp ? plCutGeo(skinLikeTorso(vg)) : vg; wearSkinned(sol, g, baMat(L.vest, L.vcol === "orig" ? null : L.vcol)); }
+    if (L.vest === "op") { vg = vmGeo("vest"); const g = fp ? plCutGeo(skinLikeTorso(vg), false, 0) : vg; wearSkinned(sol, g, VM_MAT.vest); }
+    else if (L.vest === "swat") { const g0 = swatVestGeo(); vg = g0; if (g0) wearSkinned(sol, fp ? plCutGeo(skinLikeTorso(g0), false, 0) : g0, swatVestMat(L.gear)); }
+    else if (L.vest !== "none") { vg = baGeo(L.vest); const g = fp ? plCutGeo(skinLikeTorso(vg), false, 0) : vg; wearSkinned(sol, g, baMat(L.vest, L.vcol === "orig" ? null : L.vcol)); }
     if (fp) return;
     if (L.helmet === "helm") addRigid(sol, helmGeo(), helmMat(L), "head", true);
     else if (L.helmet === "quad") addRigid(sol, hqGeo(), hqMats(L), "head", true);
@@ -17555,7 +17585,7 @@ function loKit(L, fp, fine) {
 // first-person soldier: shirt without arms / neck and cut at the chest, like the SWAT copy
 const PL_SOL_CUT = (() => { let y0 = Infinity, y1 = -Infinity; for (const k of ["head", "boots"]) { const p = SOL_GEO[k].attributes.position; for (let v = 0; v < p.count; v++) { y0 = Math.min(y0, p.getY(v)); y1 = Math.max(y1, p.getY(v)); } } return y1 - (y1 - y0) * PL_CUT; })();
 const PL_SOL_HIDE = new Set(SB.map((n, i) => /^(neck_01|head|upperarm|lowerarm|hand|index|middle|pinky|ring|thumb)/.test(n) ? i : -1).filter(i => i >= 0));
-function plCutGeo(g0, bones) {
+function plCutGeo(g0, bones, both) { return plTrim(g0, SB, PL_SOL_CUT * (both === 0 ? 1 : both ? 0.865 : bones ? 0.885 : 0.915), bones, 0.12, both);
   const pos = g0.attributes.position, si = g0.attributes.skinIndex, sw = g0.attributes.skinWeight, idx = g0.index.array, out = [];
   const hid = v => { if (pos.getY(v) > PL_SOL_CUT) return true; if (!bones) return false; let w = 0; for (let q = 0; q < 4; q++) if (PL_SOL_HIDE.has(si.getComponent(v, q))) w += sw.getComponent(v, q); return w > 0.5; };
   const g = new THREE.BufferGeometry(); for (const k in g0.attributes) g.setAttribute(k, g0.attributes[k]);
@@ -17563,7 +17593,7 @@ function plCutGeo(g0, bones) {
   for (const gr of grs) { const st = out.length; for (let t = gr.start; t < gr.start + gr.count; t += 3) if (!hid(idx[t]) && !hid(idx[t + 1]) && !hid(idx[t + 2])) out.push(idx[t], idx[t + 1], idx[t + 2]); if (g0.groups.length) g.addGroup(st, out.length - st, gr.materialIndex); }
   g.setIndex(out); g.boundingSphere = g0.boundingSphere; return g;
 }
-const PL_SOL_RIG = Object.assign({}, SOL_RIG, { geo: { shirt: plCutGeo(SOL_GEO.shirt, true), pants: plCutGeo(SOL_GEO.pants, true), boots: SOL_GEO.boots } });
+const PL_SOL_RIG = Object.assign({}, SOL_RIG, { geo: { shirt: plCutGeo(SOL_GEO.shirt, true, true), pants: plCutGeo(SOL_GEO.pants, true, true), boots: SOL_GEO.boots } });
 
 // ---- apply a loadout to you: body you see, the shadow, first-person sleeves, and your two guns
 let LW = [WEAPONS[0], WEAPONS[1]];
