@@ -11201,6 +11201,103 @@ function npcHear(x, z, range) {
     n.alertTo(x + Math.sin(a) * r, z + Math.cos(a) * r, rr(0.25, 0.8));
   }
 }
+// ================================================================ staying up, going over, and lying there hurt
+const _rdx = new V3(), _rdv = new V3(), _rdc = new V3(), _rdq = new THREE.Quaternion();
+// which of the five states somebody is in
+function rdState(n) { return !n.alive ? (n.hurt || n.down ? "incapacitated" : "eliminated") : n.fall ? "falling" : n.mode === "phys" ? "stumbling" : "normal"; }
+// slow, uneven, never repeating (0..1)
+const rdWave = (t, p) => clamp(0.5 + 0.27 * Math.sin(t * 1.13 + p) + 0.2 * Math.sin(t * 1.87 + p * 2.3) + 0.13 * Math.sin(t * 3.1 + p * 0.7), 0, 1);
+// how fast the whole body is travelling over the ground, and which way
+function rdSpeed(n, out) { n.rag.com(_rdc, _rdv); const v = Math.hypot(_rdv.x, _rdv.z); if (out) out.set(v > 1e-3 ? _rdv.x / v : 0, 0, v > 1e-3 ? _rdv.z / v : 0); return v; }
+function rdTip(q, ax, ay, az, a) { _rdx.set(ax, ay, az).normalize(); q.premultiply(_rdq.setFromAxisAngle(_rdx, a)); }
+// speed he had goes into the tumble: he pitches over the way he was travelling
+function rdPitch(n, k = 1) {
+  const v = rdSpeed(n, _rdx); if (v < 0.9) return; const dx = _rdx.x, dz = _rdx.z, w = Math.min(3, (v - 0.7) * 0.85) * k * rr(0.7, 1.2), y = rr(-0.9, 0.9) * Math.min(1, v * 0.4);
+  for (const [b, f] of [[B.CH, 1], [B.PEL, 0.6]]) { const a = n.rag.bodies[b].angularVelocity; a.x += dz * w * f; a.z -= dx * w * f; a.y += y * f; }
+}
+const RD0 = { v: 0, d: new V3() };   // how he was moving just before the blow
+// just been knocked: what of his running carries on, and how far he folds over what hurts
+function rdKnock(n, st, dir) {
+  const v = Math.min(RD0.v * 1.12, 4.8); _rdx.copy(RD0.d); st.fold = (st.k > 0.32 ? rr(0.12, 0.5) : rr(0, 0.18)) * Math.min(1.1, st.k + 0.35); st.tw = rr(-1, 1);
+  if (v < 1.2) return;
+  st.run = v; st.rd = _rdx.clone(); for (const i of [B.CH, B.PEL, B.HD]) { const w = n.rag.bodies[i].velocity, m = Math.max(0, v * 0.82 - (w.x * st.rd.x + w.z * st.rd.z)); w.x += st.rd.x * m; w.z += st.rd.z * m; } st.fold = rr(0.45, 1.0); st.dur += rr(0.3, 0.8); st.dir.multiplyScalar(0.45).addScaledVector(st.rd, 0.7).normalize(); st.drive *= 0.5;
+  if (!st.over && Math.random() < 0.18 + (v - 1.2) * 0.16) { st.over = rr(0.7, 1.9); }
+  if (st.over) st.overSteps = 4 + ((Math.random() * 6) | 0);
+}
+// every frame on his feet but not steady: he leans back against it a moment late, twists, folds, and runs on
+function rdBalance(n, dt) {
+  const R = n.rag, b = n.bal, s = n.s, st = n.stum, k = 1 - Math.exp(-dt / 0.13);
+  b.lx = (b.lx || 0) + ((b.dx || 0) - (b.lx || 0)) * k; b.lz = (b.lz || 0) + ((b.dz || 0) - (b.lz || 0)) * k;   // he feels it late, and answers it late
+  const e = Math.hypot(b.lx, b.lz), c = Math.cos(n.yaw), sn = Math.sin(n.yaw);
+  if (e > 0.05 * s) { const a = clamp((e / s - 0.05) * 1.1, 0, 0.4) * n.phy.lean; rdTip(R.chQ, -b.lz, 0, b.lx, a); rdTip(R.upQ, b.lz, 0, -b.lx, a * 0.3); }   // the chest goes against it, the hips under it
+  const tw = (b.sw < 0 ? 0 : b.sw ? 1 : -1) * 0.2 * clamp(n.flail || 0, 0, 1) + (st ? st.tw * 0.22 * clamp(1 - st.t / st.dur, 0, 1) : 0);
+  b.tw = (b.tw || 0) + (tw - (b.tw || 0)) * (1 - Math.exp(-dt * 7)); if (Math.abs(b.tw) > 0.004) rdTip(R.chQ, 0, 1, 0, b.tw);   // shoulders against the stepping leg
+  if (!st) return;
+  const u = clamp(st.t / st.dur, 0, 1);
+  if (st.fold) { const f = st.fold * smooth(st.t / 0.28) * (1 - smooth((u - 0.6) / 0.4)); rdTip(R.chQ, c, 0, -sn, f); rdTip(R.upQ, c, 0, -sn, f * 0.35); R.hT -= 0.09 * f * s; }
+  if (st.run) {   // still carrying the speed he had: the legs have to run to stay under him
+    const want = st.run * Math.exp(-st.t / 1.25); R.com(_rdc, _rdv); const have = _rdv.x * st.rd.x + _rdv.z * st.rd.z, q = clamp(want / 3, 0, 1); R.supD = lerp(R.supD, 0.7, q); R.supA *= 1 - 0.55 * q; R.supK *= 1 - 0.5 * q; R.upK = Math.max(R.upK, 0.62 * q);
+    if (want > have) { const v = (want - have) * clamp(1.6 - rdHang(n) * 5, 0, 1) * Math.min(1, dt * 9) * R.mass; for (const [i, f] of [[B.CH, 0.5], [B.PEL, 0.5]]) { const w = R.bodies[i].velocity, m = v * f / R.bodies[i].mass * 0.6; w.x += st.rd.x * m; w.z += st.rd.z * m; } }
+  }
+}
+// how far his weight hangs out past his feet (the nearest one, seen along the way he is tipping), in his own sizes
+function rdHang(n) {
+  const F = n.bal.feet, C = n.rag.com(_rdc, _rdv), ax = C.x - F[0].x, az = C.z - F[0].z, bx = C.x - F[1].x, bz = C.z - F[1].z, mx = ax + bx, mz = az + bz, l = Math.hypot(mx, mz) || 1;
+  return Math.max(0, Math.min(ax * mx + az * mz, bx * mx + bz * mz) / l) / n.s;
+}
+// through the first stagger: sometimes his feet catch up, and then they don't
+function rdAgain(n, st) {
+  if (st.again > 1 || st.k < 0.38 || Math.random() > 0.5) return false;
+  const a = rr(-1.1, 1.1), c = Math.cos(a), s = Math.sin(a), d = st.dir, k = st.k * rr(0.5, 0.75);
+  n.stum = { k, t: 0, dur: rr(0.5, 1.1), over: Math.random() < 0.22 ? rr(0.3, 0.7) : 0, overSteps: 2, steps0: n.bal.steps, dir: new V3(d.x * c - d.z * s, 0, d.x * s + d.z * c), drive: 0.45 * k, sway: rr(-1, 1), fold: rr(0, 0.35), tw: rr(-1, 1), again: (st.again || 0) + 1 };
+  const w = n.rag.bodies[B.CH].velocity, v = rr(0.25, 0.55) * k; w.x += n.stum.dir.x * v; w.z += n.stum.dir.z * v; return true;
+}
+// killed on the run: the legs take their last steps while he goes over them
+function rdRunOn(n, dt) {
+  const q = n.runOn, R = n.rag; if (!q || !n.bal || n.deadT >= q.t || R.bodies[B.PEL].position.y - (n.y0 || 0) < 0.5 * n.s) { if (q) { n.runOn = null; n.flail = 0; rdPitch(n, 0.5); } return false; }
+  const k = n.deadT / q.t, st = n.stum; n.stum = null; R.targets(n.tp); R.str.fill(0.5); R.upQ.copy(q.pq); R.chQ.copy(q.cq); R.hT = q.h * (1 - 0.22 * k * k); R.sup = 0.85 - 0.5 * k; n.balance(dt); n.stum = st; n.flail = 0;
+  rdTip(R.chQ, n.bx.x, 0, n.bx.z, q.fold * smooth(k * 1.5)); rdTip(R.upQ, n.bx.x, 0, n.bx.z, q.fold * 0.4 * smooth(k * 1.5)); R.supD = 0.6; R.supA = 1; R.supK = 4; R.upK = Math.min(R.upK, 0.8);
+  for (let j = 0; j < NJ; j++) if (j < J_HIPL) { R.rel[j].slerp(n.crumple[j], smooth(k * 2)); R.wT[j] = null; R.str[j] = 0.45 * (1 - 0.6 * k); } else R.str[j] *= 1 - 0.5 * k;
+  R.setMuscles(14); return true;
+}
+function rdRunInit(n, head) {
+  const v = rdSpeed(n); n.runOn = null; if (v < 1.5 || !n.bal) return; const t = head ? rr(0.1, 0.22) : rr(0.3, 0.75), R = n.rag;
+  n.runOn = { t, fold: rr(0.5, 1.1), h: R.bodies[B.PEL].position.y, pq: cq(R.bodies[B.PEL], new THREE.Quaternion()), cq: cq(R.bodies[B.CH], new THREE.Quaternion()) }; n.limp += t; n.stagger = 0;
+}
+// ---- down, hurt and still alive. Nothing plays: every so often he tries something small, the way he happens to be lying, gives it up and rests.
+const RD_ACT = [{ back: ["heel", "heel", "knees", "slide"], front: ["knee", "knee", "slide"], side: ["knees", "heel", "slide"], wall: ["heel", "heel", "knees", "slide"] },
+  { back: ["elbow", "head", "reach", "roll", "elbow"], front: ["push", "head", "drag", "push"], side: ["curl", "head", "open", "reach"], wall: ["elbow", "head", "head", "open"] }];
+function rdActs(n, h, L) {
+  const tired = clamp(1 - h.t / 28, 0.4, 1); let tone = 0;
+  for (let i = 0; i < 2; i++) tone = Math.max(tone, rdAct(n, h, L, i, tired));
+  h.tone = lerp(0.17, 0.72, Math.min(1, tone)) * (0.7 + 0.3 * tired);   // slack while he rests: the floor holds him up, not his muscles
+}
+function rdAct(n, h, L, slot, tired) {
+  const key = slot ? "act" : "actL"; let A = h[key];
+  if (!A || h.t > A.t0 + A.d + A.rest) {
+    n.frame(); const y = n.bz.y, up = n.by.y, how = up > 0.35 && up < 0.92 ? "wall" : y > 0.45 ? "back" : y < -0.45 ? "front" : "side", list = RD_ACT[slot][how]; let k = list[(Math.random() * list.length) | 0]; if (A && k === A.k) k = list[(Math.random() * list.length) | 0];
+    let sd = Math.random() < 0.5 ? 1 : -1; if (!slot && h.kind !== "stomach" && Math.random() < 0.7) sd = -(h.side || 1);   // mostly the good leg
+    A = h[key] = { k, how, sd, t0: h.t + (A ? 0 : rr(0.2, 0.9)), d: rr(1, 2.4) * (1.8 - 0.8 * tired), rest: Math.random() < 0.25 ? rr(1.6, 3.2) : rr(0.15, 1.1) * (2 - tired), a: rr(0.7, 1.15) * tired, two: Math.random() < 0.35 };
+  }
+  const u = (h.t - A.t0) / A.d, w = u <= 0 || u >= 1 ? 0 : Math.min(smooth(u / 0.38), smooth((1 - u) / 0.45)) * A.a, x = A.sd, k = A.k;
+  if (w < 0.005) return 0;
+  const arm = (sd, tx, ty, tz, px, py, pz, q = w) => ik2(L[sd > 0 ? P.LS : P.RS], _pw.set(sd * tx, ty, tz), BLEN.ua, BLEN.fa, _pole.set(sd * px, py, pz), L[sd > 0 ? P.LE : P.RE], L[sd > 0 ? P.LH : P.RH], Math.min(1, q));
+  const leg = (sd, tx, ty, tz, px, q = w) => ik2(L[sd > 0 ? P.LP : P.RP], _pw.set(sd * tx, ty, tz), BLEN.th, BLEN.sh, _pole.set(sd * px, 0.2, 1), L[sd > 0 ? P.LK : P.RK], L[sd > 0 ? P.LF : P.RF], Math.min(1, q));
+  const bend = (f, sd) => { for (const i of UPPER) bendPt(L[i], f * w, sd * w); }, twist = a => { const c = Math.cos(a * w), s = Math.sin(a * w); for (const i of UPPER) { const X = L[i].x, Z = L[i].z; L[i].x = X * c + Z * s; L[i].z = Z * c - X * s; } };
+  if (k === "heel") { const o = smooth((u - 0.45) / 0.3); leg(x, 0.13, lerp(0.42, 0.24, o), lerp(0.1, 0.02, o), 0.15); }   // a heel draws up, pushes, slides away
+  else if (k === "slide") leg(x, 0.24, 0.2, 0.02, 0.6);
+  else if (k === "knees") { leg(1, 0.1, 0.36, 0.1, 0.2); leg(-1, 0.1, 0.3, 0.08, 0.2, w * 0.8); }
+  else if (k === "elbow") { bend(0.36, x * 0.12); arm(x, 0.36, 1.02, -0.16, 0.6, -0.2, -1); if (A.two) arm(-x, 0.34, 1.0, -0.12, 0.6, -0.2, -1); L[P.H].z += 0.05 * w; }   // tries to get up on an elbow
+  else if (k === "reach") arm(x, 0.34, 1.5, 0.3, 0.8, -0.4, -0.2, w * 0.8);
+  else if (k === "roll") { twist(x * 0.55); leg(-x, -0.08, 0.38, 0.16, 0.2, w * 0.9); arm(-x, -0.12, 1.2, 0.34, 0.7, -0.5, -0.2, w * 0.8); }
+  else if (k === "push") { arm(1, 0.3, 1.34, 0.24, 0.9, 0, -0.5); arm(-1, 0.3, 1.32, 0.24, 0.9, 0, -0.5, A.two ? w : w * 0.5); bend(-0.2, x * 0.1); L[P.H].z -= 0.04 * w; }
+  else if (k === "knee") leg(x, 0.32, 0.46, 0.06, 1.2);
+  else if (k === "drag") { arm(x, 0.2, 1.72, 0.16, 0.9, 0.1, -0.2, w * (u < 0.5 ? 1 : 0.5)); leg(-x, 0.28, 0.4, 0.05, 1.1, w * 0.7); }
+  else if (k === "curl") { bend(0.4, 0); leg(1, 0.1, 0.44, 0.2, 0.2, w * 0.9); leg(-1, 0.1, 0.4, 0.16, 0.2, w * 0.8); }
+  else if (k === "open") { bend(-0.22, x * 0.1); arm(x, 0.42, 1.12, 0.14, 0.8, -0.4, -0.4, w * 0.6); }
+  if (slot) L[P.H].x += x * (k === "head" ? 0.075 : 0.03) * w; L[P.H].z += (k === "head" ? 0.06 : 0) * w; L[P.H].y -= 0.012 * w;   // the head goes with it
+  return w;
+}
 class NPC {
   constructor(x, z, yaw, type) {
     this.s = rr(0.95, 1.06);
@@ -11397,7 +11494,7 @@ class NPC {
     }
     this.lastHit = { t: timeNow, kind: z.kind, side: z.side || 1, a: z.a, b: z.b, wt: z.wt };
     if (lethal) { this.react = null; this.kill(hp, dir, part); return; }
-    if (z.kind === "chest") {
+    if (z.kind === "chest" || ((z.kind === "stomach" || z.kind === "pelvis") && rdSpeed(this) > 1.2)) {   // hit in the gut on the run, he folds and keeps going for a bit
       // not every chest round drops a man where he stands: some recoil, stagger and fight to stay up
       this.frame(); _v.subVectors(hp, this.origin);
       const Wl = new V3(_v.dot(this.bx) / this.s, 0.95 + _v.dot(this.by) / this.s, _v.dot(this.bz) / this.s + 0.06);
@@ -11447,7 +11544,7 @@ class NPC {
     const ch = this.rag.bodies[B.CH], sx = this.hurt.side;
     if (kind === "stomach") _pv.copy(this.bz).multiplyScalar(14); else _pv.copy(this.bx).multiplyScalar(sx * 12).addScaledVector(this.bz, -5);
     ch.applyImpulse(new CANNON.Vec3(_pv.x, 0, _pv.z));
-    updateNpcCount(); this.voice(1.1);
+    rdPitch(this); updateNpcCount(); this.voice(1.1);
   }
   // ---- physics modes: "anim" (kinematic, follows the animation), "phys" (active ragdoll), "blend" (back to animation)
   activate() {
@@ -11466,8 +11563,10 @@ class NPC {
     if (this.bal) this.bal.stable = 0;
   }
   // knocked off balance. I ~0.1 = a flinch and a half step, ~0.5 = a stagger of a few heavy steps, ~1 = he probably goes over
+  get state() { return rdState(this); }
   stumble(dir, I) {
     this.activate();
+    RD0.v = rdSpeed(this, RD0.d);
     const R = this.rag, J = (24 + 62 * I) / this.phy.mass, ch = R.bodies[B.CH], pl = R.bodies[B.PEL];
     ch.applyImpulse(new CANNON.Vec3(dir.x * J * 0.8, 0, dir.z * J * 0.8), new CANNON.Vec3(0, 0.1 * this.s, 0));   // high on the chest: the trunk pitches as well as moves
     pl.applyImpulse(new CANNON.Vec3(dir.x * J * 0.45, 0, dir.z * J * 0.45));
@@ -11478,6 +11577,7 @@ class NPC {
     // over it's after two to four of them, not on the spot
     this.stum = { k, t: 0, dur: 0.7 + 1.1 * k, over: over ? rr(1.0, 1.8) : 0, overSteps: 2 + ((Math.random() * 3) | 0), steps0: this.bal ? this.bal.steps : 0,
       dir: new V3(dir.x, 0, dir.z), drive: 0.35 + 0.65 * k, sway: rr(-1, 1) };
+    rdKnock(this, this.stum, dir);
     if (this.bal) { this.bal.stable = 0; this.bal.age = 0; }
   }
   syncRoot(dt, k = Math.min(1, dt * 8)) {   // the animation follows the physical body around
@@ -11501,8 +11601,8 @@ class NPC {
       this.shove(v ? _c1.set(v.x, 0, v.z).normalize() : _c1.set(0, 0, 0), clamp(R.contactV * 6, 0, 30));
     }
     R.contactV = 0; R.contactFrom = null;
-    if (this.mode === "anim") { if (this.alive && !this.react && !this.down && dt > 0) this.think(dt); this.pose(dt); this.p.set(this.tp); R.setKin(this.p); return; }
-    if (this.mode === "blend") { this.blendStep(dt); R.setKin(this.p); return; }
+    if (this.mode === "anim") { if (this.alive && !this.react && !this.down && dt > 0) this.think(dt); this.pose(dt); if (this.mode !== "phys") { this.p.set(this.tp); R.setKin(this.p); return; } }
+    if (this.mode === "blend") { this.blendStep(dt); if (this.mode !== "phys") { R.setKin(this.p); return; } }
     if (this.alive) { this.syncRoot(dt); this.pose(dt); }
     if (dt > 0) this.plan(dt);
   }
@@ -11561,20 +11661,21 @@ class NPC {
       R.setMuscles(14);
     } else if (this.hurt) {
       const h = this.hurt; h.t += dt;
-      if (h.crawlAt === undefined) h.crawlAt = rr(1.3, 2.4);
+      if (h.crawlAt === undefined) h.crawlAt = Math.random() < 0.25 ? 1e9 : rr(2.2, 5.5);   // some only lie there
       if (h.t > h.crawlAt && h.t < 14) {   // gathers himself and starts to crawl away
         let m = 0; for (const b of R.bodies) m = Math.max(m, b.velocity.length());
         if (m < 0.8 && R.bodies[B.CH].position.y - (this.y0 || 0) < 0.55 * this.s) { this.startCrawl(); return; }
       }
-      const act = h.t < 14 ? 1 : Math.max(0, 1 - (h.t - 14) / 5);
+      const act = h.t < 14 || this.bleedOut ? 1 : Math.max(0, 1 - (h.t - 14) / 5);
       if (act <= 0) { this.hurt = null; stopScream(this, 0.4); }
       else {
         poseRel(flatL(this.writhePose(h), this._fl), R.rel);
-        R.str.fill(0.32 * act * smooth(h.t / 0.6)); R.str[J_NECK] = 0.5 * act;
+        R.str.fill((h.tone ?? 0.32) * act * smooth(h.t / 0.6)); R.str[J_NECK] = 0.5 * act;
         if (!this._scr) { h.groanT -= dt; if (h.groanT <= 0) { h.groanT = rr(0.25, 1.1) / Math.max(act, 0.3); this.voice(act * rr(0.65, 1)); } }
       }
       R.setMuscles(8);
     } else {
+      if (this.runOn && rdRunOn(this, dt)) return;
       const tone = this.deadT < this.limp ? Math.pow(1 - this.deadT / this.limp, 1.5) : 0;
       if (tone > 0 && this.crumple) { for (let j = 0; j < NJ; j++) R.rel[j].copy(this.crumple[j]); R.str.fill(0.55 * tone); }
       else R.str.fill(0);
@@ -11599,8 +11700,8 @@ class NPC {
     // where the swing foot should land: the capture point, a hip-width to its own side, within reach of the other foot
     const aim = (i, out) => {
       const o = F[1 - i], w = (i ? -0.1 : 0.1) * s;
-      out.set(cpx + side.x * w + (b.jx || 0), 0, cpz + side.z * w + (b.jz || 0));
-      const dx = out.x - o.x, dz = out.z - o.z, dl = Math.hypot(dx, dz), mx = (this.stum ? 0.6 : 0.72) * s;
+      out.set(cpx + side.x * w + (b.jx || 0), 0, cpz + side.z * w + (b.jz || 0)); if (this.stum && this.stum.run) { out.x += _c2.x * 0.09; out.z += _c2.z * 0.09; }   // running: the foot has to land ahead of him
+      const dx = out.x - o.x, dz = out.z - o.z, dl = Math.hypot(dx, dz), mx = (this.stum ? this.stum.run ? 1.12 : 0.6 : 0.72) * s;
       if (dl > mx) { out.x = o.x + dx / dl * mx; out.z = o.z + dz / dl * mx; }
       if (dl < 0.16 * s) { out.x = o.x + side.x * w * 1.8; out.z = o.z + side.z * w * 1.8; }
       return out;
@@ -11609,14 +11710,14 @@ class NPC {
     if (b.sw < 0 && b.err > (stg ? 0.1 : 0.14) * s && b.cool <= 0) {
       const dL = Math.hypot(F[0].x - cpx, F[0].z - cpz), dR = Math.hypot(F[1].x - cpx, F[1].z - cpz), i = dL > dR ? 0 : 1;
       aim(i, b.to); b.from.copy(F[i]); b.sw = i; b.t = 0; b.steps++; b.stable = 0;
-      b.dur = clamp(0.2 + Math.hypot(b.to.x - b.from.x, b.to.z - b.from.z) * 0.25, 0.22, 0.34) * this.phy.stepT * rr(0.85, 1.2) * (stg ? 0.72 : 1);   // no two steps alike
+      b.dur = clamp(0.2 + Math.hypot(b.to.x - b.from.x, b.to.z - b.from.z) * 0.25, 0.22, 0.34) * this.phy.stepT * rr(0.85, 1.2) * (stg ? this.stum.run ? 0.55 : 0.72 : 1);   // no two steps alike
       b.jx = rr(-0.05, 0.05) * s; b.jz = rr(-0.04, 0.04) * s;
     } else if (b.sw >= 0 && b.t < b.dur * 0.7) b.to.lerp(aim(b.sw, _r3), Math.min(1, dt * 10));   // keep adjusting the step mid-swing
     b.lift = 0;
     if (b.sw >= 0) {
       b.t += dt; const k = clamp(b.t / b.dur, 0, 1);
       F[b.sw].lerpVectors(b.from, b.to, smooth(k)); b.lift = Math.sin(k * Math.PI) * 0.1 * s;
-      if (k >= 1) { b.sw = -1; b.cool = 0.05; SFX.step(clamp(2 / (this.pos.distanceTo(player.pos) + 1), 0.05, 0.7)); }
+      if (k >= 1) { b.sw = -1; b.cool = this.stum && this.stum.run ? 0.01 : 0.05; SFX.step(clamp(2 / (this.pos.distanceTo(player.pos) + 1), 0.05, 0.7)); }
     }
     // legs: IK from the physical hips to the planted / swinging feet
     const fwd = _c4.set(0, 0, 1).applyQuaternion(pq);
@@ -11663,9 +11764,10 @@ class NPC {
         R.bodies[B.CH].applyImpulse(new CANNON.Vec3(fx * 0.55, 0, fz * 0.55)); R.bodies[B.PEL].applyImpulse(new CANNON.Vec3(fx * 0.45, 0, fz * 0.45));
       }
       if (st.over && (st.t > st.over || (this.bal.steps - st.steps0 >= st.overSteps && st.t > 0.5))) { st.over = 0; this.startFall(); return; }
-      if (st.t > st.dur) { this.stum = null; b.steps = 0; }   // through it: a fresh chance to settle
+      if (st.t > st.dur && !rdAgain(this, st)) { this.stum = null; b.steps = 0; }   // through it: a fresh chance to settle
     }
     R.hT -= (0.035 + 0.1 * clamp(b.err / s, 0, 0.5)) * s;   // knees give a little while catching balance, so the feet can reach   // far off balance the trunk can't be held upright
+    rdBalance(this, dt);
     this.flail = lerp(this.flail || 0, clamp((b.err - 0.1 * s) / 0.28 + (st ? 0.35 * st.k : 0), 0, 1), Math.min(1, dt * 8));
   }
   checkBalance(dt) {
@@ -11678,10 +11780,11 @@ class NPC {
       return;
     }
     if (!this.legsFree()) return;
-    const up = _c1.set(0, 1, 0).applyQuaternion(cq(R.bodies[B.CH], _cq)), tUp = _c2.set(0, 1, 0).applyQuaternion(R.tQ[B.CH]);
+    const up = _c1.set(0, 1, 0).applyQuaternion(cq(R.bodies[B.CH], _cq)), tUp = _c2.set(0, 1, 0).applyQuaternion(this.stum ? R.chQ : R.tQ[B.CH]);
     const tilt = Math.acos(clamp(up.dot(tUp), -1, 1)), pelY = R.bodies[B.PEL].position.y - (this.y0 || 0), b = this.bal;
+    if (this.stum) { const h = rdHang(this); b.hang = h > 0.3 ? (b.hang || 0) + dt * (h > 0.42 ? 2 : 1) : 0; if (b.hang > 0.12) { b.hang = 0; this.startFall(); return; } } else b.hang = 0;   // his weight is past his feet: nothing holds him up
     const sg = !!this.stum;   // mid-stagger he's allowed to be far more off balance: the steps are what catch him
-    if (tilt > (sg ? 0.95 : 0.7) || pelY < 0.6 * (R.hT - (this.y0 || 0)) || (b.steps > (sg ? 14 : 9) && b.err > 0.2 * this.s) || b.err > (sg ? 1.4 : 0.8) * this.s) { this.startFall(); return; }
+    if (tilt > (sg ? this.stum.run ? 1.15 : 0.95 : 0.7) || pelY < (sg ? 0.52 : 0.6) * (R.hT - (this.y0 || 0)) || (b.steps > (sg ? this.stum.run ? 22 : 14 : 9) && b.err > 0.2 * this.s) || b.err > (sg ? this.stum.run ? 2.1 : 1.4 : 0.8) * this.s) { this.startFall(); return; }
     R.com(_c3, _c4);
     // the longer it has been wobbling on its feet, the readier it is to take back control
     b.age = (b.age || 0) + dt; const k = b.age > 3 ? 2 : 1;
@@ -11703,14 +11806,14 @@ class NPC {
       down: dazed ? rr(3.5, 7) : rr(0.7, 2.4), dazed, h: dazed ? { kind: h.kind === "leg" || h.kind === "foot" ? "leg" : "stomach", side: h.side, a: h.a, b: h.b, wt: h.wt, t: 0, ph: rr(0, TAU) } : null };
     this.flail = 0; this.stum = null; this.buckle = null; this.voice(0.7);
     // momentum carries into the tumble: a little spin about the body's own axis
-    const pel = R.bodies[B.PEL]; pel.angularVelocity.y += rr(-1.2, 1.2) + (this.fall.twist * 2);
+    const pel = R.bodies[B.PEL]; pel.angularVelocity.y += rr(-1.2, 1.2) + (this.fall.twist * 2); rdPitch(this);
   }
   planFall(dt) {   // let go of balance, arms out toward the ground, chin tucked
     const R = this.rag, f = this.fall, L = this._L2 || (this._L2 = REST.map(r => new V3(...r)));
     if (f.dazed && f.ground > 0.25) {   // down and dazed: curled up around the hurt, slow to move, then gets up
       f.h.t += dt; const a = smooth((f.ground - 0.25) / 0.8);
       poseRel(flatL(this.writhePose(f.h), this._fl), R.rel);
-      R.str.fill(0.28 * a + 0.05); R.str[J_NECK] = 0.45;
+      R.str.fill((f.h.tone ?? 0.28) * a + 0.05); R.str[J_NECK] = 0.45;
       return;
     }
     for (let i = 0; i < NP; i++) L[i].set(...REST[i]);
@@ -11783,7 +11886,7 @@ class NPC {
   writhePose(h) {
     const L = this._L2 || (this._L2 = REST.map(r => new V3(...r)));
     for (let i = 0; i < NP; i++) L[i].set(...REST[i]);
-    const sx = h.side || 1, wave = 0.5 + 0.5 * Math.sin(h.t * 2.2 + h.ph), kind = h.kind;
+    const sx = h.side || 1, wave = rdWave(h.t, h.ph), kind = h.kind;
     if (kind === "stomach") {
       for (const i of UPPER) bendPt(L[i], 0.45 + 0.15 * wave, 0);
       for (const [hp, k, f, x] of [[P.LP, P.LK, P.LF, 0.11], [P.RP, P.RK, P.RF, -0.11]]) ik2(L[hp], _pw.set(x, 0.42 + 0.06 * wave, 0.16), BLEN.th, BLEN.sh, _pole.set(0, 0.2, 1), L[k], L[f]);
@@ -11797,7 +11900,7 @@ class NPC {
       const arms = kind === "foot" ? [[P.LS, P.LE, P.LH, 1], [P.RS, P.RE, P.RH, -1]] : [sx > 0 ? [P.LS, P.LE, P.LH, 1] : [P.RS, P.RE, P.RH, -1]];
       for (const [S, E, H, x] of arms) ik2(L[S], _pw.copy(W).add(_x.set(x * 0.03, 0.03, 0.05)), BLEN.ua, BLEN.fa, _pole.set(x * 0.6, -0.5, -0.6), L[E], L[H]);
     }
-    L[P.H].z += 0.04;
+    L[P.H].z += 0.04; rdActs(this, h, L);
     return L;
   }
   partBody(part, hp) {
@@ -11913,7 +12016,7 @@ class NPC {
         const [S, E, H, x] = rt ? [P.RS, P.RE, P.RH, -1] : [P.LS, P.LE, P.LH, 1];
         ik2(L[S], W, BLEN.ua, BLEN.fa, _pole.set(x * 0.6, -0.6, -0.5), L[E], L[H]);
       }
-      this.crumple = poseRel(flatL(L), Array.from({ length: NJ }, () => new THREE.Quaternion())); rgDie(this, dir, head);
+      this.crumple = poseRel(flatL(L), Array.from({ length: NJ }, () => new THREE.Quaternion())); rgDie(this, dir, head); rdRunInit(this, head);
     }
     this.rag.wake();
   }
