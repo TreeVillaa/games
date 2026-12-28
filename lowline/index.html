@@ -14782,11 +14782,11 @@ function rxSpec(id) {   // measured once from the gun's own magazine
   let y0 = 9, y1 = -9; for (const v of V) { y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
   const sl = (a, b) => { let x = 0, z0 = 9, z1 = -9; for (const v of V) if (v.y >= a && v.y <= b) { x = Math.max(x, Math.abs(v.x)); z0 = Math.min(z0, v.z); z1 = Math.max(z1, v.z); } return z1 < z0 ? null : { x, z0, z1 }; };
   const H = y1 - y0, top = sl(y1 - 0.02, y1 + 1), all = sl(-9, 9), G = RX_G[id], short = H < 0.105, box = all.x > 0.03;
-  const gy = y0 + (short ? 0.03 : Math.min(H * 0.3, 0.046)), at = sl(gy - 0.045, gy + 0.045) || all, S = RX.S[id] = { y0, y1, H, top, at, gy, box, src, V, G, ts: G[3] || 1, short };
+  const gy = y0 + (RX_AR[id] ? 0.012 : short ? 0.03 : Math.min(H * 0.3, 0.046)), at = sl(gy - 0.045, gy + 0.045) || all, S = RX.S[id] = { y0, y1, H, top, at, gy, box, src, V, G, ts: G[3] || 1, short };
   S.lug = new V3(0, y1, top.z0); S.c = new V3(0, (y0 + y1) / 2, (all.z0 + all.z1) / 2);
   // the hand on it: palm flat on its left side, knuckles at the front edge, fingers round the front, thumb up the side
   S.hold = box ? rxPose([-all.x + 0.012, y0 + 0.012, S.c.z], [0.75, 0.12, -0.62], [0.05, 0.97, 0.2], 0.1, 0.02)
-    : rxPose([-at.x, gy, at.z0 + 0.012], [0.18, 0.64, -0.75], [0.96, -0.1, 0.14], 0.12, 0.013);
+    : RX_AR[id] ? rxPose([-at.x, gy, at.z0 + 0.016], [0.24, 0.5, -0.83], [0.95, 0.12, 0.2], 0.115, 0.013): rxPose([-at.x, gy, at.z0 + 0.012], [0.18, 0.64, -0.75], [0.96, -0.1, 0.14], 0.12, 0.013);
   S.inv = new THREE.Matrix4().compose(S.hold.p, S.hold.q, _rx1).invert();
   return S;
 }
@@ -14808,7 +14808,7 @@ const RX_OPEN = [0.55, 0.85, 0.8, 0.78, 0.8], RX_LOOSE = [0.3, 0.4, 0.36, 0.34, 
 let RX_V = [[[0.0, 0.112, -0.02], [0.42, 0.4, -0.84]], [[0.0, 0.104, -0.016], [0.38, 0.36, -0.76]], [[-0.004, 0.118, -0.02], [0.45, 0.42, -0.9]]];
 // the assault rifles: the owner's own filmed magazine change, on his timing. The rifle is turned to show its left side, the magazine ripped down and away,
 // the rifle flicked up in one hand while the other fetches the next, brought down to meet it, the base shoved home with the palm, and swung back up a touch too far
-const RX_AR = {};
+const RX_AR = { m4: 1, m4c: 1, hk416: 1, m16a4: 1, mcx: 1, bren2: 1, scarl: 1, scarh: 1, g36c: 1, fal: 1, ak: 1, ak12: 1, aks74u: 1, lr1: 1, lr5: 1 };
 let RX_AV = { A: [[0.0, 0.085, -0.07], [0.3, 0.75, -0.42]], P: [[-0.02, 0.06, -0.06], [0.2, 0.7, -0.5]], U: [[0.07, 0.15, -0.09], [0.34, 0.95, -0.2]], D: [[0.05, 0.12, -0.08], [0.3, 0.92, -0.26]], M: [[0.01, 0.1, -0.07], [0.42, 0.8, -0.42]], O: [[-0.02, 0.02, 0.0], [0.05, -0.05, 0.07]] };
 const RX_PCH = { p: [-0.15, -0.43, -0.2], f: [0.25, -0.55, -0.6], n: [0.75, 0.2, -0.3] };   // the pouch on your belt: under the picture
 function rxPlan(id, E) {
