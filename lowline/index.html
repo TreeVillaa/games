@@ -15847,7 +15847,17 @@ function bmCam(bobA) {
 const BR = { x: 0, y: 0, vx: 0, vy: 0, e: new THREE.Euler(0, 0, 0, "YXZ"), q: new THREE.Quaternion(), k: 1, o: new V3(), d: new V3(), p: new V3() };
 function boreTick(dt, tx, ty, kp, cp) { const n = Math.max(1, Math.ceil(dt / 0.02)), h = dt / n; for (let i = 0; i < n; i++) { BR.vx += (kp * (tx - BR.x) - cp * BR.vx) * h; BR.vy += (kp * (ty - BR.y) - cp * BR.vy) * h; BR.x += BR.vx * h; BR.y += BR.vy * h; }
   BR.k += (((W.reloading || W.sw || W.sprinting || (vmS.wall || 0) > 0.25) ? 0 : 1) - BR.k) * Math.min(1, dt * 10); }
-function boreDir(out) { const h = 1 - smooth(W.aim); return out.set(0, 0, -1).applyEuler(BR.e.set(clamp(BR.x, -0.4, 0.4) * h, clamp(BR.y, -0.5, 0.5) * h, 0)).applyQuaternion(camera.getWorldQuaternion(BR.q)).normalize(); }   // sights up: dead on them
+// ---- sights up and on the move: the whole gun swings with your steps, leans with a strafe and trails a turn. It turns about
+// your eye, so front sight, rear sight and dot stay in line with each other, and the rounds go where they are pointing
+const AS = { p: new V3(), v: new V3(), t: new V3(), e: new THREE.Euler(0, 0, 0, "YXZ"), q: new THREE.Quaternion(), iq: new THREE.Quaternion(), f: new V3() };
+function asTick(dt, a, vR, vF) {
+  const A = cur && ATT.cfg[cur.id], m = A && A.opt && A.opt.pip, k = state !== "play" || cur.scope ? 0 : a * a * (m ? 0.6 : 1) * (1 - (vmS.wall || 0));
+  const b = player.bob, s = player.bobAmt * BM.st, z = 1 - 0.3 * plCrouch, w = s * z;
+  AS.t.set((Math.sin(b * 2 - 0.4) * 0.034 - 0.01) * w + Math.tanh(vmS.lp * 0.45) * 0.055, Math.sin(b) * 0.078 * w - clamp(vR, -4, 4) * 0.01 + Math.tanh(vmS.ly * 0.4) * 0.09, Math.sin(b - 0.3) * 0.12 * w - clamp(vR, -4, 4) * 0.026 + Math.tanh(vmS.ly * 0.4) * 0.13).multiplyScalar(k);
+  const n = Math.max(1, Math.ceil(dt / 0.01)), h = dt / n; for (let i = 0; i < n; i++) for (const c of ["x", "y", "z"]) { AS.v[c] += (130 * (AS.t[c] - AS.p[c]) - 13.5 * AS.v[c]) * h; AS.p[c] += AS.v[c] * h; }
+  AS.q.setFromEuler(AS.e.set(AS.p.x, AS.p.y, AS.p.z)); AS.iq.copy(AS.q).invert(); AS.f.set(0, 0, -1).applyQuaternion(AS.q);
+}
+function boreDir(out) { const h = 1 - smooth(W.aim); return out.set(0, 0, -1).applyEuler(BR.e.set(clamp(BR.x, -0.4, 0.4) * h, clamp(BR.y, -0.5, 0.5) * h, 0)).applyQuaternion(AS.q).applyQuaternion(camera.getWorldQuaternion(BR.q)).normalize(); }   // sights up: dead on them
 const _hp = new V3();
 let last = performance.now(), fpsAcc = 0, fpsN = 0;
 const clockEl = $("clock"), recEl = $("recDot");
@@ -16094,6 +16104,8 @@ function step(dt) {
   holder.position.x += (Math.random() - 0.5) * 0.004 * tr; holder.position.y += (Math.random() - 0.5) * 0.004 * tr;
   akArms.gun.visible = !!cur.rifle && holder.visible;
   holder.rotation.set(vmS.r.x, vmS.r.y, vmS.r.z + clamp(lean.v * 0.035, -0.08, 0.08));
+  asTick(dt, a, vRight, vFwd); if (!cur.scope && !W.reloading) { const c = 0.6 * a * (1 - (vmS.wall || 0)) * (W.sw ? 0 : 1); holder.position.x += (cur.ads.x - holder.position.x) * c; holder.position.y += (cur.ads.y - holder.position.y) * c * 0.5; }   // that swing does the moving now, so the sights slide off your eye less
+  holder.position.applyQuaternion(AS.q); holder.quaternion.premultiply(AS.q);
   updatePump(dt);
   if (cur.rifle && holder.visible) updateAKArms(dt);
   cur.rIndex.position.z = Math.sin(W.trigT * Math.PI) * 0.0035;
@@ -16725,14 +16737,14 @@ function pipRet(kind) { return PIP.tex[kind] || (PIP.tex[kind] = (() => { const 
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4; t.premultiplyAlpha = true; return t; })()); }
 // a red dot's reticle: laid on after the camera's grade so it stays the colour it is lit, only inside the window
 function dotTick(U, A, o) { const D = U.uDot.value; D.w = 0; if (!o || o.pip || state !== "play" || !vm.visible || W.holstered || W.aim < 0.2) return;
-  const p = ATT.g[cur.id].localToWorld(PIP.v.copy(o.win)); camera.worldToLocal(p); const d = -p.z; if (d < 0.02) return; const k = A.c.opt, rk = ATT_RET[k], th = Math.tan(camera.fov * Math.PI / 360) * 2, a = THREE.MathUtils.smoothstep((cur.rifle ? 1 : 1.18) - Math.hypot(p.x, p.y) / o.rw, 0, 0.3) * THREE.MathUtils.smoothstep(W.aim, 0.25, 0.75);
-  D.set(0.5, 0.5, (rk ? rk[1] : k === "holo" ? 0.085 : 0.024) / th, a); rk && rk[2] ? U.uDotC.value.set(0.12, 1, 0.22) : U.uDotC.value.set(1, 0.1, 0.05); U.tPipR.value = attRetMk(rk ? rk[0] : k); }
+  const p = ATT.g[cur.id].localToWorld(PIP.v.copy(o.win)); camera.worldToLocal(p); p.applyQuaternion(AS.iq); const d = -p.z; if (d < 0.02) return; const k = A.c.opt, rk = ATT_RET[k], th = Math.tan(camera.fov * Math.PI / 360) * 2, a = THREE.MathUtils.smoothstep((cur.rifle ? 1 : 1.18) - Math.hypot(p.x, p.y) / o.rw, 0, 0.3) * THREE.MathUtils.smoothstep(W.aim, 0.25, 0.75);
+  D.set(0.5 - AS.f.x / AS.f.z / th / camera.aspect, 0.5 - AS.f.y / AS.f.z / th, (rk ? rk[1] : k === "holo" ? 0.085 : 0.024) / th, a); rk && rk[2] ? U.uDotC.value.set(0.12, 1, 0.22) : U.uDotC.value.set(1, 0.1, 0.05); U.tPipR.value = attRetMk(rk ? rk[0] : k); }
 function pipTick() {   // where the eyepiece is in the picture, and what is seen through it
   const U = postMat.uniforms, A = cur && ATT.cfg[cur.id], o = A && A.opt, a = o && o.pip && state === "play" && vm.visible && !W.holstered && !W.scoped ? THREE.MathUtils.smoothstep(W.aim, 0.6, 0.95) : 0; if (a <= 0) { U.uPip.value.w = 0; dotTick(U, A, o); PIP.ly = player.yaw; PIP.lp = player.pitch; return; }
   const p = ATT.g[cur.id].localToWorld(PIP.v.copy(o.win)); camera.worldToLocal(p); const d = -p.z; if (d < 0.025) { U.uPip.value.w = 0; return; } const th = Math.tan(camera.fov * Math.PI / 360), rt2 = o.rw / d; U.uDot.value.w = 0; U.uPip.value.set(0.5 + p.x / d / (th * camera.aspect) / 2, 0.5 + p.y / d / th / 2, rt2 / th / 2, a);
-  let dy = player.yaw - PIP.ly; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); const dp = player.pitch - PIP.lp; PIP.ly = player.yaw; PIP.lp = player.pitch; PIP.sx += (clamp(dy * 5, -0.3, 0.3) + clamp(p.x / d / rt2, -0.4, 0.4) * 0.8 - PIP.sx) * 0.25; PIP.sy += (clamp(-dp * 5, -0.3, 0.3) + clamp(p.y / d / rt2, -0.4, 0.4) * 0.8 - PIP.sy) * 0.25; U.uPipO.value.set(PIP.sx, PIP.sy);
+  let dy = player.yaw - PIP.ly; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); const dp = player.pitch - PIP.lp; PIP.ly = player.yaw; PIP.lp = player.pitch; p.applyQuaternion(AS.iq); PIP.sx += (clamp(dy * 5, -0.3, 0.3) + clamp(p.x / d / rt2, -0.4, 0.4) * 0.8 - PIP.sx) * 0.25; PIP.sy += (clamp(-dp * 5, -0.3, 0.3) + clamp(p.y / d / rt2, -0.4, 0.4) * 0.8 - PIP.sy) * 0.25; U.uPipO.value.set(PIP.sx, PIP.sy);
   const N = clamp(Math.ceil(rt.height * U.uPip.value.z * 2 / 32) * 32, 64, 1024); if (!PIP.rt) { PIP.rt = new THREE.WebGLRenderTarget(N, N, { type: THREE.HalfFloatType, samples: rt.samples }); PIP.rt.depthTexture = new THREE.DepthTexture(N, N); } if (PIP.rt.samples !== rt.samples) { PIP.rt.samples = rt.samples; PIP.rt.dispose(); } if (PIP.rt.width !== N) PIP.rt.setSize(N, N);
-  const c = PIP.cam; camera.updateMatrixWorld(); camera.matrixWorld.decompose(c.position, c.quaternion, c.scale); c.near = camera.near; c.far = camera.far; c.fov = 2 * Math.atan(rt2 / o.pip) * 180 / Math.PI; c.updateProjectionMatrix(); c.updateMatrixWorld();
+  const c = PIP.cam; camera.updateMatrixWorld(); camera.matrixWorld.decompose(c.position, c.quaternion, c.scale); c.quaternion.multiply(AS.q); c.near = camera.near; c.far = camera.far; c.fov = 2 * Math.atan(rt2 / o.pip) * 180 / Math.PI; c.updateProjectionMatrix(); c.updateMatrixWorld();
   const sm = renderer.shadowMap, au = sm.autoUpdate, nu = sm.needsUpdate, vis = camera.children.map(q => q.visible); for (const q of camera.children) if (!q.isLight) q.visible = false; sm.autoUpdate = false; sm.needsUpdate = false; renderer.setRenderTarget(PIP.rt); renderer.render(scene, c); camera.children.forEach((q, i) => q.visible = vis[i]); sm.autoUpdate = au; sm.needsUpdate = nu;
   U.tPip.value = PIP.rt.texture; U.tPipZ.value = PIP.rt.depthTexture; U.tPipR.value = pipRet(A.c.opt);
 }
