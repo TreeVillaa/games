@@ -1358,15 +1358,18 @@ function reset(check) {
   else { POWER.on = true; for (const t of TUBES) t.at = Math.min(t.at, G.t - 2); TORCHS.on = true; Object.assign(player, { x: 13.5, z: 11.3, y: BY, yaw: Math.PI + 0.3, pitch: 0 }); G.cine = null; SND.engine(G.genPos); doorSet(G.d3, false, 9, false); G.d3.k = 0; startHim(); }
 }
 function startHim() { setStage(6); tomPlace(5.3, 10.4, Math.PI / 2, "crawl"); TOM.rate = 0; AI.mode = "creep"; AI.t = 0; AI.path = null; AI.seenHide = false; AI.lost = 0; AI.sp = 0; SND.sting(1.1); SND.clicks(tomHead(), 8, 1.4); G.gaze = { p: () => tomHead(), t: 1.25, k: 7 }; }
-function openLoot(c) { if (c.open) { if (c.fuse && !G.has.fuse) { G.has.fuse = true; fuse.visible = false; c.fuse = false; SND.pick(); say("A fuse. It still looks good."); setStage(4); G.sight = 0; } else if (!c.fuse) { c.open = false; SND.drawer(c.p); } return; }
-  c.open = true; SND.drawer(c.p); if (c.seen) return; c.seen = true; const rm = Math.round(c.p.x / 6) + (c.p.z > 0 ? 10 : 0); G.rooms.add(rm); G.looked++; if (G.stage === 3 && !G.fuseAt && (G.looked >= 4 && G.rooms.size >= 2)) { G.fuseAt = c; c.fuse = true; fuse.visible = true; } if (!c.fuse) say(c.txt); else say("There. In the back of the drawer."); }
+// drawers can be searched before the note is read; if that used them up, the next one you look in again holds the fuse
+const fuseDue = () => G.stage === 3 && !G.fuseAt && G.looked >= 4 && G.rooms.size >= 2;
+function putFuse(c) { G.fuseAt = c; c.fuse = true; fuse.visible = true; say("There. In the back of the drawer."); }
+function openLoot(c) { if (c.open && fuseDue()) { SND.drawer(c.p); return putFuse(c); } if (c.open) { if (c.fuse && !G.has.fuse) { G.has.fuse = true; fuse.visible = false; c.fuse = false; SND.pick(); say("A fuse. It still looks good."); setStage(4); G.sight = 0; } else if (!c.fuse) { c.open = false; SND.drawer(c.p); } return; }
+  c.open = true; SND.drawer(c.p); if (c.seen) { if (fuseDue()) putFuse(c); return; } c.seen = true; const rm = Math.round(c.p.x / 6) + (c.p.z > 0 ? 10 : 0); G.rooms.add(rm); G.looked++; if (fuseDue()) putFuse(c); else say(c.txt); }
 // everything you can use, checked every frame: whichever one you're looking at wins
 const _e = new V3(), _f = new V3();
 function uses() { const L = []; const add = (x, y, z, r, label, fn) => L.push({ x, y, z, r, label, fn });
   if (player.hide) { return [{ label: "Get out", fn: unhide, always: true }]; }
   if (!G.has.torch) add(floorTorch.position.x, 0.05, floorTorch.position.z, 2.1, "Pick up flashlight", () => { G.has.torch = true; floorTorch.visible = false; TORCHS.on = true; SND.pick(); SND.click(); setStage(2); say(padOn ? "Y turns it on and off" : "The light button turns it on and off"); });
   for (const d of DOORS) if (Math.abs(player.y) < 0.6) { if (d === G.d1 && !G.noteRead) { add(d.x, 1.45, d.z - 0.1, 1.9, "Read the note", openNote); continue; } add(d.want ? d.x - (d === G.d1 ? 0.3 : 0.3) : d.x, 1.15, d.z, d.want ? 1.5 : 1.8, d.want ? "Close door" : "Open door", () => doorSet(d, !d.want)); }
-  for (const c of LOOT) { add(c.p.x, c.p.y, c.p.z, 1.75, c.fuse && c.open ? "Take the fuse" : c.open ? "Close the drawer" : c.label, () => openLoot(c)); if (c.open && !c.fuse) L[L.length - 1].low = 0.12; }
+  for (const c of LOOT) { add(c.p.x, c.p.y, c.p.z, 1.75, c.fuse && c.open ? "Take the fuse" : c.open ? (fuseDue() ? "Look again" : "Close the drawer") : c.label, () => openLoot(c)); if (c.open && !c.fuse) L[L.length - 1].low = 0.12; }
   if (G.stage >= 3) for (const h of HIDES) add(h.at.x, 1.25, h.at.z, 1.75, "Hide", () => hide(h));
   if (G.stage === 5 || (G.stage === 4 && player.z > SB)) add(G.genPos.x, G.genPos.y, G.genPos.z, 2.1, "Fit the fuse", powerUp);
   if (Math.abs(player.y) < 0.6) add(0.15, 1.2, 0.95, 2.0, "Try the exit", exitDoor);
