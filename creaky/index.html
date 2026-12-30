@@ -1023,15 +1023,49 @@ for(const [par,up,n,KK] of [[HG,1,18,KU],[JG,-1,20,KL]]){const lim=1.06;for(let 
  const c=new T.CatmullRomCurve3(pts),P=[],Q=[];for(let i=0;i<=96;i++){const p=c.getPoint(i/96);for(let j=0;j<12;j++){const a=j/12*6.283,b=1+.18*Math.abs(Math.sin(i/96*n*3.1416));const q=Math.hypot(p.x,p.z);P.push(p.x*(1+Math.cos(a)*.0125/q),p.y+Math.sin(a)*.016*b,p.z*(1+Math.cos(a)*.0125/q));if(i<96){const k=i*12+j,l=i*12+(j+1)%12;Q.push(k,k+12,l,l,k+12,l+12)}}}
  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setIndex(Q);g.computeVertexNormals();const o=new T.Mesh(g,gumM.clone());o.material.side=T.DoubleSide;par.add(o)}
 
-/* ---------- eyes ---------- */
-const eyeTex=(()=>{const c=document.createElement('canvas');c.width=1024;c.height=512;const g=c.getContext('2d');g.fillStyle='#d8bd55';g.fillRect(0,0,1024,512);const cx=768,cy=256;   /* sphere +z sits at u=.75 */
- let l=g.createRadialGradient(cx,cy,60,cx,cy,250);l.addColorStop(0,'rgba(190,150,50,0)');l.addColorStop(1,'rgba(120,62,14,.8)');g.fillStyle=l;g.fillRect(0,0,1024,512);
- for(let i=0;i<70;i++){let a=rnd()*6.28,r=240;g.strokeStyle=`rgba(120,20,14,${rr(.25,.7)})`;g.lineWidth=rr(.8,2.6);g.beginPath();g.moveTo(cx+Math.cos(a)*r,cy+Math.sin(a)*r);while(r>rr(62,120)){r-=12;a+=rr(-.07,.07);g.lineTo(cx+Math.cos(a)*r,cy+Math.sin(a)*r)}g.stroke()}
- l=g.createRadialGradient(cx,cy,10,cx,cy,56);l.addColorStop(0,'#a08a34');l.addColorStop(.75,'#c4ab48');l.addColorStop(1,'#33270c');g.fillStyle=l;g.beginPath();g.arc(cx,cy,60,0,7);g.fill();
- for(let i=0;i<120;i++){const a=rnd()*6.28;g.strokeStyle=`rgba(${rnd()<.5?'50,50,44':'215,214,200'},.35)`;g.lineWidth=1;g.beginPath();g.moveTo(cx+Math.cos(a)*30,cy+Math.sin(a)*30);g.lineTo(cx+Math.cos(a)*rr(42,57),cy+Math.sin(a)*rr(42,57));g.stroke()}
- g.fillStyle='#020202';g.beginPath();g.arc(cx,cy,34,0,7);g.fill();const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;return t})();
-const eyeM=new T.MeshPhysicalMaterial({map:eyeTex,color:0xb0a890,roughness:.25,clearcoat:1,clearcoatRoughness:.03,envMapIntensity:1.3,emissive:0xffffff,emissiveMap:eyeTex,emissiveIntensity:.02});
-const eyes=[-1,1].map(s=>{const g=new T.Group();g.position.set(s*.066,.043-(s<0?-.004:0),.094);const o=new T.Mesh(new T.SphereGeometry(.0285,40,28),eyeM);o.rotation.y=Math.PI;g.add(o);HG.add(g);return g});
+/* ---------- eyes: big wet ovals with a slice out of each pupil, in lids of thick ink ---------- */
+const eyeTex=(()=>{const W=2048,H=1024,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d'),cx=1536,cy=512;   /* sphere +z sits at u=.75; 326 px is one radian */
+ g.fillStyle='#d9cdae';g.fillRect(0,0,W,H);let l;
+ for(let i=0;i<420;i++){const x=cx+rr(-520,520),y=cy+rr(-500,500),r=rr(14,90);l=g.createRadialGradient(x,y,0,x,y,r);const q=rnd(),k=q<.4?'176,140,72':q<.7?'236,228,206':'168,112,92';l.addColorStop(0,`rgba(${k},${rr(.05,.16)})`);l.addColorStop(1,`rgba(${k},0)`);g.fillStyle=l;g.fillRect(x-r,y-r,2*r,2*r)}
+ l=g.createRadialGradient(cx,cy,190,cx,cy,500);l.addColorStop(0,'rgba(150,70,50,0)');l.addColorStop(.5,'rgba(150,72,50,.22)');l.addColorStop(1,'rgba(92,26,20,.85)');g.fillStyle=l;g.fillRect(0,0,W,H);
+ /* veins: they come in from the edge, fork, and get thinner */
+ g.lineCap='round';const vein=(x,y,a,w,n,k)=>{for(let i=0;i<n;i++){const s=rr(7,13),x2=x+Math.cos(a)*s,y2=y+Math.sin(a)*s,q=w*(1-i/n*.75);g.strokeStyle=`rgba(150,34,28,${.16*k})`;g.lineWidth=q*3.6;g.beginPath();g.moveTo(x,y);g.lineTo(x2,y2);g.stroke();g.strokeStyle=`rgba(${112+rnd()*30|0},12,10,${.9*k})`;g.lineWidth=q;g.beginPath();g.moveTo(x,y);g.lineTo(x2,y2);g.stroke();x=x2;y=y2;a+=rr(-.34,.34);if(w>1&&rnd()<.17)vein(x,y,a+(rnd()<.5?-1:1)*rr(.4,.9),q*.62,n*.6|0,k*.9)}};
+ for(let i=0;i<30;i++){const a=i/30*6.283+rr(-.07,.07),r=rr(350,430);vein(cx+Math.cos(a)*r,cy+Math.sin(a)*r,a+Math.PI+rr(-.3,.3),rr(2.6,6.6),rr(12,34)|0,rr(.7,1))}
+ for(let i=0;i<24;i++){const a=rnd()*6.283,r=rr(230,430);vein(cx+Math.cos(a)*r,cy+Math.sin(a)*r,rnd()*6.283,rr(1.2,2.2),rr(6,15)|0,.7)}
+ /* the pupil: a tall oval, near-black brown fibres round a hole, with the slice missing */
+ const o=document.createElement('canvas');o.width=420;o.height=480;const p=o.getContext('2d'),X=210,Y=240,A=132,B=184,ov=(k,f)=>{p.beginPath();p.ellipse(X,Y,A*k,B*k,0,0,7);p.fillStyle=f;p.fill()};
+ p.filter='blur(2.5px)';ov(1,'#070504');p.filter='none';ov(.955,'#2b221b');p.save();p.beginPath();p.ellipse(X,Y,A*.95,B*.95,0,0,7);p.clip();
+ for(let i=0;i<900;i++){const a=rnd()*6.283,r0=rr(.45,.6),r1=rr(.66,.95),b=rnd();p.strokeStyle=b<.5?`rgba(4,3,3,${rr(.2,.6)})`:b<.85?`rgba(128,106,84,${rr(.14,.5)})`:`rgba(186,160,128,${rr(.1,.38)})`;p.lineWidth=rr(.7,2.1);p.beginPath();p.moveTo(X+Math.cos(a)*A*r0,Y+Math.sin(a)*B*r0);const m=a+rr(-.05,.05);p.quadraticCurveTo(X+Math.cos(m)*A*(r0+r1)/2,Y+Math.sin(m)*B*(r0+r1)/2,X+Math.cos(a+rr(-.03,.03))*A*r1,Y+Math.sin(a)*B*r1);p.stroke()}p.restore();{const v=p.createRadialGradient(0,0,.6,0,0,1);v.addColorStop(0,'rgba(0,0,0,0)');v.addColorStop(.55,'rgba(0,0,0,.1)');v.addColorStop(1,'rgba(0,0,0,.95)');p.save();p.translate(X,Y);p.scale(A,B);p.fillStyle=v;p.beginPath();p.arc(0,0,.97,0,7);p.fill();p.restore()}
+ p.filter='blur(2.5px)';ov(.62,'#000');p.filter='none';
+ const cut=(k,op,f,bl)=>{p.globalCompositeOperation=op;p.filter=bl?`blur(${bl}px)`:'none';p.fillStyle=f;p.beginPath();p.moveTo(X+12*k,Y);p.lineTo(X-200,Y-86-8*k);p.lineTo(X-200,Y+86+8*k);p.fill()};
+ cut(1,'destination-out','#000',1.2);p.filter='none';p.globalCompositeOperation='source-over';
+ g.save();g.shadowColor='rgba(70,34,22,.75)';g.shadowBlur=20;g.drawImage(o,cx-X,cy-Y);g.restore();
+ const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;return t})();
+const eyeM=new T.MeshPhysicalMaterial({map:eyeTex,color:0x9a958a,roughness:.42,clearcoat:1,clearcoatRoughness:.1,envMapIntensity:1.0,emissive:0xffffff,emissiveMap:eyeTex,emissiveIntensity:.02});
+const ER=[.042,.053,.044],EC=s=>[s*.0665,.058+(s<0?.003:0),.114];
+/* where the front of his face is, so that the lids and the runs lie on it */
+const faceZ=(()=>{const D=.008,nx=44,ny=40,x0=-.176,y0=-.13,G=new Float32Array(nx*ny).fill(-9),a=body.geometry.attributes.position;for(let i=0;i<a.count;i++){const x=Math.round((a.getX(i)-HC[0]-x0)/D),y=Math.round((a.getY(i)-HC[1]-y0)/D);if(x>=0&&y>=0&&x<nx&&y<ny){const z=a.getZ(i)-HC[2],k=y*nx+x;if(z>G[k])G[k]=z}}
+ for(let q=0;q<6;q++){const O=G.slice();for(let y=1;y<ny-1;y++)for(let x=1;x<nx-1;x++){const k=y*nx+x;if(O[k]>-1&&q<4)continue;let m=0,n=0;for(const d of [-1,1,-nx,nx,0])if(O[k+d]>-1){m+=O[k+d];n++}if(n)G[k]=m/n}}
+ const at=(x,y)=>Math.max(-.05,G[cl(y,0,ny-1)*nx+cl(x,0,nx-1)]);return (x,y)=>{const u=(x-x0)/D,v=(y-y0)/D,i=Math.floor(u),j=Math.floor(v),f=u-i,h=v-j;return mix(mix(at(i,j),at(i+1,j),f),mix(at(i,j+1),at(i+1,j+1),f),h)}})();
+const eyes=[-1,1].map(s=>{const G=new T.Group();G.position.set(...EC(s));G.scale.set(...ER);HG.add(G);const e=new T.Group();G.add(e);const q=new T.SphereGeometry(1,56,40),a=q.attributes.position;
+ for(let i=0;i<a.count;i++){const z=-a.getZ(i),k=1+.05*ss(.80,.93,z);a.setXYZ(i,a.getX(i)*k,a.getY(i)*k,a.getZ(i)*k)}   /* the cornea stands out a little */
+ q.computeVertexNormals();const o=new T.Mesh(q,eyeM);o.rotation.y=Math.PI;e.add(o);e.at=G.position;return e});
+{const P=[],I2=[],S=[],SC=[],SI=[],C=[],CI=[];const n3=(a,b,c)=>Math.sin(a*3+b)*.5+Math.sin(a*7+c)*.3+Math.sin(a*13+b*c)*.2;
+ const grid=(Q,X,nu,nv,f,wrap)=>{const b=Q.length/3;for(let i=0;i<=nu;i++)for(let j=0;j<=nv;j++)Q.push(...f(i/nu,j/nv));for(let i=0;i<nu;i++)for(let j=0;j<nv;j++){const k=b+i*(nv+1)+j;X.push(k,k+nv+1,k+1,k+1,k+nv+1,k+nv+2)}};
+ for(const s of [-1,1]){const c=EC(s),ell=k=>Math.sqrt(Math.max(0,1-k*k))*ER[2];
+  /* lids: from the wet edge on the eyeball, over a fat roll, down into the face */
+  grid(P,I2,96,14,(u,t)=>{const a=u*6.28319,ca=Math.cos(a),sa=Math.sin(a),top=ss(-.1,.9,sa),bot=ss(-.2,-.95,sa),inn=ss(.55,1,-s*ca)*ss(.5,-.3,sa),nz=n3(a,1.7+s,2.3),k0=.885-.13*top+.05*inn-.02*bot+.014*nz,w=.42+.12*bot+.14*top+.05*nz,k=k0+w*t;
+   const x=c[0]+ca*ER[0]*k,y=c[1]+sa*ER[1]*k,ze=c[2]+ell(Math.min(k0,.99))+.0015,zf=Math.min(faceZ(x,y),c[2]+.05)-.003,r=.0095+.0075*top+.004*bot+.0025*nz;return[x,y,mix(ze-.004*(1-Math.min(1,t*6)),zf,ss(.25,1,t))+r*Math.sin(Math.PI*Math.pow(t,.62))]});
+  /* what has run out of them */
+  for(const [dx,L,r] of [[.66,.056,.0042],[.34,.030,.0034],[-.08,.050,.0052],[-.5,.024,.0030]]){const x=c[0]+s*dx*ER[0],y1=c[1]-Math.sqrt(1-dx*dx)*ER[1]*1.12;grid(P,I2,26,8,(t,v)=>{const y=y1-L*t,wx=x+Math.sin(t*5+dx*9)*.0012,b=ss(.62,.9,t)*Math.sqrt(Math.max(0,1-Math.pow(cl((t-.9)/.1,0,1),2))),R=t>.9?r*1.5*b:mix(r*(1.9-1.1*ss(0,.2,t)),r*1.5,ss(.6,.9,t)),a=v*6.28319;return[wx+Math.cos(a)*R,y,faceZ(wx,y)+.001+Math.sin(a)*R*.9]})}
+  /* shade under the lids */
+  {const b=S.length/3;for(let i=0;i<=48;i++)for(let j=0;j<=8;j++){const a=i/48*6.28319,k=.45+j/8*.54,q=1.055;S.push(c[0]+Math.cos(a)*k*ER[0]*q,c[1]+Math.sin(a)*k*ER[1]*q,c[2]+ell(k)*q+.0002);SC.push(1,1,1,ss(.55,.95,k+.13*ss(0,1,Math.sin(a)))*.92)}for(let i=0;i<48;i++)for(let j=0;j<8;j++){const k=b+i*9+j;SI.push(k,k+9,k+1,k+1,k+9,k+10)}}
+  /* the pink of the inner corner */
+  grid(C,CI,18,12,(u,v)=>{const a=u*6.28319,h=v*Math.PI,k=[-s*.79,-.40];return[c[0]+k[0]*ER[0]+Math.cos(a)*Math.sin(h)*.0065,c[1]+k[1]*ER[1]+Math.sin(a)*Math.sin(h)*.0125-s*Math.cos(a)*Math.sin(h)*-.004,c[2]+ell(.885)+.0008+Math.cos(h)*.0032]})}
+ const mk=(p,i,m)=>{const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setIndex(i);g.computeVertexNormals();const o=new T.Mesh(g,m);HG.add(o);return o};
+ mk(P,I2,new T.MeshPhysicalMaterial({color:0x050505,roughness:.2,clearcoat:1,clearcoatRoughness:.06,envMapIntensity:1.25,side:2})).castShadow=true;
+ mk(S,SI,new T.MeshBasicMaterial({color:0x120504,vertexColors:true,transparent:true,depthWrite:false})).geometry.setAttribute('color',new T.Float32BufferAttribute(SC,4));
+ mk(C,CI,new T.MeshPhysicalMaterial({color:0x4a1614,roughness:.4,clearcoat:1,clearcoatRoughness:.16,side:2}))}
 
 /* ---------- poses: directions each bone points ---------- */
 const D=(x,y,z)=>[x,y,z];
@@ -1096,11 +1130,11 @@ function animate(t,dt){const tg={...P[hands?'show':pose]};if(ripped)tg.jaw=.85;e
  if(fade<1){fade=Math.min(1,fade+dt/.45);const k=ss(0,1,fade);bones.forEach((b,i)=>{b.quaternion.slerpQuaternions(snap[i][0],b.quaternion.clone(),k);b.position.lerpVectors(snap[i][1],b.position.clone(),k)});root.position.lerpVectors(rootSnap,root.position.clone(),k)}
  root.updateMatrixWorld(true);
  if(t>eyeT){eyeJ=[rr(-.04,.04),rr(-.03,.03)];eyeT=t+rr(.4,2.2)}
- for(const e of eyes){const l=HG.worldToLocal(tmp.copy(gaze)).sub(e.position).normalize();e.rotation.set(cl(-Math.asin(l.y),-.5,.5)+eyeJ[1],cl(Math.atan2(l.x,l.z),-.7,.7)+eyeJ[0],0,'YXZ')}
+ for(const e of eyes){const l=HG.worldToLocal(tmp.copy(gaze)).sub(e.at).normalize();e.rotation.set(cl(-Math.asin(l.y),-.5,.5)+eyeJ[1],cl(Math.atan2(l.x,l.z),-.7,.7)+eyeJ[0],0,'YXZ')}
 }
 
 
-eyeM.emissiveIntensity=.1;
+eyeM.emissiveIntensity=.06;
 const loc=V(),qi=Q();
 // strings of it off his chin, his elbows, his fingers. They always hang straight down, whatever he is doing
 const strings=[];function stringUp(){const im=new T.MeshStandardMaterial({color:0x050505,roughness:.12,envMapIntensity:1.3});let q=77;const R=()=>(q=q*16807%2147483647)/2147483647;A.snapPose('stand');A.x=A.y=A.z=A.h=0;A.tick(0,.016,V(0,2,4));A.tick(.1,.016,V(0,2,4));
