@@ -14,6 +14,9 @@ Live site: https://games-smoky-mu.vercel.app
 
 - `abandoned-city/index.html` — first-person survival game. Reuses the Creaky model, ink monsters, sounds and logo from `creaky/`
   and the Glock and graphics code from `lowline/` (copies, all inlined). Save key `abandonedcity.v1`; `?test` exposes `window.__g` for tests.
+- `creaky-last-guest/index.html` — story horror in three chapters (Check In, Dad's Tapes, The Last Dance) with the remodelled, floppy-eared
+  Creaky. Plain WebGL, no Three.js. His skinned model (Idle, Walk, Attack) is the base64 GLB on the last line. Each chapter is data plus
+  generator scenes (`CH1`, `CH2`, `CH3`). Save key `creakyguest.v1`; `?test` exposes `window.__g`. Separate from `creaky/`, which keeps the old Creaky.
 
 ## Rules
 1. **One folder per game, one file per game.** Every new game goes in its own folder
