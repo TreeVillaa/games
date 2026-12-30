@@ -12,6 +12,9 @@ Live site: https://games-smoky-mu.vercel.app
   (Upstash REST env vars `KV_REST_API_URL` / `KV_REST_API_TOKEN`, any prefix; or Vercel's Redis `REDIS_URL`). Its chess rules are a copy of `engineFactory()`
   in `chess/index.html`, so keep them in sync.
 
+- `abandoned-city/index.html` — first-person survival game. Reuses the Creaky model, ink monsters, sounds and logo from `creaky/`
+  and the Glock and graphics code from `lowline/` (copies, all inlined). Save key `abandonedcity.v1`; `?test` exposes `window.__g` for tests.
+
 ## Rules
 1. **One folder per game, one file per game.** Every new game goes in its own folder
    (lowercase-with-dashes name) as a single self-contained `index.html` — inline CSS and JS,
