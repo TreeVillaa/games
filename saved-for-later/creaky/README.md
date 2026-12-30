@@ -11,5 +11,5 @@ Not in the game yet. The owner wants these kept. The game does not load anything
 - `ink-walter-scene-m3.js`: Mission 3 code with the scene where he sinks and rises as ink Walter (removed from the game).
 - `walter-limp-m3.js`: older Mission 3 code with Walter's planted-foot limp and scarier chase look.
 - `walter-waltz.mp3`: Walter's chase song (7.128 s intro, then a 38.016 s loop).
-- `ink-creaky-patch.py`: turns Creaky's module (`TOM`) into ink skin with drips and stained gloves. Shown to the owner, waiting for a yes.
+- `ink-creaky-patch.py`: turns Creaky's module (`TOM`) into ink skin with drips and stained gloves. Now in the live game (the owner said yes).
 - `ink-walter.jpg`, `ink-creaky.jpg`: how they look.
