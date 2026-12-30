@@ -955,6 +955,8 @@ for(const s of [1,-1]){const k=s>0?'R':'L';bone('sh'+k,'spine',m(J.sh,s));bone('
  bone('hp'+k,'pelvis',m(J.hip,s));bone('kn'+k,'hp'+k,m(J.knee,s));bone('an'+k,'kn'+k,m(J.ank,s))}
 const sd_=(x,y,z,a,b)=>{const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],h=cl(((x-a[0])*dx+(y-a[1])*dy+(z-a[2])*dz)/(dx*dx+dy*dy+dz*dz));return Math.hypot(x-a[0]-dx*h,y-a[1]-dy*h,z-a[2]-dz*h)};
 const seam=t=>-.092+.062*Math.pow(Math.abs(t)/TH,2.2);
+/* his lips are peeled back off the gums */
+{const p=bodyD.pos;for(let i=0;i<N;i++){const z=p[i*3+2]-HC[2],h=p[i*3+1]-HC[1];if(z<-.02||h<-.3||h>.12||Math.abs(p[i*3])>.2)continue;const t=Math.atan2(p[i*3],z),d=h-seam(t);p[i*3+1]+=Math.sign(d)*.021*ss(.125,.02,Math.abs(d))*ss(1.25,.7,Math.abs(t))*ss(-.02,.04,z)}}
 function skinned({pos,nor,col,ix,N}){const si=new Uint16Array(N*4),sw=new Float32Array(N*4);
 for(let i=0;i<N;i++){const X=pos[i*3],y=pos[i*3+1],z=pos[i*3+2],x=Math.abs(X),k=X>0?'R':'L',c=[],put=(n,w)=>w>1e-4&&c.push([B[n].i,w]),f=(d)=>1/Math.pow(Math.max(0,d)+.014,3);
  const hw=ss(2.5,2.6,y+Math.max(0,z-.05)*.9)*(x<.5?1:0);
@@ -993,7 +995,7 @@ s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\n'+
 s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\n'+HF).replace('diffuseColor.rgb=sc*mix(.22,1.,vS.a);','float inkA=1.-smoothstep(.10,.17,vS.r-.5*(vS.g+vS.b));diffuseColor.rgb=mix(sc*mix(.22,1.,vS.a),vec3(.0045),1.);')
 .replace('float roughnessFactor=mix(.7,.47,gWet)+.1*n3(vB*260.);','float roughnessFactor=mix(.10,.34,nK(vB*45.));')
 .replace('{float h=hgt(vB);','{float h=inkK(vB)*.013;').replace('normal=normalize(abs(dt)*normal-gr*.75);','normal=normalize(abs(dt)*normal-gr*.9);')
-.replace('reflectedLight.indirectSpecular*=vS.a*vS.a;','reflectedLight.indirectSpecular*=mix(.35,1.,vS.a);')};skin.customProgramCacheKey=()=>'inkskin'}
+.replace('reflectedLight.indirectSpecular*=vS.a*vS.a;','reflectedLight.indirectSpecular*=smoothstep(.05,.75,vS.a);')};skin.customProgramCacheKey=()=>'inkskin'}
 const body=new T.SkinnedMesh(skinned(bodyD),skin);body.castShadow=body.receiveShadow=true;body.frustumCulled=false;root.add(body);root.updateMatrixWorld(true);body.bind(new T.Skeleton(bones));
 /* ---------- filthy white cotton gloves: whole on his right hand, ripped on his left ---------- */
 const cloth=new T.MeshStandardMaterial({roughness:.95,envMapIntensity:.6,side:T.DoubleSide});
@@ -1005,23 +1007,24 @@ const gloves=new T.SkinnedMesh(skinned(gloveD),cloth);gloves.castShadow=gloves.r
 /* ---------- human teeth and gums ---------- */
 const HG=new T.Group();HG.position.set(HC[0],HC[1],HC[2]).sub(B.head.bind);B.head.add(HG);const JG=new T.Group();JG.position.set(...HC).sub(B.jaw.bind);B.jaw.add(JG);
 const arch=t=>{const q=(t/1.12+1)*20,i=cl(Math.floor(q),0,39),u=q-i;return [1,2,3].map(k=>mix(teeth[i][k],teeth[i+1][k],u))};
-const enam=new T.MeshPhysicalMaterial({vertexColors:true,roughness:.32,clearcoat:.5,clearcoatRoughness:.25,envMapIntensity:.7}),gumM=new T.MeshPhysicalMaterial({color:0x4a1a1a,roughness:.35,clearcoat:.6,clearcoatRoughness:.2,envMapIntensity:.6});
-/* every tooth is its own mistake: spikes, stumps, tusks, crooked and crowded ones */
-function tooth(w,h,d,up,kind){const g=new T.SphereGeometry(1,20,22),P=g.attributes.position,c=[];const sq=(v,e)=>Math.sign(v)*Math.pow(Math.abs(v),e),st=rr(.5,1),ch=rr(-.35,.35),bend=rr(-.5,.5)*(kind=='spike'||kind=='tusk'?1.2:.6),tw=rr(-.7,.7),pt=kind=='spike'?.10:kind=='tusk'?.22:rr(.55,1.05),lump=rr(0,9),rot=rnd()<.35?rr(.35,.6):1;
- for(let i=0;i<P.count;i++){let x=sq(P.getX(i),.65),y=sq(P.getY(i),.6),z=sq(P.getZ(i),.75);const r=y*.5+.5,n=mix(pt,mix(1,.72,r*r),ss(0,.62,r)),lu=1+.13*Math.sin(y*5+lump)*Math.sin(x*3+lump);
-  let X=x*w*n*lu+bend*w*(1-r)*(1-r)*1.7,Z=z*d*mix(kind=='spike'||kind=='tusk'?.35:.6,1,r)*lu;const an=tw*(1-r);X=X*Math.cos(an)+Z*Math.sin(an);
-  let yy=y;if(kind=='stump')yy=Math.max(y,-.05+.35*Math.sin(x*4+lump));else if(y<-.5)yy+=ch*x*.6;
-  P.setXYZ(i,X,yy*h*up,Z);const k=st*rot*mix(1,.3,Math.pow(r,1.3))*(.8+.2*Math.sin(x*7+lump+y*2)),dk=kind=='stump'&&y<.1?.35:1;c.push(.56*k*dk,.43*k*mix(1,.75,r)*dk,.20*k*mix(1,.6,r)*dk)}
- g.setAttribute('color',new T.Float32BufferAttribute(c,3));if(up<0){const a=g.index.array;for(let i=0;i<a.length;i+=3){const t=a[i];a[i]=a[i+1];a[i+1]=t}}g.computeVertexNormals();return g}
-const KU=['crook','spike','crook','stump','tusk','crook','crook','spike','big','crook','stump','crook','tusk','spike','crook','gap','crook','spike'],KL=['spike','crook','crook','tusk','gap','crook','spike','crook','stump','crook','crook','spike','big','crook','tusk','crook','stump','crook','spike','crook'];
-for(const [par,up,n,KK] of [[HG,1,18,KU],[JG,-1,20,KL]]){const lim=1.06;for(let i=0;i<n;i++){const kind=KK[i];if(kind=='gap')continue;const t=((i+.5)/n*2-1)*lim+rr(-.022,.022),[sy,r]=arch(t),long=kind=='tusk'?1.75:kind=='spike'?1.35:kind=='big'?1.25:rr(.8,1.12);
-  const rad=r-(kind=='tusk'?.0085:rr(.013,.021)),w=lim/n*rad*(kind=='big'?1.5:kind=='tusk'?1.12:rr(.8,1.15)),h=.0235*long*mix(1,.72,Math.pow(Math.abs(t)/lim,2));
-  const o=new T.Mesh(tooth(w,h,kind=='tusk'?.0095:.0085,up,kind),enam);o.position.set(Math.sin(t)*rad,sy+up*(.0445-h*.95),Math.cos(t)*rad);o.rotation.set(up*rr(-.16,.12),t+rr(-.3,.3),kind=='tusk'?rr(-.12,.12):rr(-.26,.26),'YXZ');o.receiveShadow=o.castShadow=true;par.add(o)}
- /* a second row growing in behind */
- for(let i=0;i<11;i++){const t=(i/10*2-1)*.85+rr(-.05,.05),[sy,r]=arch(t),rad=r-rr(.036,.046),h=rr(.014,.024),o=new T.Mesh(tooth(.0062,h,.006,up,'spike'),enam);o.position.set(Math.sin(t)*rad,sy+up*(.04-h*.9),Math.cos(t)*rad);o.rotation.set(up*rr(.1,.5),t,rr(-.4,.4),'YXZ');par.add(o)}
- const pts=[];for(let i=0;i<=24;i++){const t=(i/24*2-1)*1.1,[sy,r]=arch(t);pts.push(V(Math.sin(t)*(r-.024),sy+up*.043,Math.cos(t)*(r-.024)))}
- const c=new T.CatmullRomCurve3(pts),P=[],Q=[];for(let i=0;i<=96;i++){const p=c.getPoint(i/96);for(let j=0;j<12;j++){const a=j/12*6.283,b=1+.18*Math.abs(Math.sin(i/96*n*3.1416));const q=Math.hypot(p.x,p.z);P.push(p.x*(1+Math.cos(a)*.0125/q),p.y+Math.sin(a)*.016*b,p.z*(1+Math.cos(a)*.0125/q));if(i<96){const k=i*12+j,l=i*12+(j+1)%12;Q.push(k,k+12,l,l,k+12,l+12)}}}
- const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setIndex(Q);g.computeVertexNormals();const o=new T.Mesh(g,gumM.clone());o.material.side=T.DoubleSide;par.add(o)}
+/* long amber teeth with gaps between them, sunk deep into heaped, dark, wet gums */
+const enam=new T.MeshPhysicalMaterial({vertexColors:true,roughness:.3,clearcoat:.8,clearcoatRoughness:.14,envMapIntensity:.8,emissive:0x2a0d02,emissiveIntensity:.35}),gumM=new T.MeshPhysicalMaterial({vertexColors:true,roughness:.5,clearcoat:.8,clearcoatRoughness:.15,envMapIntensity:.6,side:2});
+{const wob=(a,b)=>Math.sin(a+b)*.5+Math.sin(a*2.3+b*1.7)*.3+Math.sin(a*5.1+b*.6)*.2;
+for(const [par,up,n] of [[HG,1,12],[JG,-1,12]]){const lim=.98,P=[],C=[],X=[],info=[];
+ for(let i=0;i<n;i++){const t=((i+.5)/n*2-1)*lim+rr(-.032,.032),[sy,r]=arch(t),m=Math.abs(t)/lim,fat=rnd()<.2?1.35:1,hw=rr(.0058,.0080)*fat*mix(1,.8,m),len=rr(.041,.054)*(up>0?1:.94)*mix(1,.62,m*m),root=sy+up*.040,lean=rr(-.13,.13),tw=rr(-.4,.4),push=rr(-.002,.002),ph=rr(0,40),st=rr(.72,1.1),rec=rr(-.003,.004)*(rnd()<.2?2:1);info.push({t,w:hw*2/r,rec,push});
+  const b=P.length/3,U=16,W=20,R=r-.0125+push,q=(v,e)=>Math.sign(v)*Math.pow(Math.abs(v),e);
+  for(let j=0;j<=W;j++){const v=j/W,tip=Math.pow(ss(.72,1,v),1.5),prof=mix(.5,1,ss(0,.48,v))*mix(1,.7,ss(.55,.95,v))*Math.sqrt(Math.max(.0001,1-tip*.985));
+   for(let k=0;k<=U;k++){const a=k/U*6.28319,ca=q(Math.cos(a),.85),sa=q(Math.sin(a),.85);let x=ca*hw*prof*(1+.06*wob(v*5,ph)),z=sa*.0068*mix(1,.6,v)*Math.sqrt(Math.max(.0001,1-tip));let y=-up*v*len;const cx=Math.cos(tw),sx=Math.sin(tw);[x,z]=[x*cx+z*sx,-x*sx+z*cx];x+=-y*Math.tan(lean)*.6+.0022*Math.sin(v*2.4+ph)*v;z-=.004*v*v;
+    const c=Math.cos(t),s=Math.sin(t);P.push(s*(R+z)+c*x,root+y,c*(R+z)-s*x);
+    const groove=.72+.28*Math.sin(ca*7+wob(v*4,ph)*2+ph),core=Math.pow(1-Math.abs(ca)*.85,.8),glow=ss(.12,.45,v)*ss(1.02,.6,v),L=st*groove*core*mix(.12,1,glow);C.push(mix(.07,.40,glow)*L,mix(.016,.128,glow*core)*L,mix(.004,.013,glow)*L)}}
+  for(let j=0;j<W;j++)for(let k=0;k<U;k++){const e=b+j*(U+1)+k,f=e+U+1;up>0?X.push(e,e+1,f,f,e+1,f+1):X.push(e,f,e+1,e+1,f,f+1)}}
+ const mk=(p,c,i,m)=>{const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('color',new T.Float32BufferAttribute(c,3));g.setIndex(i);g.computeVertexNormals();const o=new T.Mesh(g,m);o.castShadow=o.receiveShadow=true;par.add(o)};
+ mk(P,C,X,enam);
+ const GP=[],GC=[],GX=[],NU=240,NV=22;for(let i=0;i<=NU;i++){const t=(i/NU*2-1)*1.12,[sy,r]=arch(t);let e=info[0],d=9;for(const o of info){const k=Math.abs(t-o.t)/(o.w*.62);if(k<d){d=k;e=o}}const mid=Math.pow(Math.max(0,1-d*d),1.0),end=ss(.74,1.12,Math.abs(t));
+  const pin=ss(.9,1.12,Math.abs(t)),marg=up*mix(1,.0,pin)*(mix(.0105,.0290,mid)+e.rec*mid+.0016*wob(t*23,up*2)),topY=up*mix(.070,.004,end*end);
+  for(let j=0;j<=NV;j++){const v=j/NV,o=Math.min(1,v/.86),y=v<.86?mix(topY,marg,o):marg+up*(v-.86)*.03,fold=wob(t*17+v*2,v*6+up)*.0019+wob(t*52+v*5,v*11)*.0007,belly=Math.sin(Math.min(1,o)*3.0)*.0065,z=r-.0085-.010*end-.03*pin+belly*(1-pin)+fold+(.0032*mid*ss(.15,.7,o)-.0022*(1-mid)*ss(.5,1,o))-ss(.84,1,v)*.017-ss(.3,0,o)*.010;
+   GP.push(Math.sin(t)*z,sy+y,Math.cos(t)*z);const raw=.5+.5*wob(t*21+v*5,v*8),mauve=ss(.4,.9,.5+.5*wob(t*9+4,v*5+up)),dk=mix(.4,1,ss(0,.4,o))*mix(1,.22,ss(.86,1,v))*mix(1,.55,end);GC.push(mix(.013,.050,raw)*dk+mauve*.006*dk,mix(.0008,.0030,raw)*dk+mauve*.0045*dk,mix(.0010,.0028,raw)*dk+mauve*.0052*dk)}}
+ for(let i=0;i<NU;i++)for(let j=0;j<NV;j++){const k=i*(NV+1)+j;GX.push(k,k+NV+1,k+1,k+1,k+NV+1,k+NV+2)}mk(GP,GC,GX,gumM)}}
 
 /* ---------- eyes: big wet ovals with a slice out of each pupil, in lids of thick ink ---------- */
 const eyeTex=(()=>{const W=2048,H=1024,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d'),cx=1536,cy=512;   /* sphere +z sits at u=.75; 326 px is one radian */
