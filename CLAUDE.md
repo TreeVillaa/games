@@ -25,8 +25,6 @@ Live site: https://games-smoky-mu.vercel.app
    a "← Games" link back to `../`.
    **Exception: Lowline (`lowline/`) is standalone** — the owner asked that it has no link back to
    the other games, so don't add one there.
-   `lowline-copy/` is a separate copy of it (same exception). Its saves use a `copy:` key prefix so they never
-   mix with the original's; edit only the one the owner names.
 3. **Xbox controller support too.** Every game must also be fully playable with a Bluetooth
    game controller (Xbox-style) using the browser Gamepad API (`navigator.getGamepads()`),
    polled every frame. Touch stays as well, so both work in every game. Standard mapping:
