@@ -38,6 +38,7 @@ function buildDominator(){
     chrome:new THREE.MeshStandardMaterial({color:0xe8eaee,metalness:1,roughness:.1}),
     steel:M(0x6a6d72,.9,.35), rubber:new THREE.MeshStandardMaterial({color:0x101011,roughness:.92}),
     glass:new THREE.MeshPhysicalMaterial({color:0x35404a,metalness:0,roughness:.04,transparent:true,opacity:.34,side:2,depthWrite:false,envMapIntensity:1.5}),
+    tint:new THREE.MeshPhysicalMaterial({color:0x1d242b,metalness:0,roughness:.05,transparent:true,opacity:.6,side:2,depthWrite:false,envMapIntensity:1.6}),
     lens:new THREE.MeshPhysicalMaterial({color:0xb8c4cc,roughness:.05,transparent:true,opacity:.2,side:2,depthWrite:false,envMapIntensity:1.3}),
     seat:new THREE.MeshStandardMaterial({color:0x26282c,roughness:.85}),
     red:new THREE.MeshStandardMaterial({color:0xb00a16,emissive:0xd0101c,emissiveIntensity:.3,roughness:.8,envMapIntensity:.3,side:2}),
@@ -57,6 +58,7 @@ function buildDominator(){
     return{c,n,u:p[1].clone().sub(p[0]).normalize()};
   }
   function tris(p,n,u){const w=n.clone().cross(u);return THREE.ShapeUtils.triangulateShape(p.map(v=>new THREE.Vector2(v.dot(u),v.dot(w))),[])}
+  const REAR={top:-1.66,mid:-2.02,low:-2.68}; // rear window: top edge, seam, bottom edge
   let tone=0;
   // one armour plate: dark backing, chamfered edge, raised face
   function plate(pts,m,{gap=.007,t=.012}={}){
@@ -148,19 +150,17 @@ function buildDominator(){
     for(const z of[.42,-.3]){const o=box(.018,.075,.15,mat.trim,s*(doorX(.86)+.016),.86,z);box(.022,.03,.1,mat.steel,s*(doorX(.86)+.022),.875,z);o.rotation.z=s*.11}
     // cab side with real window openings
     const cab=new THREE.Shape([[1.47,1.34],[.9,1.96],[-1.21,1.96],[-1.21,1.34]].map(a=>new THREE.Vector2(...a)));
-    const W1=[[1.22,1.4],[.92,1.4],[.8,1.45],[.27,1.45],[.27,1.87],[.8,1.87],[.95,1.8]],W2=[[.06,1.45],[-.6,1.45],[-.6,1.87],[.06,1.87]];
+    const W1=[[1.22,1.4],[.92,1.4],[.8,1.45],[.27,1.45],[.27,1.87],[.8,1.87],[.95,1.8]],W2=[[.06,1.45],[-.6,1.45],[-.6,1.87],[.06,1.87]],W3=[[-.8,1.43],[-1.13,1.43],[-1.13,1.89],[-.8,1.89]];
     const inset=(L,t)=>L.map(a=>new THREE.Vector2(...a));
-    cab.holes=[W1,W2].map(l=>new THREE.Path(inset(l)));
+    cab.holes=[W1,W2,W3].map(l=>new THREE.Path(inset(l)));
     const map2=(z,y,o=0)=>P(cabX(y)+o,y,z);
-    {const g=new THREE.ShapeGeometry(cab).toNonIndexed(),p=g.attributes.position;for(let i=0;i<p.count;i++){const v=map2(p.getX(i),p.getY(i));p.setXYZ(i,v.x,v.y,v.z)}g.computeVertexNormals();add(g,mat.door)}
-    for(const L of[W1,W2]){
-      const sh=new THREE.ShapeGeometry(new THREE.Shape(inset(L))).toNonIndexed(),p=sh.attributes.position;for(let i=0;i<p.count;i++){const v=map2(p.getX(i),p.getY(i),-.025);p.setXYZ(i,v.x,v.y,v.z)}sh.computeVertexNormals();add(sh,mat.glass,body,false);
+    {const g=new THREE.ShapeGeometry(cab).toNonIndexed(),p=g.attributes.position;for(let i=0;i<p.count;i++){const v=map2(p.getX(i),p.getY(i));p.setXYZ(i,v.x,v.y,v.z)}g.computeVertexNormals();add(g,mat.door,body,false)}
+    for(const L of[W1,W2,W3]){
+      const sh=new THREE.ShapeGeometry(new THREE.Shape(inset(L))).toNonIndexed(),p=sh.attributes.position;for(let i=0;i<p.count;i++){const v=map2(p.getX(i),p.getY(i),-.025);p.setXYZ(i,v.x,v.y,v.z)}sh.computeVertexNormals();add(sh,L===W3?mat.tint:mat.glass,body,false);
       L.forEach((a,i)=>{const b=L[(i+1)%L.length];bar(map2(...a,.004),map2(...b,.004),.02,mat.trim,8);const k=add(new THREE.SphereGeometry(.02,8,6),mat.trim);k.position.copy(map2(...a,.004))});
     }
     bar(map2(1.42,1.352,.014),map2(-.72,1.352,.014),.007,mat.chrome,6);
     bar(map2(.165,1.36,.004),map2(.165,1.94,.004),.006,mat.seam,6);bar(map2(-.72,1.36,.004),map2(-.72,1.94,.004),.006,mat.seam,6);
-    plate([map2(-.78,1.42,.003),map2(-1.15,1.42,.003),map2(-1.15,1.9,.003),map2(-.78,1.9,.003)],mat.plate[0]);
-    plate([map2(-.93,1.58,.018),map2(-1.1,1.58,.018),map2(-1.1,1.86,.018),map2(-.93,1.86,.018)],mat.black,{t:.004});
     // windscreen (gently curved) + pillar
     const top=P(.9,1.955,.93),scr=[],K=6;
     for(let i=0;i<=K;i++){const u=i/K,k=1-u*u;scr.push([V(w.x*u,lerp(w.y,1.51,k)+.005,lerp(w.z,1.66,k)),V(top.x*u,lerp(top.y,2.12,1-u),lerp(top.z,1.0,k))])}
@@ -177,14 +177,23 @@ function buildDominator(){
     {const a=[rf(.37,-.79),rf(.79,-.79),rf(.79,-1.06),rf(.37,-1.06)].map(v=>v.setY(v.y+.032));add(geo([a[0],a[1],a[2],a[0],a[2],a[3]]),mat.roofGlass||(mat.roofGlass=new THREE.MeshStandardMaterial({color:0x59636c,metalness:.6,roughness:.1,side:2})))}
     for(const x of[.35,.6,.85])riv(rf(x,.8).setY(rf(x,.8).y+.012),rf(x,-.6).setY(rf(x,-.6).y+.012),6,V(0,0,0));
     if(s>0)for(const x of[-.2,0,.2]){box(.03,.018,.02,mat.tail,x,2.155-Math.abs(x)*.25,1.018)}
-    // sloped back
-    const sp=[[0,2.2,.92,1.96,-1.21],[0,2.03,.848,1.765,-1.62],[0,1.63,.73,1.435,-2.3],[0,1.19,.62,1.13,-2.95]];
-    for(let i=0;i<3;i++){const a=sp[i],b=sp[i+1];plate([V(0,a[1],a[4]),P(a[2],a[3],a[4]),P(b[2],b[3],b[4]+(i==2?.02:0)),V(0,b[1],b[4]-(i==2?.05:0))],mat.plate[[0,1,0][i]],{gap:.004})}
+    // sloped back: steel panel with the brake light, then the big folded rear window (seam at the handle), then a steel sill
+    const edge=z=>{const t=(-1.21-z)/1.72;return P(.92-.3*t,1.96-.83*t,z)};
+    const zs=[-1.21,REAR.top,REAR.mid,REAR.low],ry=[2.2,2.03,1.8,1.39],mid=zs.map((z,i)=>V(0,ry[i],z)),out=zs.map(edge);
+    plate([mid[0],out[0],out[1],mid[1]],mat.plate[0],{gap:.004});
+    plate([mid[3],out[3],P(.62,1.13,-2.93),V(0,1.19,-3)],mat.plate[0],{gap:.004});
+    for(const i of[1,2]){
+      const q=[mid[i],out[i],out[i+1],mid[i+1]];
+      add(geo([q[0],q[1],q[2],q[0],q[2],q[3]]),mat.tint,body,false);
+      bar(q[1],q[2],.017,mat.trim);bar(q[0],q[1],i==1?.014:.009,mat.trim);bar(q[3],q[2],i==2?.014:.009,mat.trim);
+      if(s>0)bar(q[0],q[3],.006,mat.trim,6);
+    }
     // rear quarter facets
-    const r1=P(1.35,.89,-1.21),r2=P(1.29,1.34,-1.21),r3=P(.92,1.96,-1.21),S=P(.772,1.55,-2.06),q=P(1.19,1.13,-1.75),d1=P(.62,1.13,-2.93),c1=P(1.2,.86,-2.3),c3=P(1.235,.55,-2.27),d2=P(.62,.72,-2.99);
-    plate([r3,r2,S],mat.plate[3]);
-    {const c=r3.clone().add(r2).add(S).divideScalar(3),k=[r3,r2,S].map(v=>v.clone().lerp(c,.24).add(P(.018,.012,0)));add(geo(k),mat.roofGlass2||(mat.roofGlass2=new THREE.MeshStandardMaterial({color:0x0c0f13,metalness:.5,roughness:.08,side:2})))}
-    plate([r2,S,q],mat.plate[1]);plate([r2,q,r1],mat.plate[3]);plate([r1,q,c1],mat.plate[0]);plate([q,S,c1],mat.plate[2]);plate([S,d1,c1],mat.plate[0]);
+    const r1=P(1.35,.89,-1.21),r2=P(1.29,1.34,-1.21),r3=P(.92,1.96,-1.21),S=P(.772,1.55,-2.06),q=P(1.282,.878,-1.71),d1=P(.62,1.13,-2.93),c1=P(1.2,.86,-2.3),c3=P(1.235,.55,-2.27),d2=P(.62,.72,-2.99);
+    // corner window
+    add(geo([r3,r2,S]),mat.tint,body,false);[[r3,r2],[r2,S],[S,r3]].forEach(([a,b])=>bar(a,b,.017,mat.trim));
+    plate([r2,S,q],mat.plate[1]);plate([r2,q,r1],mat.plate[3]);plate([q,S,c1],mat.plate[3]);plate([S,d1,c1],mat.plate[0]);
+    for(const t of[.2,.74]){const c=r1.clone().lerp(c1,t);box(.02,.022,.1,mat.steel,c.x+s*.012,c.y-.012,c.z).rotation.y=s*.14}
     plate([r1,c1,c3,R5],mat.plate[1]);plate([R5,c3,C,R],mat.plate[1]);
     plate([c1,d1,d2,c3],mat.plate[3]);plate([c3,d2,D,C],mat.plate[0]);
     plate([d1,t1,t2,d2],mat.plate[2]);plate([d2,t2,tl,D],mat.plate[1]);
@@ -200,7 +209,7 @@ function buildDominator(){
     box(.02,.09,.05,mat.amber,s*.115,-.03,.03,mg);
     for(const y of[1.4,1.52])bar(P(cabX(y)-.02,y,1.1),P(1.56,y+.01,1.13),.018,ml);
     // camera boxes on the nose
-    {const c=n1.clone().lerp(A1,.42).lerp(q0.clone().lerp(A,.42),.2);const o=box(.17,.17,.04,mat.trim,c.x,c.y,c.z+.012);o.rotation.set(-.24,s*.26,0);const k=box(.1,.1,.05,mat.roofGlass2,c.x,c.y,c.z+.018);k.rotation.copy(o.rotation)}
+    {const c=n1.clone().lerp(A1,.42).lerp(q0.clone().lerp(A,.42),.2);const o=box(.17,.17,.04,mat.trim,c.x,c.y,c.z+.012);o.rotation.set(-.24,s*.26,0);const k=box(.1,.1,.05,mat.trim,c.x,c.y,c.z+.018);k.rotation.copy(o.rotation)}
     // decals
     // looking at the +x side, the nose is on the viewer's left
     const sd=(fn,z0,z1,y0,y1,t,off)=>{const[l,r]=s>0?[z0,z1]:[z1,z0];decal(fn(l,y1),fn(r,y1),fn(r,y0),fn(l,y0),t,off)};
@@ -210,9 +219,15 @@ function buildDominator(){
       const rear=(z,y)=>{const t=(z+1.21)/-1.05;return y>.5?P(lerp(lerp(1.385,1.35,(y-.5)/.39),lerp(1.235,1.2,(y-.5)/.33),t),y,z):P(lerp(lerp(1.47,1.385,(y-.14)/.36),lerp(1.27,1.235,(y-.14)/.36),t),y,z)};sd(rear,-1.36,-2.04,.2,.86,TEX.badge,.034)}
   });
   {const f=(x,y)=>V(x,y,-3.19+(y-.14)*.1+Math.abs(x)*.25);decal(f(-.12,.68),f(-.52,.68),f(-.52,.24),f(-.12,.24),TEX.badge,.02)}
-  // roof scoop with third brake light, tail handle
-  {const g=new THREE.CylinderGeometry(.24,.3,.09,3,1);const o=add(geo([V(-.27,1.93,-1.8),V(0,2.02,-1.5),V(-.02,2.06,-1.78),V(.27,1.93,-1.8),V(.02,2.06,-1.78),V(0,2.02,-1.5),V(-.27,1.9,-1.8),V(0,2.07,-1.79),V(.27,1.9,-1.8)]),mat.door);
-   box(.18,.02,.02,mat.tail,0,1.985,-1.81);box(.42,.03,.05,mat.trim,0,1.755,-2.16);for(const x of[-.18,.18])box(.02,.07,.03,mat.steel,x,1.73,-2.16)}
+  // arched brake-light hood at the top of the rear window, and the window handle
+  {const W=.29,zb=REAR.top+.03,surf=(x,z)=>{const t=(-1.21-z)/(-1.21-REAR.top);return lerp(lerp(2.2,2.03,t),lerp(1.96,1.743,t),Math.abs(x)/lerp(.92,.842,t))},T=[],N=12;
+   const f=i=>{const x=lerp(-W,W,i/N),k=1-(x/W)**2,z=zb+.27*k;return[V(x,surf(x,z)+.013,z),V(x,surf(x,zb)+.013+.085*k,zb),V(x,surf(x,zb),zb+.015),V(x,surf(x,zb)+.013+.085*k,zb+.015)]};
+   const B=[];for(let i=0;i<N;i++){const a=f(i),b=f(i+1);T.push(a[0],b[0],b[1],a[0],b[1],a[1]);B.push(a[2],b[2],b[3],a[2],b[3],a[3])}
+   add(geo(T),mat.hood=new THREE.MeshStandardMaterial({color:0x1c1f25,metalness:.3,roughness:.6,side:2}));add(geo(B),mat.black);
+   for(const x of[-.045,.045])box(.075,.022,.02,mat.white,x,surf(0,zb)+.058,zb+.004);
+   for(const x of[-.15,-.06,.06,.15])box(.018,.014,.014,mat.tail,x,surf(x,zb)+.022,zb-.004);
+   for(const x of[-.6,.6])box(.022,.014,.022,mat.tail,x,surf(x,zb)+.018,zb);
+   box(.42,.024,.06,mat.trim,0,1.818,REAR.mid);for(const x of[-.18,.18])box(.025,.06,.035,mat.trim,x,1.785,REAR.mid)}
   // aerial
   bar(V(-1.0,1.42,1.62),V(-1.0,2.28,1.56),.0045,mat.trim,5);box(.03,.05,.03,mat.trim,-1.0,1.45,1.62);
   // rivets
@@ -220,8 +235,9 @@ function buildDominator(){
   {const im=new THREE.InstancedMesh(new THREE.SphereGeometry(.008,6,5),mat.steel,rivets.length),m=new THREE.Matrix4();rivets.forEach((v,i)=>im.setMatrixAt(i,m.makeTranslation(v.x,v.y,v.z)));body.add(im);rivetMesh=im}
   // cabin
   box(2.3,.05,3.9,mat.black,0,.92,0);
+  add(geo([V(1.12,.93,-1.9),V(-1.12,.93,-1.9),V(-1.0,.93,-2.3),V(1.12,.93,-1.9),V(-1.0,.93,-2.3),V(1.0,.93,-2.3),V(1.0,.93,-2.3),V(-1.0,.93,-2.3),V(-.56,.93,-2.84),V(1.0,.93,-2.3),V(-.56,.93,-2.84),V(.56,.93,-2.84)]),mat.black);
   for(const[x,z]of[[.5,.55],[-.5,.55],[.5,-.45],[-.5,-.45]]){box(.52,.14,.5,mat.seat,x,1.08,z);const b=box(.5,.6,.13,mat.seat,x,1.36,z-.28);b.rotation.x=-.16;box(.27,.17,.1,mat.seat,x,1.73,z-.36)}
-  {const d=box(2.05,.26,.42,mat.trim,0,1.32,1.32);d.rotation.x=.12;const w=add(new THREE.TorusGeometry(.18,.018,8,28),mat.trim);w.position.set(.5,1.42,1.0);w.rotation.x=-.45;box(.32,.03,.02,mat.trim,.5,1.42,1.0).rotation.x=-.45;box(.34,.2,.03,mat.roofGlass2,0,1.53,1.12)}
+  {const d=box(2.05,.26,.42,mat.trim,0,1.32,1.32);d.rotation.x=.12;const w=add(new THREE.TorusGeometry(.18,.018,8,28),mat.trim);w.position.set(.5,1.42,1.0);w.rotation.x=-.45;box(.32,.03,.02,mat.trim,.5,1.42,1.0).rotation.x=-.45;box(.34,.2,.03,mat.seat,0,1.53,1.12)}
   bar(V(0,2.05,.95),V(0,1.95,.9),.01,mat.trim);box(.26,.07,.03,mat.trim,0,1.93,.88);
   // chassis + wheels (stay on the ground while the body drops)
   const chassis=new THREE.Group();root.add(chassis);const wheels=[],steer=[];
@@ -301,7 +317,7 @@ const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(32,1,.1,200);
 }
 const bg=[new THREE.Color(0x85898b),new THREE.Color(0x15181c)];scene.background=bg[0].clone();scene.fog=new THREE.Fog(bg[0].clone(),14,42);
 const floor=new THREE.Mesh(new THREE.CircleGeometry(80,48),new THREE.MeshStandardMaterial({color:0x6d7072,roughness:.95,envMapIntensity:.6}));floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
-const sun=new THREE.DirectionalLight(0xfff1de,2.6);sun.position.set(5,9,5);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-5,right:5,top:5,bottom:-5,near:1,far:22});sun.shadow.bias=-.0006;sun.shadow.normalBias=.02;sun.shadow.radius=4;scene.add(sun);
+const sun=new THREE.DirectionalLight(0xfff1de,2.6);sun.position.set(5,9,5);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-5,right:5,top:5,bottom:-5,near:1,far:22});sun.shadow.bias=-.0015;sun.shadow.normalBias=.045;sun.shadow.radius=4;scene.add(sun);
 const rim=new THREE.DirectionalLight(0xbfd4ff,1.1);rim.position.set(-6,4,-6);scene.add(rim);
 const truck=buildDominator();scene.add(truck.root);
 const S={yaw:.75,pitch:.17,dist:1,drop:0,dropTo:0,light:false,night:0,spin:true};
