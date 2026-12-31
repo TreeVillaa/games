@@ -15,8 +15,9 @@ Live site: https://games-smoky-mu.vercel.app
 - `creaky-last-guest/index.html` — story horror in three chapters (Check In, Dad's Tapes, The Last Dance) with the remodelled, floppy-eared
   Creaky. Plain WebGL, no Three.js. His skinned model (Idle, Walk, Attack) is the base64 GLB on the last line. Each chapter is data plus
   generator scenes (`CH1`, `CH2`, `CH3`). Save key `creakyguest.v1`; `?test` exposes `window.__g`. Separate from `creaky/`, which keeps the old Creaky.
-- `storm-interceptor/index.html` — tornado-chasing game in progress. So far only a showroom for the first truck, the Dominator 3
-  (`buildDominator()`, Three.js inlined at the bottom; `?test` exposes `window.__g`). Add its home page card once the game is playable.
+- `storm-interceptor/index.html` — tornado-chasing game in progress. So far: an endless flat prairie where you spawn the Dominator 3
+  (`buildDominator()`) and drive it. No tornadoes yet. The ground and roads are drawn in a shader; poles, fence posts and bales are placed
+  from their position (`gather()`). Three.js is inlined at the bottom; `?test` exposes `window.__g`.
 
 ## Rules
 1. **One folder per game, one file per game.** Every new game goes in its own folder
