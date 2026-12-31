@@ -16,7 +16,7 @@ Live site: https://games-smoky-mu.vercel.app
   Creaky. Plain WebGL, no Three.js. His skinned model (Idle, Walk, Attack) is the base64 GLB on the last line. Each chapter is data plus
   generator scenes (`CH1`, `CH2`, `CH3`). Save key `creakyguest.v1`; `?test` exposes `window.__g`. Separate from `creaky/`, which keeps the old Creaky.
 - `storm-interceptor/index.html` — tornado-chasing game in progress. So far: a loading screen (its two pictures are base64 JPEGs of the garage),
-  a 3D garage (own scene `gar`), then an endless flat prairie where you drive the Dominator 3 (`buildDominator()`). No tornadoes yet. The ground and roads are drawn in a shader; poles, fence posts and bales are placed
+  a 3D garage (own scene `gar`), then an endless flat prairie where you drive the truck picked in the garage: Dominator 3 (`buildDominator()`) or Dominator 1 (`buildDominator1()`, measured from video, so don't nudge its corner numbers). Both use `truckKit()` and are listed in `trucks`. No tornadoes yet. The ground and roads are drawn in a shader; poles, fence posts and bales are placed
   from their position (`gather()`). Three.js is inlined at the bottom; `?test` exposes `window.__g`.
 
 ## Rules
