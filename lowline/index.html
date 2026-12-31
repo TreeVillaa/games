@@ -2205,16 +2205,19 @@ const GOB = (() => {
     for (let i = 0; i < n; i++) { const w = rnd(0, TAU), k = spread * Math.sqrt(Math.random()), f = Math.random(); W3.copy(J).addScaledVector(A, Math.cos(w) * k).addScaledVector(B, Math.sin(w) * k).multiplyScalar(lerp(v0, v1, f * f)); W3.y += rnd(0, 0.7); drop(p, W3, lerp(r1, r0, Math.sqrt(f)) * rnd(0.75, 1.15)); }
   }
   // what gathers on the floor: how long the blood takes to reach each spot, worked out once by letting it creep over a slightly uneven floor
-  const FN = 112, creep = []; function creepTex(k) {
+  const FN = 144, creep = []; function creepTex(k) {
     if (creep[k]) return creep[k]; const G = 9, gr = [0, 1].map(o => Array.from({ length: (G * (o + 1) + 2) ** 2 }, Math.random)), ns = (x, y, o) => { const g = G * (o + 1), X = x * g, Y = y * g, i = X | 0, j = Y | 0, u = smooth(X - i), v = smooth(Y - j), W = g + 2, q = gr[o]; return lerp(lerp(q[j * W + i], q[j * W + i + 1], u), lerp(q[j * W + W + i], q[j * W + W + i + 1], u), v); };
-    const N = FN, T = new Float32Array(N * N).fill(1e9), cost = new Float32Array(N * N); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const e = 1 - 2 * Math.abs(ns(x / N, y / N, 0) * 0.65 + ns(x / N, y / N, 1) * 0.35 - 0.5); cost[y * N + x] = 0.35 + 9 * (1 - Math.pow(Math.max(0, e), 3)) * clamp(Math.hypot(x - N / 2, y - N / 2) / (N * 0.16) - 0.35, 0.05, 1); }
+    const N = FN, T = new Float32Array(N * N).fill(1e9), cost = new Float32Array(N * N); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const e = 1 - 2 * Math.abs(ns(x / N, y / N, 0) * 0.65 + ns(x / N, y / N, 1) * 0.35 - 0.5); cost[y * N + x] = 0.75 + 2.6 * (1 - Math.pow(Math.max(0, e), 2)) * clamp(Math.hypot(x - N / 2, y - N / 2) / (N * 0.2) - 0.1, 0.1, 1); }
     const BK = Array.from({ length: 4000 }, () => []), st = 0.25; T[(N / 2) * N + N / 2] = 0; BK[0].push((N / 2) * N + N / 2); let edge = 1e9;
     for (let q = 0; q < 4000 && q * st < edge; q++) for (let z = 0; z < BK[q].length; z++) { const i = BK[q][z], x = i % N, y = (i / N) | 0; if ((T[i] / st | 0) !== q) continue; if (x < 3 || y < 3 || x > N - 4 || y > N - 4) { edge = Math.min(edge, T[i]); continue; }
       for (let dy = -1; dy < 2; dy++) for (let dx = -1; dx < 2; dx++) { if (!dx && !dy) continue; const j = i + dy * N + dx, t = T[i] + cost[j] * (dx && dy ? 1.414 : 1); if (t < T[j]) { T[j] = t; const u = (t / st) | 0; if (u < 4000) BK[u].push(j); } } }
     const u8 = new Uint8Array(N * N * 4); for (let i = 0; i < N * N; i++) { u8[i * 4 + 1] = clamp(T[i] / edge * 235, 0, 255); u8[i * 4 + 3] = 255; } const t = new THREE.DataTexture(u8, N, N); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return (creep[k] = t); }
   const pGeo = new THREE.PlaneGeometry(1, 1); pGeo.rotateX(-Math.PI / 2); let pk = 0;
-  const pools = Array.from({ length: NP }, (_, i) => { const g = { value: 0 }, mat = new THREE.MeshStandardMaterial({ ...wet, roughness: 0.36, alphaMap: creepTex(i % 4), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40 });
-    mat.onBeforeCompile = s => { s.uniforms.uG = g; s.fragmentShader = "uniform float uG;\n" + s.fragmentShader.replace("#include <alphamap_fragment>", "float av = texture2D(alphaMap, vAlphaMapUv).g; float th = clamp((uG - av) / 0.12, 0.0, 1.0); diffuseColor.a *= smoothstep(uG, uG - 0.035, av); diffuseColor.rgb *= mix(1.15, 0.5, th);"); }; mat.customProgramCacheKey = () => "bd-pool";
+  const pools = Array.from({ length: NP }, (_, i) => { const g = { value: 0 }, mat = new THREE.MeshStandardMaterial({ ...wet, roughness: 0.36, envMapIntensity: 0.32, alphaMap: creepTex(i % 4), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40 });
+    mat.onBeforeCompile = s => { s.uniforms.uG = g; s.fragmentShader = "uniform float uG;\n" + s.fragmentShader.replace("#include <alphamap_fragment>", "float av = texture2D(alphaMap, vAlphaMapUv).g; float th = clamp((uG - av) / 0.12, 0.0, 1.0); float bk = clamp(uG * 0.35, 0.002, 0.03); diffuseColor.a *= smoothstep(uG, uG - bk, av) * mix(0.8, 1.0, th); diffuseColor.rgb *= mix(1.5, 0.42, sqrt(th));")
+      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n roughnessFactor = mix(0.42, 0.17, th);")
+      .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+  { float hh = 0.0035 * (1.0 - exp(-max(uG - av, 0.0) / 0.03)); vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1); vec3 gr = sign(dt) * (dFdx(hh) * r1 + dFdy(hh) * r2); normal = normalize(abs(dt) * normal - gr); }`); }; mat.customProgramCacheKey = () => "bd-pool2";
     const m = new THREE.Mesh(pGeo, mat); m.visible = false; m.renderOrder = 2; m.receiveShadow = true; scene.add(m); return { m, g, t: 0, on: false }; });
   // the soaked cloth round a hole: dark at the hole, a ragged stain, spots thrown round it, thin runs down from it
   const soak = Array.from({ length: 3 }, (_, v) => { const N = 256, mk = () => { const c = document.createElement("canvas"); c.width = c.height = N; return [c, c.getContext("2d")]; }, [cc, g] = mk(), [ac, h] = mk(), C = N / 2;
@@ -2273,7 +2276,7 @@ const GOB = (() => {
       for (let i = 0; i < m; i++) { const t = rnd(0, TAU), r = sp * Math.sqrt(Math.random()); H.copy(p).addScaledVector(A, Math.cos(t) * r).addScaledVector(B, Math.sin(t) * r); land({ v: W3.copy(d).multiplyScalar(4), r: rnd(0.0026, 0.0095) }, n, H); } },
     bleed(npc, w, weak, part) { if (SAFE || w.hm === undefined) return; if (!weak) jet(npc, w, part); bleeders.push({ npc, w, t: 0, nx: 0.15, dur: weak ? 2.5 : rnd(7, 10) }); if (bleeders.length > 14) bleeders.shift(); },
     neck(npc) { bleeders.push({ npc, neck: 1, t: 0, nx: 0, dur: 5 }); },
-    pool(x, y, z, size) { y = OVL.y(x, z, y); const q = pools[pk]; pk = (pk + 1) % NP; q.m.position.set(x, y + 0.002 + pk * 0.00008, z); q.m.rotation.y = rnd(0, TAU); q.m.scale.setScalar(size); q.t = 0; q.g.value = 0; q.on = q.m.visible = true; q.who = null; q.oy = 0.002 + pk * 0.00008; return q; },
+    pool(x, y, z, size) { y = OVL.y(x, z, y); const q = pools[pk]; pk = (pk + 1) % NP; q.m.position.set(x, y + 0.002 + pk * 0.00008, z); q.m.rotation.y = rnd(0, TAU); q.m.scale.setScalar(size); q.t = -1.8; q.g.value = 0; q.on = true; q.m.visible = false; q.who = q.w = null; q.sl = rnd(0.85, 1.2); q.oy = 0.002 + pk * 0.00008; return q; },
     clear() { for (const d of drops) d.on = false; D.count = 0; S.count = 0; sk = 0; runs.length = bleeders.length = jets.length = 0; jGeo.setDrawRange(0, 0); for (const q of pools) q.on = q.m.visible = false; },
     update(dt) {
       if (!(dt > 0)) return; jetStep(dt);
@@ -2292,9 +2295,9 @@ const GOB = (() => {
         d.p.set(x + dx, y + dy, z + dz); const L = d.v.length(); if (L > 1e-3) Q.setFromUnitVectors(zz, W3.copy(d.v).divideScalar(L)); s3.set(d.r * 0.8, d.r * 0.8, d.r * (1 + Math.min(L * 0.5, 3.2))); M.compose(d.p, Q, s3); D.setMatrixAt(n++, M); }
       D.count = n; if (n) D.instanceMatrix.needsUpdate = true;
       for (let i = runs.length - 1; i >= 0; i--) { const r = runs[i]; r.t += dt; const f = 1 - (1 - Math.min(1, r.t / r.dur)) ** 2, L = 0.012 + r.L * f; _hp.copy(r.p); _hp.y -= L * 0.5; put(r.i, _hp, r.n, up, r.w * 5, L * 1.05, 4); if (r.t >= r.dur) runs.splice(i, 1); }
-      for (const q of pools) if (q.on) { const n = q.who;   // it stays under the chest until the body lies still
-        if (n) { if (npcs.indexOf(n) < 0) q.who = null; else { n.get(P.N, _hp); n.get(P.H, _n); _hp.lerp(_n, 0.15); const mv = Math.hypot(_hp.x - q.m.position.x, _hp.z - q.m.position.z); if (mv > 0.12 && q.t < 5) { q.m.position.set(_hp.x, OVL.y(_hp.x, _hp.z, supportAt(_hp.x, _hp.z, 0, _hp.y + 0.05)) + q.oy, _hp.z); q.t = Math.min(q.t, 0.4); } if (q.t > 5) q.who = null; } }
-        q.t += dt; q.g.value = 0.9 * (1 - Math.exp(-q.t / 9)) + 0.06 * Math.min(1, q.t); if (q.t > 60) q.on = false; }
+      for (const q of pools) if (q.on) { const n = q.who;   // it stays under the wound until the body lies still
+        if (n) { if (npcs.indexOf(n) < 0) q.who = null; else { if (q.w) woundWorld(q.w, _hp); else { n.get(P.N, _hp); n.get(P.H, _n); _hp.lerp(_n, 0.15); } const mv = Math.hypot(_hp.x - q.m.position.x, _hp.z - q.m.position.z); if (mv > (q.t < 0 ? 0.03 : 0.12) && q.t < 4) { q.m.position.set(_hp.x, OVL.y(_hp.x, _hp.z, supportAt(_hp.x, _hp.z, 0, _hp.y + 0.05)) + q.oy, _hp.z); q.t = Math.min(q.t, -1.1); } if (q.t > 4) q.who = q.w = null; } }
+        q.t += dt; q.g.value = q.t <= 0 ? 0 : 0.92 * Math.pow(1 - Math.exp(-q.t / (42 * q.sl)), 0.8); q.m.visible = q.g.value > 0.004 && !SAFE; if (q.t > 260) q.on = false; }
     } };
 })();
 { const c0 = bloodSplats.clear.bind(bloodSplats); bloodSplats.clear = () => { c0(); GOB.clear(); }; }
@@ -12163,8 +12166,8 @@ class NPC {
     if (this.fountain && this.fountain.who === this) { this.get(P.N, _sv); const fy = supportAt(_sv.x, _sv.z, 0, _sv.y + 0.05); this.fountain.m.position.set(_sv.x, fy, _sv.z); this.fountain.lift.value = (clamp(_sv.y - fy, 0, 0.3) + 0.05) / this.fountain.m.scale.y; }   // it stays with the body, and leaves it at the height of the neck
     if (!this.safeDead && !this.alive && !this.pool && this.deadT > 1.5) {
       this.frame(); let px = this.origin.x + this.by.x * 0.2, pz = this.origin.z + this.by.z * 0.2;
-      const ws = this.woundList || []; if (ws.length) { const w = ws.reduce((a, b) => b.R > a.R ? b : a); woundWorld(w, _sv); px = _sv.x; pz = _sv.z; }
-      this.get(P.H, _sv); this.pool = GOB.pool(px, supportAt(px, pz, 0, _sv.y + 0.12), pz, rr(1.15, 1.5)); this.pool.who = this;
+      const ws = this.woundList || []; if (ws.length) { const w = ws.reduce((a, b) => b.R > a.R ? b : a); woundWorld(w, _sv); px = _sv.x; pz = _sv.z; this.poolW = w; } else this.get(P.H, _sv);
+      this.pool = GOB.pool(px, supportAt(px, pz, 0, _sv.y + 0.12), pz, rr(1.15, 1.5)); this.pool.who = this; this.pool.w = this.poolW || null;
     }
   }
   update(dt) { this.pre(dt); this.post(dt); }
@@ -20953,13 +20956,13 @@ BD.at = (T, out) => T.me ? out.set(player.pos.x, player.pos.y + 1.15 - plStanceD
 const BD_ME = { me: true };   // you, on the open range
 BD.up = T => T.me ? state === "play" && (!PVP.on || PVP.me.alive) : !!(T.alive && T.n && T.n.alive);
 BD.foes = o => PVP.on ? PVP.ents.filter(E => pvEnemy(E, o.E) && BD.up(E)) : BD.up(BD_ME) ? [BD_ME] : [];
-BD.launch = (n, T) => {
-  if (PURE) return false;
+BD.launch = (n, T, low) => {   // low: under a roof, so it stays down and only goes up if it can see you
+  const HH = low || BD.H; if (PURE) return false;
   const y = n.y0 || 0, a0 = Math.atan2(BD.at(T, _bA).x - n.pos.x, _bA.z - n.pos.z); _bB.set(n.pos.x, y + 1.2, n.pos.z);
   for (const da of [0, 0.7, -0.7, 1.5, -1.5, 2.6]) {   // room in front, and open sky over it
-    const a = a0 + da, p = _bC.set(n.pos.x + Math.sin(a) * 1.1, y + 0.9, n.pos.z + Math.cos(a) * 1.1); if (segBlocked(_bB, p) || segBlocked(p, _bD.copy(p).setY(y + BD.H + 1))) continue;
-    let ok = true; for (const [x, z] of [[0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]]) if (segBlocked(_bA.set(p.x + x, p.y, p.z + z), _bD.set(p.x + x, y + BD.H + 1, p.z + z))) { ok = false; break; } if (!ok) continue;
-    const m = BD.model(), o = { m, n, E: n.pv ? n.pv.E : null, T, p: p.clone().setY(y + 0.3), v: new V3(), y0: y, t: 0, hp: 2.5, vis: false, scan: 0, lk: BD.at(T, new V3()), a: rr(0, TAU), yaw: a, seenT: -9, dive: 0 };
+    const a = a0 + da, p = _bC.set(n.pos.x + Math.sin(a) * 1.1, y + 0.9, n.pos.z + Math.cos(a) * 1.1); if (segBlocked(_bB, p) || segBlocked(p, _bD.copy(p).setY(y + HH + (low ? 0.7 : 1)))) continue; if (low && segBlocked(_bD.copy(p).setY(y + 1.4), BD.at(T, _bA))) continue;
+    let ok = true; for (const [x, z] of [[0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]]) if (segBlocked(_bA.set(p.x + x, p.y, p.z + z), _bD.set(p.x + x, y + HH + (low ? 0.7 : 1), p.z + z))) { ok = false; break; } if (!ok) continue;
+    const m = BD.model(), o = { m, n, E: n.pv ? n.pv.E : null, T, p: p.clone().setY(y + 0.3), v: new V3(), y0: y, t: 0, hp: 2.5, vis: false, scan: 0, lk: BD.at(T, new V3()), a: rr(0, TAU), yaw: a, seenT: -9, dive: 0, H: HH };
     m.g.visible = true; m.g.position.copy(o.p); m.g.rotation.set(0, a + Math.PI, 0); BD.live.push(o); n.fly = o; BD.next = timeNow + rr(7, 13);
     if (o.E && PVP.M.teams && o.E.team === PVP.me.team) pvFeedMsg(`<b style="color:#3f9dff">${o.E.name}</b> BOMB DRONE UP`); return o;
   }
@@ -20992,11 +20995,11 @@ BD.fly = (o, dt) => {
   else {
     o.scan -= dt; if (o.scan <= 0) { o.scan = 0.2; let bs = 48, b = null; for (const T of BD.foes(o)) { BD.at(T, _bA); const d = _bA.distanceTo(o.p) * (T === o.T ? 0.6 : 1); if (d < bs && !segBlocked(o.p, _bA) && !smokeBlocks(o.p, _bA)) { bs = d; b = T; } } o.vis = !!b; if (b) { o.T = b; o.seenT = timeNow; BD.at(b, o.lk); } else if (!BD.up(o.T)) { const F = BD.foes(o); if (F.length) { o.T = F[Math.random() * F.length | 0]; BD.at(o.T, o.lk); } } else if (timeNow - o.seenT > 5) BD.at(o.T, o.lk); }
     const tp = o.vis && BD.up(o.T) ? BD.at(o.T, _bB) : _bB.copy(o.lk), dx = tp.x - o.p.x, dz = tp.z - o.p.z, h = Math.hypot(dx, dz) || 1, D = _bC; let k = 2.2;
-    if (o.t < 1.3) D.set(0, 1.4 * clamp((o.t - 0.5) * 2, 0, 1), 0);
+    if (o.t < 1.3) D.set(0, (o.H < 3 ? 0.9 : 1.4) * clamp((o.t - 0.5) * 2, 0, 1), 0);
     else if (o.commit) { D.copy(o.commit).multiplyScalar(12); k = 6; }   // the last few metres: too late to steer, so a quick sidestep beats it
     else if (h < 24 && (o.vis || o.dive > 0 && timeNow - o.seenT < 0.7)) { o.dive += dt; const tv = o.T.me ? player.vel : o.T.n.walkV; D.set(dx + tv.x * 0.25, tp.y - o.p.y, dz + tv.z * 0.25).normalize().multiplyScalar(Math.min(11.5, 5 + o.dive * 3.5)); k = 1.45; if (o.dive > 0.7 && Math.hypot(dx, tp.y - o.p.y, dz) < 8) o.commit = new V3(dx, tp.y - o.p.y - 0.3, dz).normalize(); }   // the run in: fast, but it turns wide, so you can jump out of its way
-    else { o.dive = 0; const top = Math.max(o.y0, tp.y - 1.1) + BD.H; let gx = tp.x, gz = tp.z; if (h < 13) { o.a += dt * 0.9; gx += Math.sin(o.a) * 9; gz += Math.cos(o.a) * 9; }   // no line to them yet: circle until there is
-      const ex = gx - o.p.x, ez = gz - o.p.z, e = Math.hypot(ex, ez) || 1, sp = Math.min(8, e * 1.5) * clamp((o.p.y - o.y0 - 2) / 3, 0, 1); D.set(ex / e * sp, clamp((top - o.p.y) * 1.2, -2.5, 4.5), ez / e * sp);
+    else { o.dive = 0; const top = Math.max(o.y0, tp.y - 1.1) + o.H; let gx = tp.x, gz = tp.z; if (h < 13) { o.a += dt * 0.9; gx += Math.sin(o.a) * 9; gz += Math.cos(o.a) * 9; }   // no line to them yet: circle until there is
+      const ex = gx - o.p.x, ez = gz - o.p.z, e = Math.hypot(ex, ez) || 1, sp = Math.min(8, e * 1.5) * (o.H < 3 ? 0.5 : clamp((o.p.y - o.y0 - 2) / 3, 0, 1)); D.set(ex / e * sp, clamp((top - o.p.y) * 1.2, -2.5, 4.5), ez / e * sp);
       const L = 1.2 + Math.hypot(o.v.x, o.v.z) * 0.8; if (segBlocked(_bA.set(o.p.x, o.p.y - 0.4, o.p.z), _bD.set(o.p.x + ex / e * L, o.p.y - 0.4, o.p.z + ez / e * L))) { D.x = -ex / e * 0.6; D.z = -ez / e * 0.6; D.y = o.p.y < o.y0 + 30 ? 4.5 : 0; k = 4.5; } }
     o.v.lerp(D, 1 - Math.exp(-dt * k));
   }
@@ -21012,7 +21015,7 @@ BD.tick = dt => {
   if (!BD.ok()) return; if (state === "pause") return;
   if (BD.live.length && (PVP.on ? PVP.phase !== "live" : state !== "play" && state !== "dead")) BD.clear();
   // the open range: whoever is after you may send his one drone
-  if (DRN.free() && state === "play" && BD.live.length < BD.max && timeNow > BD.next) { BD.sT = (BD.sT || 0) - dt; if (BD.sT <= 0) { BD.sT = 0.6; for (const n of npcs) { if (!n.alive || n.pv || n.droned || n.down || n.surr || n.arrest || n.ally || !n.ai || !n.ai.threat || n.ai.threatT > 20 || n.ai.blind > timeNow || !armedNpc(n)) { n.thrT0 = 0; continue; } if (!n.thrT0) { n.thrT0 = timeNow + rr(4, 9); continue; } const d = Math.hypot(n.pos.x - player.pos.x, n.pos.z - player.pos.z); if (timeNow < n.thrT0 || d < 9 || d > 70) continue; if (BD.launch(n, BD_ME)) { n.droned = true; break; } } } }
+  if (DRN.free() && state === "play" && BD.live.length < BD.max && timeNow > BD.next) { BD.sT = (BD.sT || 0) - dt; if (BD.sT <= 0) { BD.sT = 0.6; for (const n of npcs) { if (!n.alive || n.pv || (n.droneT || 0) > timeNow || n.fly || n.down || n.surr || n.arrest || n.ally || !n.ai || !n.ai.threat || n.ai.threatT > 40 || n.ai.blind > timeNow || !armedNpc(n)) { n.thrT0 = 0; continue; } if (!n.thrT0) { n.thrT0 = timeNow + rr(1.5, 4.5); continue; } const d = Math.hypot(n.pos.x - player.pos.x, n.pos.z - player.pos.z); if (timeNow < n.thrT0 || d < 7 || d > 70) continue; if (BD.launch(n, BD_ME) || BD.launch(n, BD_ME, 1.5)) { n.droneT = timeNow + rr(22, 38); break; } } } }
   for (const o of BD.live.slice()) BD.fly(o, dt);
   if (!PVP.on) for (const o of BD.live) if (o.n.fly === o && Math.hypot(o.n.pos.x - player.pos.x, o.n.pos.z - player.pos.z) < 7 && o.n.ai.seeing) o.n.fly = null;
   BD.sound(); BD.warn();
