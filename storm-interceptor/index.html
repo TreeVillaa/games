@@ -332,13 +332,20 @@ function buildDominator(){
 }
 // ───────────────────────── DOMINATOR 1 ─────────────────────────
 // Every number is solved from 11 video frames (175 marked corners, typical error 1.3 px). Metres, +z nose, +x the wind-vane side.
+// TornadoVideos.net sign for the doors, and the hand-painted white version for the nose
+function tornadoSign(){return canvasTex(512,320,(g,w,h)=>{g.fillStyle='#f1f0ec';g.fillRect(0,0,w,h);g.fillStyle='#0c0c0e';
+  g.beginPath();g.moveTo(26,44);g.lineTo(212,52);g.bezierCurveTo(196,92,172,112,168,142);g.bezierCurveTo(160,180,176,206,150,286);g.bezierCurveTo(128,232,112,206,96,168);g.bezierCurveTo(84,128,52,92,26,44);g.fill();
+  g.lineJoin='round';g.lineWidth=16;g.strokeStyle='#f1f0ec';g.font='italic 900 78px Arial Black,Arial,sans-serif';for(const[t,x,y,m]of[['TORNADO',128,146,366],['VIDEOS.NET',122,232,374]]){g.strokeText(t,x,y,m);g.fillText(t,x,y,m)}})}
+function nosePaint(){return canvasTex(512,200,(g,w,h)=>{g.clearRect(0,0,w,h);g.strokeStyle=g.fillStyle='#e9e6e1';g.lineWidth=7;g.lineCap='round';g.beginPath();g.moveTo(14,16);g.lineTo(108,132);g.stroke();
+  g.font='700 72px "Marker Felt","Comic Sans MS",Arial,sans-serif';g.save();g.rotate(.02);g.fillText('TORNADO',112,76,330);g.fillText('VIDEOS.NET',116,160,384);g.restore()})}
+function twisterPaint(){return canvasTex(128,128,(g)=>{g.strokeStyle='#e9e6e1';g.lineWidth=7;g.lineCap='round';g.beginPath();g.moveTo(34,10);g.bezierCurveTo(74,44,66,66,56,82);g.quadraticCurveTo(40,98,14,116);g.moveTo(92,8);g.bezierCurveTo(82,44,104,66,84,88);g.quadraticCurveTo(58,98,26,114);g.stroke()})}
 function buildDominator1(){
-  const kit=truckKit(),{root,body,M,mat,add,geo,frame,flat,box,rbox,bar,path,plane,mount,plate,lampGeo,rivets,finish}=kit;
+  const kit=truckKit(),{root,body,M,mat,add,geo,frame,flat,box,rbox,bar,path,plane,mount,plate,decal,lampGeo,rivets,finish}=kit,sign=tornadoSign(),tapeR=M(0xb3121c,.1,.35,{emissive:0xff1a22,emissiveIntensity:.1}),tapeW=M(0xe4e4e2,.1,.35,{emissive:0xffffff,emissiveIntensity:.1}),tooth=M(0xd3d6d6,.35,.35);
   const sx=y=>1.294-.2675*y, C=(n,s=1)=>V(K[n][0]*s,K[n][1],K[n][2]), S1=(y,z,s=1,o=0)=>V(s*(sx(y)+o*.966),y+o*.258,z);
   const K={Ab:[.83,0,3.032],At:[.815,.087,3.016],Ib:[.56,0,3.075],It:[.55,.075,3.05],Bb:[1.294,0,2.09],Bt:[sx(.096),.096,2.09],L1:[.783,.48,2.963],H1:[sx(.985),.985,2.35],Hi:[.91,1.036,2.358],
     W3:[sx(1.15),1.15,1.397],W2:[.883,1.187,1.435],W1:[.748,1.702,.597],Rf:[sx(1.665),1.665,.565],Rg:[.765,1.71,.575],Rr:[sx(1.66),1.66,-1.185],Rh:[.8,1.706,-1.268],
     S1:[sx(1.078),1.078,-2.215],S2:[sx(.72),.72,-2.379],Sb:[1.294,0,-2.312],St:[sx(.15),.15,-2.319],E1:[.619,.937,-2.444],E2:[.717,.747,-2.527],Eb:[.715,0,-2.81],Eq:[.834,.21,-2.685],Et:[.711,.213,-2.716]};
-  const red=M(0x7d1416,0,.74,{envMapIntensity:.55}),blk=M(0x202122,.05,.7,{envMapIntensity:.7}),frm=M(0x141517,.2,.5),wht=M(0xe9e7e0,.05,.22,{emissive:0xffffff,emissiveIntensity:.05}),pipe=M(0xdfe2e8,.25,.28),o={gap:0,bev:.0025,t:.006,back:false},glz=mat.glass.clone(),line=M(0x141416,0,.9);
+  const red=M(0x431624,0,.82,{envMapIntensity:.5}),blk=M(0x202122,.05,.7,{envMapIntensity:.7}),frm=M(0x141517,.2,.5),wht=M(0xe9e7e0,.05,.22,{emissive:0xffffff,emissiveIntensity:.05}),pipe=M(0xdfe2e8,.25,.28),o={gap:0,bev:.0025,t:.006,back:false},glz=mat.glass.clone(),line=M(0x141416,0,.9);
   mat.head.color.set(0xdfe6ea);mat.head.metalness=.15;mat.head.roughness=.08;mat.tail.emissive.set(0xff0206);const rev=M(0xe9e7e0,.05,.2,{emissive:0xffffff,emissiveIntensity:.05}),lensG=mat.lens.clone(),glowH=[],glowT=[];lensG.opacity=.2;
   // round sealed-beam lamp: black cup, chrome rim, bowl, domed lens
   const lamp=(g,r,m=mat.head)=>{const c=new THREE.CylinderGeometry(r*1.16,r*1.1,.03,32);c.rotateX(Math.PI/2);add(c,mat.black,g);add(new THREE.TorusGeometry(r*1.04,r*.1,10,36),mat.chrome,g).position.z=.016;const l=add(new THREE.SphereGeometry(r,28,10,0,7,0,1.5),m,g);l.rotation.x=Math.PI/2;l.scale.y=.32;l.position.z=.01;for(const q of[-.5,0,.5])box(.004,2*r*Math.sqrt(1-q*q)*.9,.004,mat.chrome,q*r,0,.01+r*.32*Math.sqrt(1-q*q),g)};
@@ -366,10 +373,10 @@ function buildDominator1(){
     const strap=P=>flat(P.map(([z,y])=>f(z,y).addScaledVector(n,.007)),blk);strap([[1.397,1.15],[1.098,1.337],[1.115,1.3],[1.067,.092],[1.29,.092]]);strap([[-.06,1.468],[-.176,1.466],[-.22,.094],[-.062,.094]]);
     const rv=(a,b,N,off=.009)=>{for(let i=0;i<N;i++)rivets.push(a.clone().lerp(b,N>1?i/(N-1):0).addScaledVector(n,off))};
     rv(f(1.135,1.172),f(1.075,.12),9);rv(f(1.375,1.105),f(1.32,.704),4);rv(f(-.085,1.438),f(-.088,.774),6);
-    rv(f(2.03,.055),f(-2.27,.085),35);{const a=k('At').lerp(k('Ab'),.4),b=k('Bt').lerp(k('Bb'),.4),v=V(s*.5,0,.8);for(let i=0;i<8;i++)rivets.push(a.clone().lerp(b,(i+.4)/8).addScaledVector(v.clone().normalize(),.012))}
-    {const a=k('St').lerp(k('Sb'),.42),b=k('Eq').lerp(k('Eb'),.42),v=frame([k('Sb'),k('Eb'),k('Eq')]).n;for(let i=0;i<4;i++)rivets.push(a.clone().lerp(b,(i+.5)/4).addScaledVector(v,.012))}
+    rv(f(2.03,.027),f(-2.27,.055),35);{const a=k('At').lerp(k('Ab'),.74),b=k('Bt').lerp(k('Bb'),.74),v=V(s*.5,0,.8);for(let i=0;i<8;i++)rivets.push(a.clone().lerp(b,(i+.4)/8).addScaledVector(v.clone().normalize(),.012))}
+    {const a=k('St').lerp(k('Sb'),.62),b=k('Eq').lerp(k('Eb'),.62),v=frame([k('Sb'),k('Eb'),k('Eq')]).n;for(let i=0;i<4;i++)rivets.push(a.clone().lerp(b,(i+.5)/4).addScaledVector(v,.012))}
     // door panel, side slot, amber marker
-    {const P=[[.787,.949],[.315,.949],[.317,.66],[.787,.66]];add(geo([0,1,2,0,2,3].map(i=>f(...P[i]).addScaledVector(n,.012))),wht).castShadow=false;ring(grow(P,.004),P,f,n,wht,.012)}
+    {const P=[[.787,.949],[.315,.949],[.317,.66],[.787,.66]];add(geo([0,1,2,0,2,3].map(i=>f(...P[i]).addScaledVector(n,.012))),wht).castShadow=false;ring(grow(P,.004),P,f,n,wht,.012);const[tl,tr,br,bl]=(s>0?[0,1,2,3]:[1,0,3,2]).map(i=>f(...P[i]));decal(tl,tr,br,bl,sign,.022)}
     const F=plane(k('Bt'),k('H1'),k('At')),fn=F.n.clone().multiplyScalar(Math.sign(F.n.x)*s),fp=(y,z)=>V(F.x(y,z),y,z);
     {const a=fp(.478,2.461),b=fp(.257,2.486);bar(a.addScaledVector(fn,.004),b.addScaledVector(fn,.004),.011,mat.black,6)}
     {const a=fp(.585,2.752),b=fp(.583,2.593),g=mount(a.clone().lerp(b,.5).addScaledVector(fn,.012),fn);add(lampGeo(.2,.076,.02),mat.black,g);add(lampGeo(.172,.05,.04),mat.amber,g).position.z=.004}
@@ -392,12 +399,14 @@ function buildDominator1(){
   }
   { // centre panels: nose, hood, screen, roof, rear
     const c=n=>C(n),m=n=>C(n,-1),sheet=(P,mt,v,u=.007)=>flat(P.map(p=>p.clone().addScaledVector(v,u)),mt);
-    plate([c('Ib'),m('Ib'),m('It'),c('It')],blk,o);let v=plate([c('L1'),m('L1'),m('It'),c('It')],red,o);const LP=plane(c('L1'),m('L1'),c('It')),l=(x,y)=>V(x,y,LP.z(x,y));sheet([l(-.4,.478),l(.4,.478),l(.365,.075),l(-.365,.075)],blk,v,.009);
-    const NP=plane(c('L1'),m('L1'),c('Hi')),np=(x,y)=>V(x,y,NP.z(x,y));v=cut([[-.783,.48],[.783,.48],[.91,1.036],[-.91,1.036]],[lpO,lpO.map(p=>[-p[0],p[1]])],np,red).n;sheet([np(-.568,.816),np(.568,.816),np(.57,1.034),np(-.57,1.034)],blk,v);
-    v=plate([c('Hi'),m('Hi'),m('W2'),c('W2')],red,o);const HP=plane(c('Hi'),m('Hi'),c('W2')),hp=(x,z)=>V(x,HP.n.y?(HP.n.dot(c('Hi'))-HP.n.x*x-HP.n.z*z)/HP.n.y:0,z);sheet([hp(-.57,2.357),hp(.57,2.357),hp(.57,1.45),hp(-.57,1.45)],blk,v);
+    plate([c('Ib'),m('Ib'),m('It'),c('It')],blk,o);let v=plate([c('L1'),m('L1'),m('It'),c('It')],red,o);const LP=plane(c('L1'),m('L1'),c('It')),l=(x,y)=>V(x,y,LP.z(x,y));sheet([l(-.4,.478),l(.4,.478),l(.365,.092),l(-.365,.092)],mat.black,v,.009);
+    {const T=[],vv=v.clone(),jag=(N,w,y,d,h)=>{for(let i=0;i<N;i++){const x=lerp(-w,w,(i+.5)/N),q=w/N*.86,L=h*(1+.28*Math.sin(i*2.4+.6)),p=(a,b,u)=>l(a,b).addScaledVector(vv,u),a=p(x-q,y,.011),b=p(x+q,y,.011),t=p(x+q*.18*Math.sin(i*1.9),y+d*L,.02),m=p(x,y,.034);d<0?T.push(a,t,m,m,t,b):T.push(a,m,t,m,b,t);T.push(a,b,m)}};
+     jag(13,.392,.476,-1,.086);jag(12,.362,.094,1,.05);add(geo(T),tooth)}
+    const NP=plane(c('L1'),m('L1'),c('Hi')),np=(x,y)=>V(x,y,NP.z(x,y));v=cut([[-.783,.48],[.783,.48],[.91,1.036],[-.91,1.036]],[lpO,lpO.map(p=>[-p[0],p[1]])],np,red).n;{const q=(x0,x1,y0,y1,t)=>decal(np(x0,y1),np(x1,y1),np(x1,y0),np(x0,y0),t,.006);q(-.17,.33,.625,.745,nosePaint());q(-.04,.12,.875,.985,twisterPaint());sheet([np(-.48,.822),np(.48,.822),np(.48,.832),np(-.48,.832)],line,v,.005)}
+    v=plate([c('Hi'),m('Hi'),m('W2'),c('W2')],red,o);const HP=plane(c('Hi'),m('Hi'),c('W2')),hp=(x,z)=>V(x,HP.n.y?(HP.n.dot(c('Hi'))-HP.n.x*x-HP.n.z*z)/HP.n.y:0,z);
     for(const x of[.385,-.4]){const g=add(rbox(.33,.1,.026,.045,.01),mat.trim);g.position.copy(hp(x,1.5)).add(V(0,.022,0));g.rotation.x=-Math.PI/2+.17;bar(hp(x-.13,1.5).add(V(0,.035,0)),V(x+.16,1.235,1.375),.007,mat.black,5)}
-    for(const x of[-.78,-.705,-.63,-.565,-.28,0,.28,.565,.63,.705,.78])rivets.push(V(x,.045,Math.abs(x)>.56?lerp(3.075,3.036,(Math.abs(x)-.56)/.27):3.072));
-    for(const x of[-.66,-.4,-.2,0,.2,.4,.66])rivets.push(V(x,.13,-2.758));
+    for(const x of[-.78,-.705,-.63,-.565,-.28,0,.28,.565,.63,.705,.78])rivets.push(V(x,.02,Math.abs(x)>.56?lerp(3.075,3.036,(Math.abs(x)-.56)/.27):3.072));
+    for(const x of[-.66,-.4,-.2,0,.2,.4,.66])rivets.push(V(x,.09,-2.775));
     // windscreen
     const WS=[[-.748,1.702],[.748,1.702],[.883,1.187],[-.883,1.187]],WP=plane(c('W1'),m('W1'),c('W2')),wp=(x,y)=>V(x,y,WP.z(x,y)),wn=WP.n.clone().multiplyScalar(Math.sign(WP.n.z)),wi=grow(WS,-.02);ring(WS,wi,wp,wn,frm,.006);pane(wi,wp,wn,glz,-.008);bar(wp(0,1.7),wp(0,1.19),.0085,frm,6);
     // roof: slightly raised centre
@@ -428,6 +437,13 @@ function buildDominator1(){
   for(const x of[.42,-.42])for(const z of[.12,-.82]){const g=new THREE.Group();g.position.set(x,-.2,z);g.scale.setScalar(.84);body.add(g);const a=add(rbox(.54,.5,.16,.09,.05),mat.seat,g);a.rotation.x=-Math.PI/2+.08;a.position.set(0,1.06,.05);const b=add(rbox(.52,.62,.15,.11,.05),mat.seat,g);b.rotation.x=-.2;b.position.set(0,1.4,-.25);const h=add(rbox(.27,.18,.11,.07,.04),mat.seat,g);h.rotation.x=-.12;h.position.set(0,1.8,-.33);for(const q of[-.06,.06])bar(V(q,1.66,-.31),V(q,1.75,-.33),.007,mat.steel,6,g)}
   {const d=add(rbox(1.75,.26,.4,.09,.05),mat.dash);d.position.set(0,1.02,1.12);const b=add(rbox(.42,.1,.18,.045,.03),mat.dash);b.position.set(.42,1.155,1.06);const w=new THREE.Group();w.position.set(.42,1.1,.74);w.rotation.x=-.42;body.add(w);add(new THREE.TorusGeometry(.18,.016,10,36),mat.trim,w);add(rbox(.12,.1,.05,.03,.015),mat.dash,w);for(const a of[0,2.4,-2.4]){const q=add(new THREE.BoxGeometry(.03,.14,.015),mat.trim,w);q.position.set(Math.sin(a+Math.PI)*.095,Math.cos(a+Math.PI)*.095,0);q.rotation.z=-a}bar(V(.42,1.09,.78),V(.42,1.0,1),.03,mat.trim);
    box(.32,.26,.03,mat.trim,0,1.12,.9);box(.28,.21,.004,mat.hatch,0,1.12,.883);box(.32,.28,1.1,mat.dash,0,.62,.1);add(rbox(.26,.075,.04,.03,.01),mat.trim).position.set(0,1.6,.5)}
+  { // red and white reflective tape right round the top of the skirt
+    const H=[['It','Ib'],['At','Ab'],['Bt','Bb'],['St','Sb'],['Eq','Eb'],['Et','Eb']],R=[],W=[];
+    for(const s of[1,-1]){let run=0;const edge=[[V(0,K.It[1],K.It[2]),V(0,0,K.Ib[2])],...H.map(([a,b])=>[C(a,s),C(b,s)]),[V(0,K.Et[1],K.Et[2]),V(0,0,K.Eb[2])]];
+      for(let i=0;i<edge.length-1;i++){const[a,A]=edge[i],[b,B]=edge[i+1],down=(t,u)=>u.clone().sub(t).setLength(.044),a2=a.clone().add(down(a,A)),b2=b.clone().add(down(b,B)),len=a.distanceTo(b),n=b.clone().sub(a).cross(a2.clone().sub(a)).normalize();if(n.dot(a.clone().lerp(b,.5).setY(0))<0)n.negate();n.multiplyScalar(.014);
+        for(let x=0;x<len-1e-4;){const ph=(run+x+.14)%.46,isR=ph<.28,e=Math.min(len,x+Math.max(.002,(isR?.28:.46)-ph)),p=(u,v,t)=>u.clone().lerp(v,t/len).add(n),q=[p(a,b,x),p(a,b,e),p(a2,b2,e),p(a2,b2,x)],o=isR?R:W;s>0?o.push(q[0],q[3],q[1],q[1],q[3],q[2]):o.push(q[0],q[1],q[3],q[1],q[2],q[3]);x=e}
+        run+=len}}
+    add(geo(R),tapeR);add(geo(W),tapeW)}
   // soft halos round the lamps: each one shrinks away as its lamp turns from the camera, so it never shows through the body
   const halos=[],hv=V(0,0,0);
   const gt=canvasTex(64,64,(g)=>{const q=g.createRadialGradient(32,32,0,32,32,32);q.addColorStop(0,'#fff');q.addColorStop(.2,'#8a8a8a');q.addColorStop(.5,'#262626');q.addColorStop(1,'#000');g.fillStyle=q;g.fillRect(0,0,64,64)}),halo=(P,c,z)=>{const m=new THREE.SpriteMaterial({map:gt,color:c,blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,depthTest:false,opacity:0,fog:false});for(const[p,n]of P){const o=new THREE.Sprite(m);o.position.copy(p);o.scale.setScalar(.001);halos.push({o,p,n,z});o.renderOrder=5;body.add(o)}return m},hH=halo(glowH,0xfff0d0,.62),hT=halo(glowT,0xff1a1a,.5);
