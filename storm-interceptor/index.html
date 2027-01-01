@@ -144,7 +144,7 @@ function truckKit(){
   const chassis=new THREE.Group();root.add(chassis);const wheels=[],steer=[],AX=c.AX,ws=c.wr/.44;
   const tyre=new THREE.LatheGeometry([[.25,-.15],[.37,-.17],[.42,-.15],[.44,-.1],[.44,.1],[.42,.15],[.37,.17],[.25,.15]].map(v=>new THREE.Vector2(...v)),44);tyre.rotateZ(Math.PI/2);
   for(const z of AX)for(const s of[1,-1]){
-    const st=new THREE.Group(),wh=new THREE.Group();st.position.set(s*(z>0?c.wx[0]:c.wx[1]),c.wr+.01,z);st.scale.setScalar(ws);st.add(wh);chassis.add(st);wheels.push(wh);if(z>0)steer.push(st);if(c.meshWheel){st.scale.setScalar(1);st.position.y=c.wr;c.meshWheel(wh,s);continue}add(tyre,mat.rubber,wh);
+    const st=new THREE.Group(),wh=new THREE.Group();st.position.set(s*(z>0?c.wx[0]:c.wx[1]),c.wr+.01,z);st.scale.setScalar(ws);st.add(wh);chassis.add(st);wheels.push(wh);if(z>0)steer.push(st);if(c.meshWheel){st.scale.setScalar(1);st.position.y=c.wr;c.meshWheel(wh,s);continue}add(tyre,mat.rubber,wh);if(c.dual&&z<0)add(tyre,mat.rubber,wh).position.x=-s*.37;
     for(let i=0;i<30;i++)for(const e of[-1,1]){const a=(i+(e>0?.5:0))/30*Math.PI*2,o=add(new THREE.BoxGeometry(.14,.022,.055),mat.rubber,wh,false);o.position.set(e*.08,Math.cos(a)*.446,Math.sin(a)*.446);o.rotation.x=a}
     const rim=new THREE.CylinderGeometry(.26,.26,.22,32,1,true);rim.rotateZ(Math.PI/2);add(rim,mat.steel,wh);const disc=new THREE.CylinderGeometry(.25,.25,.03,32);disc.rotateZ(Math.PI/2);add(disc,mat.trim,wh).position.x=s*.06;
     for(let i=0;i<8;i++){const a=i/8*Math.PI*2,o=add(new THREE.BoxGeometry(.05,.18,.055),mat.steel,wh);o.position.set(s*.09,Math.cos(a)*.15,Math.sin(a)*.15);o.rotation.x=a}
@@ -762,10 +762,19 @@ function buildTiv1(camo){
   box(1.66,.05,5.2,mat.black,0,.34,-.1);box(1.5,.7,.04,mat.black,0,.62,1.66);for(const s of[1,-1])box(.03,.75,4.6,mat.black,s*.86,.6,-.6);
   for(const x of[.38,-.38]){const g=new THREE.Group();g.position.set(x,-.27,.38);g.scale.setScalar(.84);body.add(g);const a=add(rbox(.54,.5,.16,.09,.05),mat.seat,g);a.rotation.x=-Math.PI/2+.08;a.position.set(0,1.0,.05);const b=add(rbox(.52,.62,.15,.11,.05),mat.seat,g);b.rotation.x=-.2;b.position.set(0,1.34,-.25);const h=add(rbox(.27,.18,.11,.07,.04),mat.seat,g);h.rotation.x=-.12;h.position.set(0,1.72,-.33)}
   {const d=add(rbox(1.5,.22,.36,.08,.05),mat.dash);d.position.set(0,.98,1.32);const w=new THREE.Group();w.position.set(.38,1.06,1.0);w.rotation.x=-.5;body.add(w);add(new THREE.TorusGeometry(.18,.016,10,36),mat.trim,w);add(rbox(.12,.1,.05,.03,.015),mat.dash,w);for(const a of[0,2.4,-2.4]){const q=add(new THREE.BoxGeometry(.03,.14,.015),mat.trim,w);q.position.set(Math.sin(a+Math.PI)*.095,Math.cos(a+Math.PI)*.095,0);q.rotation.z=-a}bar(V(.38,1.05,1.03),V(.38,.97,1.25),.028,mat.trim);box(.3,.22,.03,mat.trim,0,1.14,1.18);box(.26,.18,.004,mat.hatch,0,1.14,1.163);box(.42,.3,.5,mat.dash,0,.55,-.49)}
-  const T=finish({AX:[2.40,-2.38],wx:[.73,.90],wr:.41,ride:.24,claws,beam:[.72,.82,2.95],rail:[.4,.5,5]});truckLights(T,kit,glowH.map(([p,n])=>[Q(p),n]),glowT.map(([p,n])=>[Q(p),n]),rev);
-  // each claw lands exactly when its anchor in the physics is fully in
-  T.setSpikes=t=>claws.forEach((g,i)=>{const k=clamp((t-i*.2)/(.16+i*.03),0,1);g.rotation.z=-g.userData.s*k*k*(3-2*k)*1.69});
-  return Object.assign(T,{name:'TIV 1',motor:true,claws:true,hw:1.13,hl:3.6,cl:[3.5,1.15],eye:[.38,1.28,.52],acc:4.6,top:35.8,offTop:25,grip:.98,prop,far:1,blobS:[.72,1.02]});
+  const T=finish({AX:[2.40,-2.38],wx:[.73,.90],wr:.41,ride:.24,claws,beam:[.72,.82,2.95],rail:[.33,.5,5],dual:true});truckLights(T,kit,glowH.map(([p,n])=>[Q(p),n]),glowT.map(([p,n])=>[Q(p),n]),rev);
+  // each claw lands exactly when its anchor in the physics is fully in. G is how far below the body the ground is there, so the teeth always meet it
+  const reach=i=>(i%2?.14:.05);T.setSpikes=(t,G,off,sw=0)=>claws.forEach((g,i)=>{const k=clamp((t-i*.23)/(.16),0,1),e=k*k*(3-2*k),y=G?G[i]:0,a=off&&off[i]?1.25+sw:Math.acos(clamp((y-reach(i)-.07)/1.05,-.9,.2));g.rotation.z=-g.userData.s*e*a});
+  // loose things in the cab: keys and a hand mic on its cord, a bottle, a notebook and a pen on the dash
+  const dirt={value:0},loose=[],L=(o,f)=>{const g=new THREE.Group();body.add(g);f(g);g.position.set(...o.p);loose.push(Object.assign(o,{g,d:o.L?[0,-1,0]:[0,0,0],v:[0,0,0]}));return g},cy=(a,b,h,y,m,g)=>{const q=add(new THREE.CylinderGeometry(a,b,h,16),m,g);q.position.y=y;return q},brass=M(0xb08a3c,.9,.3),blue=M(0x1f4f86,.1,.4),paper=M(0xd9d4c4,0,.9),cord=M(0x0d0d0e,0,.7);
+  L({L:.12,p:[.30,1.475,1.07]},g=>{cy(.002,.002,.07,-.035,cord,g);const t=add(new THREE.TorusGeometry(.014,.0025,6,18),steel,g);t.position.y=-.082;for(const[a,m]of[[-.35,brass],[.1,steel],[.5,brass]]){const k=new THREE.Group();k.position.y=-.095;k.rotation.z=a;g.add(k);box(.012,.045,.003,m,0,-.024,0,k);box(.022,.02,.004,m,0,-.006,0,k)}});
+  L({L:.2,p:[.03,1.5,.98]},g=>{for(let i=0;i<15;i++){const t=add(new THREE.TorusGeometry(.009,.0026,5,12),cord,g);t.rotation.x=Math.PI/2+.25;t.position.y=-.006-i*.0085}const b=add(rbox(.05,.075,.03,.012,.005),M(0x191a1c,.1,.5),g);b.position.y=-.165;for(let i=0;i<4;i++)box(.03,.003,.002,steel,0,-.15-i*.009,.016,g);for(let i=0;i<4;i++)box(.03,.003,.002,steel,0,-.15-i*.009,-.016,g)});
+  L({p:[.235,1.092,1.3],r:[.03,.05],f:.35,tip:1},g=>{cy(.031,.031,.14,.07,new THREE.MeshPhysicalMaterial({color:0x9cc4d8,roughness:.08,transparent:true,opacity:.5,envMapIntensity:1.4}),g);cy(.0325,.0325,.05,.075,blue,g);cy(.014,.03,.03,.155,blue,g);cy(.015,.015,.02,.178,M(0xe8e8e8,0,.5),g)});
+  L({p:[-.3,1.093,1.3],r:[.12,.05],f:.5,tip:.15},g=>{box(.2,.012,.14,paper,0,.006,0,g);box(.204,.003,.144,M(0x7c1f1f,0,.7),0,.014,0,g)});
+  L({p:[.53,1.095,1.22],r:[.09,.03],f:.22,tip:.2},g=>{const p=cy(.004,.004,.14,.005,M(0xc8a018,0,.4),g);p.rotation.z=Math.PI/2});
+  const radio=new THREE.Group();body.add(radio);radio.position.set(-.45,1.13,1.25);add(rbox(.2,.07,.15,.012,.005),M(0x16171a,.2,.5),radio);box(.085,.03,.003,M(0x1b3a22,0,.3,{emissive:0x46d070,emissiveIntensity:.7}),-.03,.006,-.076,radio);for(const x of[.045,.078]){const k=cy(.011,.011,.014,0,steel,radio);k.rotation.x=Math.PI/2;k.position.set(x,0,-.08)}
+  {const no=new Set([mat.seat,mat.dash,mat.trim,mat.black,mat.hatch,mat.head,mat.tail,black]),ms=new Set();for(const o of body.children)if(o.isMesh&&!o.isInstancedMesh&&o.material.isMeshStandardMaterial&&!no.has(o.material))ms.add(o.material);dusty(ms,dirt)}
+  return Object.assign(T,{name:'TIV 1',dirt,loose,radio,claws:true,hw:1.13,hl:3.6,cl:[3.5,1.15],eye:[.38,1.28,.52],acc:4.6,top:35.8,offTop:25,grip:.98,prop,far:1,blobS:[.72,1.02]});
 }
 // The owner's own Subaru Forester model (packed mesh in #foremesh: hidden faces removed, sorted by material), painted and fitted out from the photos.
 function foreName(){return canvasTex(1024,300,(g,w,h)=>{const T='DOMINATOR',c='#c80f0d';g.fillStyle=c;g.font='900 232px Impact,"Arial Narrow",Arial,sans-serif';g.textAlign='center';let a=9;const R=()=>(a=(a*16807)%2147483647)/2147483647;[...T].forEach((q,i)=>{const x=60+i*113,m=g.measureText(q).width;g.save();g.translate(x,222);g.scale((q==='I'?48:100)/m,1.08);g.fillText(q,0,0);g.restore();g.clearRect(x-4,20,8,q==='I'?0:200);for(let k=0;k<3;k++){const d=x-(q==='O'?22:40)+R()*(q==='O'?40:76),l=14+R()*42;if(q==='I'&&Math.abs(d-x)>20)continue;g.beginPath();g.roundRect(d,214,3+R()*4,l,3);g.fill()}});
@@ -1084,10 +1093,10 @@ function engine(dt){ // revs and gears, from road speed and throttle
 }
 
 // ── sound (made in code)
-let AC,snd;function audio(){if(AC){AC.resume?.();return}try{AC=new(window.AudioContext||webkitAudioContext)();const g=AC.createGain();g.gain.value=mute?0:.5;g.connect(AC.destination);
+let AC,snd;function audio(){if(AC){AC.resume?.();return}try{AC=new(window.AudioContext||webkitAudioContext)();const g=AC.createGain();g.gain.value=mute?0:.5;const lim=AC.createDynamicsCompressor();lim.threshold.value=-5;lim.knee.value=3;lim.ratio.value=20;lim.attack.value=.002;lim.release.value=.12;g.connect(lim);lim.connect(AC.destination);
   const comp=AC.createDynamicsCompressor();comp.threshold.value=-14;comp.ratio.value=4;comp.connect(g);const eng=engineGraph(AC,comp);
   const b=AC.createBuffer(1,AC.sampleRate*2,AC.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;const noise=(f,t)=>{const s=AC.createBufferSource();s.buffer=b;s.loop=true;const F=AC.createBiquadFilter();F.type=t;F.frequency.value=f;const q=AC.createGain();q.gain.value=0;s.connect(F);F.connect(q);q.connect(g);s.start();return q};
-  snd={g,eng,wind:noise(520,'bandpass'),road:noise(190,'lowpass'),tor:noise(105,'lowpass'),tor2:noise(290,'bandpass'),b};loadAir(AC)}catch{AC=null}}
+  snd={g,lim,eng,wind:noise(520,'bandpass'),road:noise(190,'lowpass'),tor:noise(105,'lowpass'),tor2:noise(290,'bandpass'),b};loadAir(AC)}catch{AC=null}}
 // the owner's recordings: a real air dump for the suspension (backwards and softer while the bags fill) and an electric motor for the spikes. Trucks with motor:true use the motor for their suspension too
 function loadAir(A){const get=(id,f)=>{const t=atob($(id).textContent.trim()),u=new Uint8Array(t.length);for(let i=0;i<t.length;i++)u[i]=t.charCodeAt(i);A.decodeAudioData(u.buffer,f,()=>{})};snd.clip={};snd.now={};
   get('airsnd',b=>{const r=A.createBuffer(1,b.length,b.sampleRate),d=b.getChannelData(0),e=r.getChannelData(0);for(let i=0;i<d.length;i++)e[i]=d[d.length-1-i];snd.clip.dn=b;snd.clip.up=r});get('spksnd',b=>snd.clip.out=snd.clip.in=snd.clip.mdn=snd.clip.mup=b)}
@@ -1095,7 +1104,7 @@ function loadAir(A){const get=(id,f)=>{const t=atob($(id).textContent.trim()),u=
 function clip(c,k,at,len,v){const o=snd.now[c]||{k:''};if(o.k===k||k&&!snd.clip[k])return;const t=AC.currentTime;if(o.s){o.q.gain.setTargetAtTime(0,t,.05);o.s.stop(t+.35)}const n=snd.now[c]={k};if(!k)return;
   const s=n.s=AC.createBufferSource(),q=n.q=AC.createGain(),b=snd.clip[k];s.buffer=b;s.playbackRate.value=b.duration/len;q.gain.value=0;q.gain.setTargetAtTime(v,t,.015);s.connect(q);q.connect(snd.g);s.start(t,Math.min(.98,Math.max(0,at))*b.duration)}
 const SPK=2.6,SPKIN=1.4;
-const dropTime=()=>truck.air?2.7:3.2;
+const dropTime=()=>truck.air||truck.claws?2.7:3.2;
 const thud=(v=.6,f=70)=>{if(!snd)return;const o=AC.createOscillator(),q=AC.createGain(),t=AC.currentTime;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(f*.45,t+.25);q.gain.setValueAtTime(v,t);q.gain.exponentialRampToValueAtTime(.001,t+.35);o.connect(q);q.connect(snd.g);o.start(t);o.stop(t+.4)};
 
 function noiseSwell(f0,f1,v,d){if(!snd)return;const t=AC.currentTime,s=AC.createBufferSource(),F=AC.createBiquadFilter(),g=AC.createGain();s.buffer=snd.b;s.loop=true;F.type='bandpass';F.Q.value=.9;F.frequency.setValueAtTime(f0,t);F.frequency.exponentialRampToValueAtTime(f1,t+d);g.gain.setValueAtTime(.001,t);g.gain.exponentialRampToValueAtTime(v,t+d*.3);g.gain.linearRampToValueAtTime(0,t+d);s.connect(F);F.connect(g);g.connect(snd.g);s.start(t);s.stop(t+d)}
@@ -1188,7 +1197,7 @@ const VEH={
  'Dominator 1':{m:3630,doc:'Weight: about 8,000 lb (documented in a news report). Balance and wind figures: estimated',cy:.50,cz:.12,hull:[1.25,2.8,1.9],Cd:.55,Cs:.8,ClF:-.03,ClS:.46,k:1.7,z:.48,tough:2,glass:1.7,anc:{x:1.36,z:[1.0,-.75],h:16000,v:12000}},
  'Dominator 2':{m:4250,doc:'Base truck: 2011 GMC Yukon XL (documented). Weight, balance and wind figures: estimated',cy:.55,cz:.06,hull:[1.12,2.85,2.0],Cd:.5,Cs:.86,ClF:0,ClS:.5,k:1.45,z:.5,tough:2.2,glass:1.9,anc:{x:1.24,z:[.95,-.7],h:18000,v:13500}},
  'Dominator Fore':{m:1560,doc:'Subaru Forester: 3,250 to 3,460 lb, 179.5 in long (documented), plus gear. Balance and wind figures: estimated',cy:.48,cz:.1,hull:[.86,2.2,1.56],Cd:.4,Cs:1.05,ClF:.22,ClS:.76,k:1.35,z:.34,tough:.75,glass:.7,low:.16,bags:true,anc:{x:1.0,z:[.72,-.72],h:8500,v:6000}},
- 'TIV 1':{m:6350,doc:'Base truck: 1997 Ford F-Super Duty, about 7 tons, 80 mph, four hydraulic claws (documented). Size, balance, wind and claw figures: estimated',cy:.52,cz:-.1,hull:[1.1,3.6,1.6],Cd:.5,Cs:.82,ClF:-.02,ClS:.42,k:1.5,z:.45,tough:2.3,glass:1.8,anc:{x:2.1,z:[3.15,-1.74],h:23000,v:17000},own:true}};
+ 'TIV 1':{m:6350,doc:'Base truck: 1997 Ford F-Super Duty, about 7 tons, 80 mph, four hydraulic claws (documented). Front air suspension and six tyres: from the owner. Size, balance, wind and claw figures: estimated',cy:.52,cz:-.1,hull:[1.1,3.6,1.6],Cd:.5,Cs:.82,ClF:-.02,ClS:.42,k:1.5,z:.45,tough:2.3,glass:1.8,anc:{x:2.1,z:[3.15,-1.74],h:23000,v:17000},own:true,front:.185,dual:true,buf:.25}};
 const sm=(a,b,x)=>{x=clamp((x-a)/(b-a),0,1);return x*x*(3-2*x)};
 const SURF=[null,{n:'Dry road',t:.95,h:.72,s:.9},{n:'Wet road',t:.62,h:.5,s:.85},{n:'Grass',t:.62,h:.72,s:1},{n:'Mud',t:.36,h:.45,s:.45}];
 const surf=(x,z)=>SURF[LAB.ground||(roadDist(x,z)>6.5?3:1)];
@@ -1222,22 +1231,25 @@ class Rig{
     this.inv=[1/(c.m*(h*h+4*l*l)/12*.9),1/(c.m*(4*w*w+4*l*l)/12*.9),1/(c.m*(4*w*w+h*h)/12*.9)];
     const zf=sp.AX[0],zr=sp.AX[1],f=(c.cz-zr)/(zf-zr);this.Fs=[f,f,1-f,1-f].map(k=>k*c.m*GR/2);this.K=c.m/4*(6.283*c.k)**2;this.D=2*c.z*Math.sqrt(this.K*c.m/4);
     this.Aside=2*l*h*.82;this.Afront=2*w*h*.85;this.Aplan=4*w*l*.9;this.reset(0,0,0,0)}
-  repair(){this.dmg={ext:0,win:0,steer:0,frame:0,sus:[0,0,0,0],tyre:[0,0,0,0]};this.hits=[];this.anc=[0,1,2,3].map(i=>{const a=this.c.anc;return{x:(i<2?1:-1)*a.x,z:a.z[i%2],dep:0,dmg:0,load:0,cap:1,on:false,off:false,gx:0,gy:0,gz:0}})}
+  repair(){this.dmg={ext:0,win:0,steer:0,frame:0,sus:[0,0,0,0],tyre:[0,0,0,0]};this.hits=[];this.anc=[0,1,2,3].map(i=>{const a=this.c.anc;return{x:(i<2?1:-1)*a.x,z:a.z[i%2],dep:0,dmg:0,load:0,cap:1,on:false,off:false,gx:0,gy:0,gz:0,ly:.05}})}
   reset(x,z,yaw,y=0){this.e=this.spk=0;this.v=[0,0,0];this.wv=[0,0,0];this.q=[0,Math.sin(yaw/2),0,Math.cos(yaw/2)];this.C=[0,this.c.cy+this.ride,this.c.cz];this.repair();this.R=new Float64Array(9);this.rot();const R=this.R,C=this.C;
     this.p=[x+R[2]*C[2],y+C[1],z+R[8]*C[2]];this.p0=[...this.p];this.q0=[...this.q];this.x0=this.p[0];this.z0=this.p[2];this.cx=[0,0,0,0];this.sl=[0,0,0,0];this.sf=[0,0,0,0];this.Nw=[0,0,0,0];this.pu=this.pi=0;this.age=0;this.steer=this.gas=this.brk=this.hand=0;
-    this.aero=[0,0,0];this.acc=[0,0,0];this.Ng=0;this.air=false;this.airT=0;this.maxY=0;this.peak=0;this.flew=false;this.wind=[0,0,0];for(const p of this.pts){p.on=false;p.sx=p.sz=0}return this}
+    this.cab=[0,0,0];this.cabv=[0,0,0];this.head=[0,0,0];this.headv=[0,0,0];this.al=[0,0,0];this.aero=[0,0,0];this.acc=[0,0,0];this.Ng=0;this.air=false;this.airT=0;this.maxY=0;this.peak=0;this.flew=false;this.wind=[0,0,0];for(const p of this.pts){p.on=false;p.sx=p.sz=0}return this}
   rot(){const[a,b,c,d]=this.q,R=this.R;R[0]=1-2*(b*b+c*c);R[1]=2*(a*b-c*d);R[2]=2*(a*c+b*d);R[3]=2*(a*b+c*d);R[4]=1-2*(a*a+c*c);R[5]=2*(b*c-a*d);R[6]=2*(a*c-b*d);R[7]=2*(b*c+a*d);R[8]=1-2*(a*a+b*b)}
   get up(){return this.R[4]}get yaw(){return Math.atan2(this.R[2],this.R[8])}get speed(){return this.v[0]*this.R[2]+this.v[1]*this.R[5]+this.v[2]*this.R[8]}
   get moved(){return Math.hypot(this.p[0]-this.x0,this.p[2]-this.z0)}get height(){return Math.max(0,this.p[1]-this.C[1])}
-  setDrop(e){if(e===this.e)return;const R=this.R,d=-this.ride*(e-this.e);this.e=e;this.C[1]+=d;this.p[0]+=R[1]*d;this.p[1]+=R[4]*d;this.p[2]+=R[7]*d}
+  get lift(){return this.ride*(1-(this.c.front?0:this.e))}get hub(){return(this.c.front||0)*this.e}
+  // where the ground is below a point on the body, in the body's own height
+  under(x,z){const R=this.R,C=this.C;return-(this.p[1]+R[3]*(x-C[0])+R[5]*(z-C[2]))/Math.max(.3,R[4])+C[1]-this.lift}
+  setDrop(e){if(e===this.e)return;if(this.c.front){this.e=e;return}const R=this.R,d=-this.ride*(e-this.e);this.e=e;this.C[1]+=d;this.p[0]+=R[1]*d;this.p[1]+=R[4]*d;this.p[2]+=R[7]*d}
   // push at a point given in world space
-  kick(x,y,z,jx,jy,jz){const m=this.c.m,r=[x-this.p[0],y-this.p[1],z-this.p[2]],R=this.R,t=[r[1]*jz-r[2]*jy,r[2]*jx-r[0]*jz,r[0]*jy-r[1]*jx],b=[0,1,2].map(i=>(R[i]*t[0]+R[3+i]*t[1]+R[6+i]*t[2])*this.inv[i]);this.v[0]+=jx/m;this.v[1]+=jy/m;this.v[2]+=jz/m;for(let i=0;i<3;i++)this.wv[i]+=R[i*3]*b[0]+R[i*3+1]*b[1]+R[i*3+2]*b[2]}
+  kick(x,y,z,jx,jy,jz){const m=this.c.m,r=[x-this.p[0],y-this.p[1],z-this.p[2]],R=this.R,t=[r[1]*jz-r[2]*jy,r[2]*jx-r[0]*jz,r[0]*jy-r[1]*jx],b=[0,1,2].map(i=>(R[i]*t[0]+R[3+i]*t[1]+R[6+i]*t[2])*this.inv[i]);this.v[0]+=jx/m;this.v[1]+=jy/m;this.v[2]+=jz/m;for(let i=0;i<3;i++){const j=(R[i]*jx+R[3+i]*jy+R[6+i]*jz)/m;this.cabv[i]-=j;this.headv[i]-=j}for(let i=0;i<3;i++)this.wv[i]+=R[i*3]*b[0]+R[i*3+1]*b[1]+R[i*3+2]*b[2]}
   // damage at a body-space point: n points into the body, s is severity (1 = a very hard hit)
   hurt(x,y,z,n,s){if(this.age<2)return;const d=this.dmg;s/=this.c.tough;if(s<.004)return;d.ext=Math.min(1,d.ext+s*.3);if(s>.12)d.frame=Math.min(1,d.frame+(s-.12)*.45);if(y>this.h*.5)d.win=Math.min(1,d.win+s*1.5*this.c.tough/this.c.glass/2);if(y<this.h*.35&&z>this.l*.4&&s>.1)d.steer=Math.min(1,d.steer+s*.3);if(this.hits.length<12)this.hits.push({x,y,z,n,s})}
   step(h){
-    const{c,C,R,p,v,wv:w,ride}=this,m=c.m,e=this.e,lift=ride*(1-e),d=this.dmg;this.age+=h;this.rot();
+    const{c,C,R,p,v,wv:w,ride}=this,m=c.m,e=this.e,lift=this.lift,hub=this.hub,d=this.dmg;this.age+=h;this.rot();
     let Fx=0,Fy=-m*GR,Fz=0,Tx=0,Ty=0,Tz=0;const uy=R[4],add=(fx,fy,fz,x,y,z)=>{Fx+=fx;Fy+=fy;Fz+=fz;Tx+=y*fz-z*fy;Ty+=z*fx-x*fz;Tz+=x*fy-y*fx};
-    const S=surf(p[0],p[2]);let N=0,touch=0;
+    const S=surf(p[0],p[2]);let N=0,touch=0;this.loose=1-.18*sm(38,95,Math.hypot(this.wind[0],this.wind[2])); // blown dirt and water under the tyres
     // wind, felt separately by each quarter of the body, so gusts twist it and its own movement damps it
     let ax=0,ay=0,az=0;const on=power()>0,W=this.wind;W[0]=W[1]=W[2]=0;let pe=0;
     for(let i=0;i<4;i++){const lx=(i<2?1:-1)*this.w*.5,lz=(i%2?-1:1)*this.l*.5,ly=this.h*.52+lift-C[1],Lz=lz-C[2],x=R[0]*lx+R[1]*ly+R[2]*Lz,y=R[3]*lx+R[4]*ly+R[5]*Lz,z=R[6]*lx+R[7]*ly+R[8]*Lz;
@@ -1249,18 +1261,20 @@ class Rig{
         fy=Q*this.Aplan*1.1*vv*hit*wt+.5*RHO*vh/4*this.Aplan*(c.ClF+(c.ClS-c.ClF)*sd)*(.45+.55*gap)*wt;
       const X=R[0]*fx+R[1]*fy+R[2]*fz,Y=R[3]*fx+R[4]*fy+R[5]*fz,Z=R[6]*fx+R[7]*fy+R[8]*fz;add(X,Y,Z,x,y,z);ax+=X;ay+=Y;az+=Z}
     // the pressure drop: air trapped under a sealed skirt pushes up until it leaks out, and air in the cabin pushes on the glass
-    {const seal=e>.95&&uy>.97&&!c.bags?1:0;this.pu+=(pe-this.pu)*Math.min(1,h/(seal?.22:.02));const f=(this.pu-pe)*this.Aplan*.7*seal;if(f>0){add(0,f,0,0,0,0);ay+=f}this.pi+=(pe-this.pi)*Math.min(1,h/(d.win>.9?.05:.9));const dp=Math.abs(this.pi-pe)/(2600*c.glass);if(dp>1&&this.age>2)d.win=Math.min(1,d.win+(dp-1)*h*.5)}
+    {const seal=e>.95&&uy>.97&&!c.bags&&!c.front?1:0;this.pu+=(pe-this.pu)*Math.min(1,h/(seal?.22:.02));const f=(this.pu-pe)*this.Aplan*.7*seal;if(f>0){add(0,f,0,0,0,0);ay+=f}this.pi+=(pe-this.pi)*Math.min(1,h/(d.win>.9?.05:.9));const dp=Math.abs(this.pi-pe)/(2600*c.glass);if(dp>1&&this.age>2)d.win=Math.min(1,d.win+(dp-1)*h*.5)}
+    // eddies shed by the flat sides buffet it several times a second, harder with the square of the wind
+    if(c.buf){const X=W[0]-v[0],Z=W[2]-v[2],A=this.age,Q=.5*RHO*Math.hypot(X,Z)*this.Aside*c.buf,b=.4*Math.sin(A*23.7)+.35*Math.sin(A*41.3+1.3*Math.sin(A*3.1))+.25*Math.sin(A*67.9+2*Math.sin(A*5.3));add(Q*X*b,Q*Math.hypot(X,Z)*.35*Math.sin(A*37.1+Math.sin(A*2.3)),Q*Z*b,0,this.h*.3,this.l*.25*Math.sin(A*1.7))}
     this.aero[0]=ax;this.aero[1]=ay;this.aero[2]=az;
     // four wheels: spring, damper, anti-roll bar, bump stop, and a tyre that grips like a brush
-    const soft=c.bags?1:1-.93*sm(.88,1,e),gasOK=e<.05,x=this.cx,sp=this.speed,tip=uy>.35,old=[x[0],x[1],x[2],x[3]],hold=!this.gas&&Math.abs(sp)<.7;
-    for(let i=0;i<4;i++){const[wx,wz]=this.wheelsAt[i],wr=this.wr-.06*d.tyre[i],ly=this.wr-C[1],Lz=wz-C[2];let rx=R[0]*wx+R[1]*ly+R[2]*Lz,ry=R[3]*wx+R[4]*ly+R[5]*Lz,rz=R[6]*wx+R[7]*ly+R[8]*Lz;
+    const soft=c.bags||c.front?1:1-.93*sm(.88,1,e),gasOK=e<.05,x=this.cx,sp=this.speed,tip=uy>.35,old=[x[0],x[1],x[2],x[3]],hold=!this.gas&&Math.abs(sp)<.7;
+    for(let i=0;i<4;i++){const[wx,wz]=this.wheelsAt[i],wr=this.wr-.06*d.tyre[i],ly=this.wr-C[1]+(i<2?hub:0),Lz=wz-C[2];let rx=R[0]*wx+R[1]*ly+R[2]*Lz,ry=R[3]*wx+R[4]*ly+R[5]*Lz,rz=R[6]*wx+R[7]*ly+R[8]*Lz;
       const cmp=tip?wr-(p[1]+ry-bump(p[0]+rx,p[2]+rz))/uy:-9;if(cmp<-.13){x[i]+=(-.13-x[i])*Math.min(1,h*14);this.Nw[i]=this.sl[i]=this.sf[i]=0;continue}
       x[i]=cmp;const pvx=v[0]+w[1]*rz-w[2]*ry,pvy=v[1]+w[2]*rx-w[0]*rz,pvz=v[2]+w[0]*ry-w[1]*rx,xd=-(pvx*R[1]+pvy*R[4]+pvz*R[7]),bad=1-.45*d.sus[i];
       let n=(this.Fs[i]+this.K*cmp*bad+this.K*.5*(cmp-Math.max(-.13,old[i^1])))*soft+this.D*bad*xd*(xd<0?1.15:.85);if(cmp>.11)n+=this.K*9*(cmp-.11);n=clamp(n,0,m*GR*9);
       if(cmp>.13&&xd>2.6&&this.age>2){const s=(xd-2.6)/7/c.tough;d.sus[i]=Math.min(1,d.sus[i]+s*h*40);if(xd>4)d.tyre[i]=Math.min(1,d.tyre[i]+s*h*50)}
       this.Nw[i]=n;N+=n;if(n>0)touch++;
       const k=wr-cmp;rx-=R[1]*k;ry-=R[4]*k;rz-=R[7]*k;const st=i<2?this.steer*(1-.5*d.steer)+d.steer*.05:0,sn=Math.sin(st),cs=Math.cos(st);let fx=R[0]*sn+R[2]*cs,fz=R[6]*sn+R[8]*cs;const L=Math.hypot(fx,fz)||1;fx/=L;fz/=L;
-      const cvx=v[0]+w[1]*rz-w[2]*ry,cvz=v[2]+w[0]*ry-w[1]*rx,vf=cvx*fx+cvz*fz,vl=cvx*fz-cvz*fx,kt=m*(i>1?86:74),mu=S.t*(1-.35*d.tyre[i])*(this.hand&&i>1&&Math.abs(vf)>2?.62:1),lim=mu*n;
+      const cvx=v[0]+w[1]*rz-w[2]*ry,cvz=v[2]+w[0]*ry-w[1]*rx,vf=cvx*fx+cvz*fz,vl=cvx*fz-cvz*fx,kt=m*(i>1?c.dual?112:86:74),mu=S.t*this.loose*(1-.35*d.tyre[i])*(this.hand&&i>1&&Math.abs(vf)>2?.62:1),lim=mu*n;
       this.sl[i]+=(vl-Math.abs(vf)*this.sl[i]/.4)*h;let fl=-kt*this.sl[i]-m*4*vl,ff=0;
       const top=(S.t<.7?this.tr.offTop:this.tr.top),a=this.acmd*(1-.5*d.frame);
       if(hold||this.hand&&i>1&&Math.abs(vf)<.5||this.brk&&!this.rev&&Math.abs(vf)<.5){this.sf[i]+=vf*h;ff=-kt*this.sf[i]-m*4*vf}else{this.sf[i]=0;ff=m*a/4-Math.sign(vf)*Math.min(1,Math.abs(vf)*3)*(m*(S.t<.7?.8:.28)/4+(this.brk&&!this.rev?this.brk*m*11/4:0)+(this.hand&&i>1?m*6/2:0)+(gasOK?0:m*(3+15*e*e)/4*.3))}
@@ -1276,14 +1290,16 @@ class Rig{
       N+=n;touch++;add(fx,n,fz,rx,ry,rz)}
     // anchors: each is a stiff link to one spot in the soil that drags, wears and can tear out
     for(let i=0;i<4;i++){const A=this.anc[i];A.dep=this.kit?clamp((this.spk-.06-i*.23)/.1,0,1):0;A.load=0;if(A.off){if(this.spk<=0&&A.dmg<1)A.off=false;continue}if(A.dep<.98){A.on=false;continue}
-      const lx=A.x,ly=.05+lift-C[1],lz=A.z-C[2],rx=R[0]*lx+R[1]*ly+R[2]*lz,ry=R[3]*lx+R[4]*ly+R[5]*lz,rz=R[6]*lx+R[7]*ly+R[8]*lz,X=p[0]+rx,Y=p[1]+ry,Z=p[2]+rz;
-      if(!A.on){if(Y>.15||Math.hypot(v[0],v[2])>1.2)continue;A.on=true;A.gx=X;A.gy=Y;A.gz=Z}
+      const lx=A.x,ly=(c.front?A.on?A.ly:A.ly=this.under(A.x,A.z):.05)+lift-C[1],lz=A.z-C[2],rx=R[0]*lx+R[1]*ly+R[2]*lz,ry=R[3]*lx+R[4]*ly+R[5]*lz,rz=R[6]*lx+R[7]*ly+R[8]*lz,X=p[0]+rx,Y=p[1]+ry,Z=p[2]+rz;
+      if(!A.on){if(Y>.15||c.front&&(A.ly<-.5||this.age<.9)||Math.hypot(v[0],v[2])>1.2)continue;A.on=true;A.gx=X;A.gy=Y;A.gz=Z}
       const str=S.s*(1-.55*A.dmg),ch=c.anc.h*str,cv=c.anc.v*str,kh=c.anc.h/.03,vx=v[0]+w[1]*rz-w[2]*ry,vy=v[1]+w[2]*rx-w[0]*rz,vz=v[2]+w[0]*ry-w[1]*rx;let dx=X-A.gx,dy=Math.max(0,Y-A.gy),dz=Z-A.gz,f=Math.hypot(dx,dz)*kh,slip=0;
       if(f>ch){slip=(f-ch)/kh;const k=slip/(Math.hypot(dx,dz)||1);A.gx+=dx*k;A.gz+=dz*k;dx-=dx*k;dz-=dz*k;f=ch}let g=dy*kh;if(g>cv){const q=(g-cv)/kh;slip+=q*1.5;A.gy+=q;dy-=q;g=cv}
       A.cap=Math.hypot(ch,cv);A.load=Math.max(f/ch,g/cv);if(this.age>2){A.dmg+=slip*1.1+Math.max(0,A.load-.75)*h*.12}
       const q=m*1.5;add(-dx*kh-q*vx,-g-(dy>0?q*Math.max(0,vy):0),-dz*kh-q*vz,rx,ry,rz);if(A.dmg>=1||A.gy>.45){A.dmg=1;A.off=true;A.on=false;A.load=0;d.frame=Math.min(1,d.frame+.05);this.broke=i+1}}
     // move
     this.acc[0]=Fx/m;this.acc[1]=Fy/m;this.acc[2]=Fz/m;for(let i=0;i<3;i++){v[i]+=this.acc[i]*h;p[i]+=v[i]*h}
+    // the cab on its rubber mounts, and the driver's head, lag behind what the truck does
+    for(let i=0;i<3;i++){const a=clamp(R[i]*this.acc[0]+R[3+i]*this.acc[1]+R[6+i]*this.acc[2],-60,60);this.al[i]+=(a-this.al[i])*.12;this.cabv[i]+=(-a-1936*this.cab[i]-8*this.cabv[i])*h;this.cab[i]=clamp(this.cab[i]+this.cabv[i]*h,-.02,.02);this.headv[i]+=(-a-170*this.head[i]-9*this.headv[i])*h;this.head[i]=clamp(this.head[i]+this.headv[i]*h,-.1,.1)}
     const I=this.inv,b0=R[0]*w[0]+R[3]*w[1]+R[6]*w[2],b1=R[1]*w[0]+R[4]*w[1]+R[7]*w[2],b2=R[2]*w[0]+R[5]*w[1]+R[8]*w[2],t0=R[0]*Tx+R[3]*Ty+R[6]*Tz,t1=R[1]*Tx+R[4]*Ty+R[7]*Tz,t2=R[2]*Tx+R[5]*Ty+R[8]*Tz,i0=1/I[0],i1=1/I[1],i2=1/I[2];
     const n0=b0+(t0-(i2-i1)*b1*b2)*I[0]*h,n1=b1+(t1-(i0-i2)*b2*b0)*I[1]*h,n2=b2+(t2-(i1-i0)*b0*b1)*I[2]*h;w[0]=R[0]*n0+R[1]*n1+R[2]*n2;w[1]=R[3]*n0+R[4]*n1+R[5]*n2;w[2]=R[6]*n0+R[7]*n1+R[8]*n2;const W2=Math.hypot(...w);if(W2>14)for(let i=0;i<3;i++)w[i]*=14/W2;
     const q=this.q,[a,b,c2,d2]=q,k=h/2;q[0]+=k*(w[0]*d2+w[1]*c2-w[2]*b);q[1]+=k*(w[1]*d2+w[2]*a-w[0]*c2);q[2]+=k*(w[2]*d2+w[0]*b-w[1]*a);q[3]+=k*(-w[0]*a-w[1]*b-w[2]*c2);const Lq=1/Math.hypot(...q);for(let i=0;i<4;i++)q[i]*=Lq;
@@ -1386,8 +1402,8 @@ for(const t of trucks){const c=VEH[t.name];if(c.own)continue;t.stakes=[];t.kitG=
   m(new THREE.BoxGeometry(.16,.1,.16),kitM,t.kitG,x-s*.07,.46);m(new THREE.CylinderGeometry(.05,.05,.34,12),kitM,t.kitG,x,.46);const g=new THREE.Group();t.kitG.add(g);t.stakes.push(g);m(new THREE.CylinderGeometry(.027,.027,.9,10),stakeM,g,x,.68);m(new THREE.ConeGeometry(.027,.12,10),stakeM,g,x,.17).rotation.x=Math.PI;m(new THREE.CylinderGeometry(.05,.05,.03,12),kitM,g,x,1.13)}}
 const mounds=[0,1,2,3].map(()=>{const m=new THREE.Mesh(new THREE.ConeGeometry(.2,.09,9),new THREE.MeshStandardMaterial({color:0x4a3c2a,roughness:1}));m.visible=false;m.receiveShadow=true;scene.add(m);return m});
 function pose(t,r,a=1){ // put a model where its physics body is, between the last two steps
-  const c=r.C;_qa.set(...r.q0).slerp(_qb.set(...r.q),a);_v.set(...c).applyQuaternion(_qa);t.root.quaternion.copy(_qa);t.root.position.set(lerp(r.p0[0],r.p[0],a)-_v.x,lerp(r.p0[1],r.p[1],a)-_v.y,lerp(r.p0[2],r.p[2],a)-_v.z);t.body.rotation.set(0,0,0);t.setDrop(r.e);
-  sus(t,r.cx);if(r.kit){if(t.stakes)t.stakes.forEach((g,i)=>{const A=r.anc[i];g.position.y=-.62*A.dep;g.visible=!A.off});else{t.setSpikes(r.spk);t.spikes.forEach((g,i)=>g.visible=!r.anc[i].off)}}if(t.kitG)t.kitG.visible=r.kit;
+  const c=r.C;_qa.set(...r.q0).slerp(_qb.set(...r.q),a);_v.set(...c).applyQuaternion(_qa);t.root.quaternion.copy(_qa);t.root.position.set(lerp(r.p0[0],r.p[0],a)-_v.x,lerp(r.p0[1],r.p[1],a)-_v.y,lerp(r.p0[2],r.p[2],a)-_v.z);t.body.rotation.set(0,0,0);if(r.c.front){t.setDrop(0);t.body.position.x=r.cab[0];t.body.position.z=r.cab[2];t.body.position.y+=r.cab[1]}else t.setDrop(r.e);
+  sus(t,r.hub?r.cx.map((x,i)=>x+(i<2?r.hub:0)):r.cx);if(r.kit){if(t.stakes)t.stakes.forEach((g,i)=>{const A=r.anc[i];g.position.y=-.62*A.dep;g.visible=!A.off});else{if(r.c.front)t.setSpikes(r.spk,r.anc.map(A=>r.under(A.x*.95,A.z)),r.anc.map(A=>A.off),clamp(r.al[1]*.02+r.wv[2]*.15,-.3,.3));else{t.setSpikes(r.spk);t.spikes.forEach((g,i)=>g.visible=!r.anc[i].off)}}}if(t.kitG)t.kitG.visible=r.kit;
   const u=clamp((r.up-.9)*10,0,1),y=r.height;t.blob.visible=u>0&&y<2.5;t.blob.material.opacity=u*clamp(1-y*.5,0,1);
   mounds.forEach((m,i)=>{const A=r.anc[i];m.visible=A.on||A.off&&A.gx!==0;if(m.visible)m.position.set(A.gx,.03,A.gz)})}
 function sus(t,x){t.wheels.forEach((w,i)=>{const g=w.parent;g.userData.y??=g.position.y;g.position.y=g.userData.y+x[i]})}
@@ -1399,7 +1415,7 @@ const crackT=canvasTex(512,512,(g,w,h)=>{g.fillStyle='#8fa0a8';g.globalAlpha=.16
 const crackM=new THREE.MeshStandardMaterial({map:crackT,transparent:true,roughness:.2,side:2,depthWrite:false}),isGlass=m=>m.transparent&&!m.map&&m.opacity>.19&&m.opacity!==.5;
 // scrapes: bare-metal streaks laid on the panel that took the hit
 const SC=48,scrape=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),new THREE.MeshStandardMaterial({transparent:true,depthWrite:false,roughness:.5,metalness:.3,polygonOffset:true,polygonOffsetFactor:-3,map:canvasTex(256,128,(g,w,h)=>{for(let i=0;i<60;i++){const y=h/2+(Math.random()-.5)*h*.8*Math.random(),l=30+Math.random()*190,x=Math.random()*(w-l);g.strokeStyle=`rgba(${Math.random()<.7?'196,198,200':'40,36,32'},${.25+Math.random()*.6})`;g.lineWidth=.7+Math.random()*2.6;g.beginPath();g.moveTo(x,y);g.lineTo(x+l,y+(Math.random()-.5)*8);g.stroke()}})}),SC);scrape.count=0;scrape.frustumCulled=false;let scN=0;
-function heal(t){for(const o of meshes(t)){const u=o.userData;if(u.bent){o.geometry.attributes.position.array.set(u.p0);o.geometry.attributes.normal.array.set(u.n0);o.geometry.attributes.position.needsUpdate=o.geometry.attributes.normal.needsUpdate=true;u.bent=false}if(u.glass){o.material=u.glass;u.glass=null}o.visible=true}
+function heal(t){if(t.dirt){t.dirt.value=0;stars.count=stN=0;t.body.position.x=t.body.position.z=0;LF.arm=[0,0,0,0];for(const o of t.loose){o.d=o.L?[0,-1,0]:[0,0,0];o.v=[0,0,0];o.g.quaternion.identity();o.g.position.set(...o.p)}}for(const o of meshes(t)){const u=o.userData;if(u.bent){o.geometry.attributes.position.array.set(u.p0);o.geometry.attributes.normal.array.set(u.n0);o.geometry.attributes.position.needsUpdate=o.geometry.attributes.normal.needsUpdate=true;u.bent=false}if(u.glass){o.material=u.glass;u.glass=null}o.visible=true}
   t.gone=[];t.crack=0;if(t.prop)(t.propG||t.prop).visible=true;if(t.spikes)t.spikes.forEach(g=>g.visible=true);sus(t,[0,0,0,0]);if(t.kitG)t.kitG.visible=false;scN=scrape.count=0;mounds.forEach(m=>m.visible=false);for(const c of chunks)scene.remove(c.o),c.o.geometry.dispose();chunks.length=0}
 function dent(t,H){ // find the panel that was hit, then push its corners in
   _n.set(...H.n).normalize();const a=_n.x,b=_n.y,c=_n.z,p=V(0,0,0);let best=1e9,fn=null;
@@ -1417,7 +1433,7 @@ function tear(t,r,i){const b=PARTS[t.name][i];(t.gone||=[]);if(t.gone[i])return;
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));g.computeBoundingBox();const c=g.boundingBox.getCenter(V(0,0,0));g.translate(-c.x,-c.y,-c.z);const o=new THREE.Mesh(g,mat.map?stakeM:mat);o.castShadow=true;t.body.updateWorldMatrix(true,false);c.applyMatrix4(t.body.matrixWorld);scene.add(o);o.quaternion.copy(t.root.quaternion);
   chunks.push({o,x:c.x,y:c.y,z:c.z,vx:r.v[0],vy:r.v[1]+1.5,vz:r.v[2],m:9,A:.35,r:.2,a:V(Math.random()-.5,Math.random()-.5,Math.random()-.5).normalize(),w:5});if(chunks.length>8){const q=chunks.shift();scene.remove(q.o);q.o.geometry.dispose()}thud(.5,210)}
 let dentT=0;
-function showDamage(t,r,dt){dentT-=dt;if(r.hits.length&&dentT<=0){const H=r.hits.sort((a,b)=>b.s-a.s)[0];r.hits.length=0;dentT=.14;if(H.s>.012)dent(t,H);S.shake=Math.max(S.shake,Math.min(2.6,H.s*9));thud(Math.min(1,.25+H.s*2),H.s>.12?58:130);if(H.s>.05)noiseSwell(2400,420,Math.min(.5,H.s*2),.28)
+function showDamage(t,r,dt){dentT-=dt;if(r.hits.length&&dentT<=0){const H=r.hits.sort((a,b)=>b.s-a.s)[0];r.hits.length=0;dentT=.14;if(H.s>.012&&!(t.claws&&starGlass(t,H)))dent(t,H);if(t.claws){const k=Math.min(1,.18+H.s*3);metal(H.s>.12?88:H.s>.03?170:340,k,.25+k*.8);LF.creak=Math.min(LF.creak,0);if(H.s>.1)creak(k)}S.shake=Math.max(S.shake,Math.min(2.6,H.s*9));thud(Math.min(1,.25+H.s*2),H.s>.12?58:130);if(H.s>.05)noiseSwell(2400,420,Math.min(.5,H.s*2),.28)
     PARTS[t.name].forEach((b,i)=>{if(H.s>.035&&!t.gone?.[i]&&Math.hypot(clamp(H.x,b[0],b[3])-H.x,clamp(H.y,b[1],b[4])-H.y,clamp(H.z,b[2],b[5])-H.z)<.75)tear(t,r,i)})}
   const d=r.dmg;PARTS[t.name].forEach((b,i)=>{if(d.ext>.45+i*.16)tear(t,r,i)});const k=d.win>=.95?2:d.win>.3?1:0;if(k!==(t.crack||0)){for(const o of meshes(t))if(o.userData.glass||isGlass(o.material)){const u=o.userData;if(!u.glass){const P=o.geometry.attributes.position.array,N=o.geometry.attributes.normal.array,U=new Float32Array(P.length/3*2);for(let i=0;i<P.length/3;i++){const X=Math.abs(N[i*3])>.6;U[i*2]=(X?P[i*3+2]:P[i*3])*1.1;U[i*2+1]=P[i*3+1]*1.1}o.geometry.setAttribute('uv',new THREE.BufferAttribute(U,2));u.glass=o.material;o.material=crackM}o.visible=k<2}
     t.crack=k;if(k===1)noiseSwell(5200,3000,.35,.25);else{noiseSwell(6500,2500,.6,.6);say('Windows blown out')}}}
@@ -1435,7 +1451,7 @@ function debris(dt){
       o.age+=dt;blowBit(o,D.m,D.A,D.r,dt);if(P&&!CMP&&D.m>1&&o.hit<0&&far<7)strikeCar(o,D)})
     let n=0;for(const o of D.o){if(!o.on)continue;_m.compose(_p.set(o.x,o.y,o.z),_q.setFromAxisAngle(o.a,o.t),_1);D.i.setMatrixAt(n++,_m)}D.i.count=n;D.i.instanceMatrix.needsUpdate=true}
   for(const c of chunks){blowBit(c,c.m,c.A,c.r,dt);c.o.position.set(c.x,c.y,c.z);c.o.quaternion.setFromAxisAngle(c.a,c.t)}}
-function strikeCar(o,D){const r=P,R=r.R,dx=o.x-r.p[0],dy=o.y-r.p[1],dz=o.z-r.p[2],x=R[0]*dx+R[3]*dy+R[6]*dz,y=R[1]*dx+R[4]*dy+R[7]*dz+r.C[1]-r.ride*(1-r.e),z=R[2]*dx+R[5]*dy+R[8]*dz+r.C[2],a=D.r*.5,X=r.w+a-Math.abs(x),Y=y>r.h*.5?r.h+a-y:y+a,Z=r.l+a-Math.abs(z);if(X<0||Y<0||Z<0)return;
+function strikeCar(o,D){const r=P,R=r.R,dx=o.x-r.p[0],dy=o.y-r.p[1],dz=o.z-r.p[2],x=R[0]*dx+R[3]*dy+R[6]*dz,y=R[1]*dx+R[4]*dy+R[7]*dz+r.C[1]-r.lift,z=R[2]*dx+R[5]*dy+R[8]*dz+r.C[2],a=D.r*.5,X=r.w+a-Math.abs(x),Y=y>r.h*.5?r.h+a-y:y+a,Z=r.l+a-Math.abs(z);if(X<0||Y<0||Z<0)return;
   let nx=0,ny=0,nz=0;if(X<Y&&X<Z)nx=Math.sign(x);else if(Y<Z)ny=y>r.h*.5?1:-1;else nz=Math.sign(z);const wx=R[0]*nx+R[1]*ny+R[2]*nz,wy=R[3]*nx+R[4]*ny+R[5]*nz,wz=R[6]*nx+R[7]*ny+R[8]*nz,vn=(o.vx-r.v[0])*wx+(o.vy-r.v[1])*wy+(o.vz-r.v[2])*wz;if(vn>0)return;o.hit=.35;
   const J=-vn*1.35*D.m;r.kick(o.x,o.y,o.z,-wx*J,-wy*J,-wz*J);o.vx-=wx*vn*1.35;o.vy-=wy*vn*1.35-1;o.vz-=wz*vn*1.35;r.hurt(clamp(x,-r.w,r.w),clamp(y,.05,r.h),clamp(z,-r.l,r.l),[-nx,-ny,-nz],.5*D.m*vn*vn/42000);S.hitN=(S.hitN||0)+1}
 
@@ -1453,11 +1469,11 @@ function drive(dt){
   }else{P.control(gas,brk,hand,S.steer);P.skid=0;acc240+=dt;let n=0;while(acc240>=STEP&&n++<16){acc240-=STEP;P.p0=[...P.p];P.q0=[...P.q];P.step(STEP)}if(n>16)acc240=0}
   S.acc=P.acc;const R=P.R;S.x=S.px=P.p[0]-R[2]*P.C[2];S.z=S.pz=P.p[2]-R[8]*P.C[2];S.y=Math.max(0,P.p[1]-P.C[1]);if(P.up>.2)S.yaw=P.yaw;S.vx=P.v[0];S.vz=P.v[2];S.spd=P.speed;S.air=P.age<1.4&&!P.touch&&S.y>.05||P.air;S.wind=Math.hypot(P.wind[0],P.wind[2]);
   if(wasAir&&!S.air&&vy0<-1.5){const v=Math.min(1,-vy0/9);thud(.4+.6*v,62);for(let i=0;i<34;i++){const q=i/34*TAU;puff(S.x+Math.cos(q)*2.2,.2,S.z+Math.sin(q)*3.6,{x:Math.cos(q)*3.5,z:Math.sin(q)*3.5},2.2,.4*v)}}
-  if(S.wasDown<.99&&down>=.99&&!S.air){thud(truck.air?.55:1,48);for(let i=0;i<(truck.air?20:40);i++){const q=i/40*TAU;puff(S.x+Math.cos(q)*2,.12,S.z+Math.sin(q)*3.4,{x:Math.cos(q)*2.6,z:Math.sin(q)*2.6},1.7,.35)}}S.wasDown=down;
+  if(S.wasDown<.99&&down>=.99&&!S.air){thud(truck.air||truck.claws?.55:1,48);for(let i=0;i<(truck.claws?0:truck.air?20:40);i++){const q=i/40*TAU;puff(S.x+Math.cos(q)*2,.12,S.z+Math.sin(q)*3.4,{x:Math.cos(q)*2.6,z:Math.sin(q)*2.6},1.7,.35)}}S.wasDown=down;
   if(P.broke){say('Anchor '+P.broke+' torn out');thud(1,90);noiseSwell(3200,500,.6,.35);P.broke=0}
   pose(truck,P,acc240/STEP);if(truck.prop)truck.prop.rotation.z+=(3+sp*2.2+S.wind*1.5)*dt;const vf=P.speed;
   truck.wheels.forEach((w,i)=>w.rotation.x+=(hand&&Math.abs(vf)>1&&i>1?0:vf)*dt/truck.wr);for(const s of truck.steer)s.rotation.y=S.steer;
-  if(truck.lamps)truck.lamps(hand||brk&&vf>.3,vf<-.3||brk&&vf<=.3&&down<.05);showDamage(truck,P,dt);
+  if(truck.lamps)truck.lamps(hand||brk&&vf>.3,vf<-.3||brk&&vf<=.3&&down<.05);showDamage(truck,P,dt);tivLife(dt);
   const s=Math.sin(S.yaw),c=Math.cos(S.yaw);if(P.touch&&(sp>3||P.skid&&slow===false)){const r=(off?sp*1.1:0)*dt+(P.skid?16*dt:0);for(let n=Math.floor(r+Math.random());n-->0;){const q=Math.random()<.5?1:-1,bz=(Math.random()<.5?-1:.6)*P.l*.6;puff(S.x+c*q*1.1+s*bz,.25,S.z-s*q*1.1+c*bz,{x:S.vx*.25,z:S.vz*.25},off?1.6+sp*.03:1.1,off?.3:.2)}}
   // wind-blown dirt streaming past and out from under the body
   const w=S.wind;if(w>14&&S.y<4&&Math.random()<dt*Math.min(34,w*.7)){const a=Math.random()*TAU,d=Math.random()<.4?P.w:3+Math.random()*8;puff(S.x+Math.sin(a)*d,.25+Math.random()*2.4*w/60,S.z+Math.cos(a)*d,{x:P.wind[0]*.75,z:P.wind[2]*.75},1.3+w*.025,.1+w*.0026)}
@@ -1474,6 +1490,56 @@ function drive(dt){
 function shelter(){P.shelter=1;const w=S.wind;if(w<8)return;const ux=P.wind[0]/w,uz=P.wind[2]/w;for(const o of near){if(o.k!=='bale'||o.y>2)continue;const dx=S.x-o.x,dz=S.z-o.z,a=dx*ux+dz*uz,b=Math.abs(dx*uz-dz*ux);if(a>0&&a<9&&b<2)P.shelter=Math.min(P.shelter,1-.22*(1-a/9)*(1-b/2))}}
 function rightUp(){if(!S.flip)return;S.right=1;S.rQ=[...P.q];S.rY=P.p[1];S.rYaw=S.yaw;S.flip=false;ui()}
 function story(dt){if(power()<=0)return;const r=Math.hypot(S.x-TW.x,S.z-TW.z),c=core();if(P.air&&S.y>1)TW.bad=true;if(r<c*1.5){TW.inT+=dt;TW.peak=Math.max(TW.peak,S.wind)}else if(TW.inT>1&&r>c*2&&!TW.done){TW.done=true;say((TW.bad||P.up<.5?'Thrown! Peak wind ':'INTERCEPTED! Peak wind ')+Math.round(TW.peak*2.237)+' mph')}}
+// ── TIV 1 up close: dust that builds up, stars in the glass, loose things in the cab, and sounds that follow what the physics is doing
+// dirt is laid on in the paint shader, heaviest low down and in patches
+function dusty(mats,U){for(const m of mats){const gl=m.transparent;m.onBeforeCompile=s=>{s.uniforms.dirt=U;s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vDp;').replace('#include <begin_vertex>','#include <begin_vertex>\nvDp=position;');
+  s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vDp;uniform float dirt;float dAmt;float dh(vec3 p){return fract(sin(dot(p,vec3(12.99,78.23,37.72)))*43758.5);}float dn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);vec2 e=vec2(0,1);return mix(mix(mix(dh(i),dh(i+e.yxx),f.x),mix(dh(i+e.xyx),dh(i+e.yyx),f.x),f.y),mix(mix(dh(i+e.xxy),dh(i+e.yxy),f.x),mix(dh(i+e.xyy),dh(i+e.yyy),f.x),f.y),f.z);}')
+   .replace('#include <color_fragment>','#include <color_fragment>\n{float n=dn(vDp*vec3(3.,3.,1.6))*.6+dn(vDp*11.)*.4;dAmt=clamp(dirt*(.45+.75*(1.-smoothstep(.0,1.7,vDp.y)))*(.02+.95*n),0.,.62);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.20,.155,.105),dAmt);'+(gl?'diffuseColor.a=mix(diffuseColor.a,.8,dAmt*.6);':'')+'}')
+   .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,1.,dAmt);').replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nmetalnessFactor*=1.-dAmt;')};m.customProgramCacheKey=()=>'dusty'+gl;m.needsUpdate=true}}
+const STN=14,stars=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),new THREE.MeshStandardMaterial({transparent:true,depthWrite:false,roughness:.3,side:2,map:canvasTex(256,256,(g,w)=>{const c=w/2;g.lineCap='round';for(let i=0;i<19;i++){let a=i/19*TAU+Math.random()*.3,x=c,y=c;const L=5+Math.random()*9;g.beginPath();g.moveTo(x,y);for(let j=0;j<L;j++){a+=(Math.random()-.5)*.35;x+=Math.cos(a)*9;y+=Math.sin(a)*9;g.lineTo(x,y)}g.strokeStyle=`rgba(238,244,247,${.5+Math.random()*.5})`;g.lineWidth=.8+Math.random()*1.5;g.stroke()}for(const r of[13,27,44]){g.beginPath();for(let i=0;i<=19;i++){const a=i/19*TAU,q=r*(.75+Math.random()*.5);g[i?'lineTo':'moveTo'](c+Math.cos(a)*q,c+Math.sin(a)*q)}g.strokeStyle='rgba(235,242,246,.6)';g.stroke()}g.fillStyle='rgba(245,249,250,.9)';g.beginPath();g.arc(c,c,6,0,7);g.fill()})}),STN);stars.count=0;stars.frustumCulled=false;let stN=0;const rayC=new THREE.Raycaster();
+function starGlass(t,H){ // did it land on a window? then leave a star there instead of a dent
+  t.body.updateWorldMatrix(true,true);const n=V(...H.n).normalize(),o=V(H.x,H.y,H.z).addScaledVector(n,-1.4).applyMatrix4(t.body.matrixWorld);rayC.set(o,n.transformDirection(t.body.matrixWorld));rayC.far=3;const h=rayC.intersectObjects(meshes(t).filter(m=>m.visible),false)[0];if(!h||!(h.object.userData.glass||isGlass(h.object.material)))return false;
+  if(stars.parent!==t.body)t.body.add(stars);const f=h.face.normal.clone(),p=t.body.worldToLocal(h.point.clone()),s=.22+Math.min(.4,H.s*2.2);if(f.dot(V(...H.n))>0)f.negate();_qa.setFromUnitVectors(V(0,0,1),f);_m.compose(p.addScaledVector(f,.006),_qa,V(s,s,1));stars.setMatrixAt(stN++%STN,_m);stars.count=Math.min(STN,stN);stars.instanceMatrix.needsUpdate=true;glassHit(Math.min(1,.3+H.s*4));return true}
+
+// ── one-shot sounds. `amt` is always something measured from the physics
+const cabV=()=>S.cam===2?1:.6;
+function metal(f,v,d){if(!snd||v<.01)return;const t=AC.currentTime,o=AC.createGain();o.gain.value=v*cabV();o.connect(snd.g);[1,1.47,2.09,2.56,3.91].forEach((k,i)=>{const s=AC.createOscillator(),q=AC.createGain(),l=d/(1+i*.55);s.frequency.value=f*k*(.98+Math.random()*.04);q.gain.setValueAtTime(.34/(1+i*.5),t);q.gain.exponentialRampToValueAtTime(.0008,t+l);s.connect(q);q.connect(o);s.start(t);s.stop(t+l)});noiseSwell(Math.min(9000,f*9),Math.min(5000,f*4),v*.5*cabV(),.07)}
+function glassHit(v){if(!snd)return;noiseSwell(5600,3600,v*.5,.12);for(let i=0;i<4;i++)setTimeout(()=>metal(1900+Math.random()*1700,v*.1,.09),i*26+Math.random()*20)}
+const pebble=v=>{if(Math.random()<.25)metal(1500+Math.random()*900,v*.16,.05);else noiseSwell(3200+Math.random()*2200,1700,v*.3*cabV(),.05)};
+const rattle=v=>{if(!snd)return;const n=2+Math.floor(v*4);for(let i=0;i<n;i++)setTimeout(()=>noiseSwell(2100+Math.random()*1500,1400,Math.min(.22,v*.22)*(S.cam===2?1:.25),.035),i*(34+Math.random()*30))};
+function creak(v){if(!snd)return; // steel under load sticks and slips: a slow run of clicks through a ringing panel
+  const t=AC.currentTime,d=.35+Math.random()*.9,s=AC.createOscillator(),f=52+Math.random()*60,F=AC.createBiquadFilter(),F2=AC.createBiquadFilter(),q=AC.createGain();s.type='sawtooth';s.frequency.setValueAtTime(f,t);s.frequency.linearRampToValueAtTime(f*(1.1+Math.random()*.7),t+d*.6);s.frequency.linearRampToValueAtTime(f*.8,t+d);F.type=F2.type='bandpass';F.frequency.value=330+Math.random()*420;F.Q.value=9;F2.frequency.value=900+Math.random()*700;F2.Q.value=7;q.gain.setValueAtTime(.0001,t);q.gain.exponentialRampToValueAtTime(Math.min(.9,v)*cabV(),t+d*.35);q.gain.exponentialRampToValueAtTime(.0008,t+d);s.connect(F);s.connect(F2);F.connect(q);F2.connect(q);q.connect(snd.g);s.start(t);s.stop(t+d+.02)}
+// ── sounds that run all the time and follow the truck
+function tivGraph(){const A=AC,G=()=>{const q=A.createGain();q.gain.value=0;q.connect(snd.g);return q},nz=(f,Q,t='bandpass')=>{const s=A.createBufferSource(),F=A.createBiquadFilter(),q=G();s.buffer=snd.b;s.loop=true;F.type=t;F.frequency.value=f;F.Q.value=Q;s.connect(F);F.connect(q);s.start();return q};
+  const pump=G(),pf=A.createBiquadFilter(),o=[1,2.01,3.98].map((k,i)=>{const s=A.createOscillator(),q=A.createGain();s.type=i?'triangle':'sawtooth';s.frequency.value=92*k;q.gain.value=[.5,.35,.12][i];s.connect(q);q.connect(pf);s.start();return s});pf.type='lowpass';pf.frequency.value=620;pf.connect(pump);
+  return{pump,o,flow:nz(1900,1.6),panelA:nz(215,5),panelB:nz(430,7),hum:nz(85,.7,'lowpass'),scrub:nz(820,1.3)}}
+const LF={str:0,slow:0,cx:[0,0,0,0],creak:0,sus:0,rat:0,peb:0,arm:[0,0,0,0]};
+function tivLife(dt){ // called once a frame after the physics
+  const r=P,t=truck;if(!t.claws||!r)return;const w=S.wind,W=w/89,near=S.y<3;
+  // dust: blown on by the storm, thrown up by driving on dirt
+  const off=surf(S.x,S.z).t<.7,sp=Math.abs(S.spd);t.dirt.value=Math.min(1,t.dirt.value+dt*((near?.035*W*W*(power()>0?1:0):0)+(off&&r.touch?sp*.0009:0)));
+  // loose things in the cab feel gravity minus the truck's own acceleration
+  const R=r.R,a=r.al,gx=-GR*R[3]-a[0],gy=-GR*R[4]-a[1],gz=-GR*R[5]-a[2];let hit=0;
+  for(const o of t.loose){const n=Math.max(1,Math.ceil(dt*120)),h=dt/n;for(let k=0;k<n;k++){const d=o.d,v=o.v;
+    if(o.L){const gd=gx*d[0]+gy*d[1]+gz*d[2],g=[gx,gy,gz];for(let i=0;i<3;i++)v[i]+=((g[i]-gd*d[i])/o.L-v[i]*1.1)*h;for(let i=0;i<3;i++)d[i]+=v[i]*h;const l=Math.hypot(...d)||1;for(let i=0;i<3;i++)d[i]/=l;const vd=v[0]*d[0]+v[1]*d[1]+v[2]*d[2];for(let i=0;i<3;i++)v[i]-=vd*d[i];
+      if(d[1]>-.25){const q=Math.hypot(...v);if(q>1.5)hit=Math.max(hit,q*.1);d[1]=-.25;for(let i=0;i<3;i++)v[i]*=-.35}}
+    else{const F=Math.max(0,-gy)*o.f;for(const[i,g]of[[0,gx],[2,gz]]){let q=g;if(Math.abs(v[i])<.02&&Math.abs(g)<F){v[i]=0;q=0}else{const b=Math.sign(v[i]||g)*F;q=g-b;if(v[i]&&Math.sign(v[i]+q*h)!==Math.sign(v[i])&&Math.abs(g)<F){v[i]=0;q=0}}v[i]+=q*h;d[i]+=v[i]*h;const m=o.r[i?1:0];if(Math.abs(d[i])>m){d[i]=Math.sign(d[i])*m;if(Math.abs(v[i])>.12)hit=Math.max(hit,Math.abs(v[i]));v[i]*=-.3}}
+      v[1]+=gy*h;d[1]+=v[1]*h;if(d[1]<0){d[1]=0;if(v[1]<-.3)hit=Math.max(hit,-v[1]*.6);v[1]*=-.25}if(d[1]>.14){d[1]=.14;v[1]*=-.3}}}
+    if(o.L)o.g.quaternion.setFromUnitVectors(_n.set(0,-1,0),_v.set(...o.d));else{o.g.position.set(o.p[0]+o.d[0],o.p[1]+o.d[1],o.p[2]+o.d[2]);o.g.rotation.set(clamp(-o.v[2]*.25,-.3,.3)*o.tip,o.d[0]*3,clamp(o.v[0]*.25,-.3,.3)*o.tip)}}
+  t.radio.rotation.x=r.cab[2]*6;
+  // what the sounds listen to: load in the frame, how fast it is changing, springs, cab shake
+  const load=Math.hypot(...r.aero)/(r.c.m*GR),anc=Math.max(...r.anc.map(A=>A.load)),str=load+anc*.6;LF.slow+=(str-LF.slow)*Math.min(1,dt*1.2);const ch=Math.abs(str-LF.slow);let sv=0;for(let i=0;i<4;i++){sv=Math.max(sv,Math.abs(r.cx[i]-LF.cx[i])/Math.max(dt,.004));LF.cx[i]=r.cx[i]}LF.str=str;LF.chg=ch;LF.sv=sv;LF.shake=Math.hypot(...r.cabv);
+  for(const k of['creak','sus','rat','peb'])LF[k]-=dt;
+  if(LF.creak<0&&Math.random()<dt*(ch*5+Math.max(0,str-.35)*1.6)){creak(.16+Math.min(.7,ch*1.1+str*.18));LF.creak=.22}
+  if(LF.sus<0&&sv>.16){noiseSwell(520+sv*300,240,Math.min(.4,sv*.28),.16);if(sv>.7)metal(120,Math.min(.5,sv*.22),.25);LF.sus=.2}
+  if(LF.rat<0&&(hit>.12||LF.shake>.035)){rattle(Math.min(1,hit*.9+LF.shake*3));LF.rat=.16}
+  if(LF.peb<0&&w>24&&near&&power()>.1&&Math.random()<dt*(w-22)*.16){pebble(.15+Math.min(.6,w/150)*Math.random());LF.peb=.03}
+  for(let i=0;i<4;i++){const A=r.anc[i],q=A.off?3:A.on?2:A.dep>0?1:0,o=LF.arm[i];if(q!==o){if(q===2){metal(96+i*7,.55,.7);thud(.7,52)}if(q===3)metal(74,.95,1.3);if(q===0&&o===1)metal(210,.35,.35);LF.arm[i]=q}}
+}
+function tivSound(t,on){if(!snd)return;const use=on&&truck.claws&&S.mode==='drive'&&P;if(!snd.tiv){if(!use)return;snd.tiv=tivGraph()}const G=snd.tiv,s=(q,v,c=.08)=>q.setTargetAtTime(v,t,c),c=S.cam===2;
+  const arm=use&&S.spk>0&&(S.dropTo?S.spk<1:true),bag=use&&!S.dropTo&&S.drop>0&&S.spk<=0,w=use?S.wind:0,q=Math.min(1,(w/80)**2),ld=use?Math.max(...P.anc.map(A=>A.load)):0;
+  s(G.pump.gain,arm?.34:bag?.16:0,.05);const f=92*(arm?1-.14*Math.sin(S.spk*Math.PI*8)**2-.1*ld:1.12);[1,2.01,3.98].forEach((k,i)=>s(G.o[i].frequency,f*k,.06));s(G.flow.gain,arm?.09:0,.05);
+  s(G.panelA.gain,q*(c?3.6:2.6)*(.7+.9*Math.min(1,LF.chg||0)),.07);s(G.panelB.gain,q*q*(c?2.4:2),.07);s(G.hum.gain,use&&c?Math.min(.9,.05+E.rpm*.00003+(LF.shake||0)*4+q*.6):0,.1);s(G.scrub.gain,use&&P.skid?Math.min(.4,.08+Math.hypot(S.vx,S.vz)*.02)*(surf(S.x,S.z).t<.7?.5:1):0,.05)}
 // ── telemetry and force arrows
 const arrows=(()=>{const g=new THREE.Group();g.visible=false;scene.add(g);const mk=c=>{const m=new THREE.MeshBasicMaterial({color:c,depthTest:false,transparent:true,fog:false}),a=new THREE.Group(),s=new THREE.Mesh(new THREE.CylinderGeometry(.035,.035,1,8),m),h=new THREE.Mesh(new THREE.ConeGeometry(.11,.28,10),m);s.renderOrder=h.renderOrder=9;a.add(s,h);a.s=s;a.h=h;g.add(a);return a};
   return{g,wind:mk(0xffffff),aero:mk(0xff9a2e),lift:mk(0x4fd2ff),weight:mk(0xffe04a),wh:[0,1,2,3].map(()=>mk(0x5be07a)),an:[0,1,2,3].map(()=>mk(0xff4a55))}})();
@@ -1543,15 +1609,15 @@ function camera(dt){
     cam.position.set(S.x+Math.sin(a)*c*far,Math.max(.45,1.35+Math.sin(p)*far+S.y*.35+Math.max(0,S.y-3)*.6),S.z+Math.cos(a)*c*far);look.set(S.x+Math.sin(S.camYaw)*1.4,1.45+TW.storm*.9+S.y*.8+Math.max(0,S.y-3)*.2,S.z+Math.cos(S.camYaw)*1.4);cam.lookAt(look);cam.fov=lerp(cam.aspect<1?64:54,cam.aspect<1?76:68,Math.min(1,v/45))
   }else{ // driver's seat
     S.lookT+=dt;if(S.lookT>1.6){const f=Math.exp(-dt*3);S.lookY=Math.atan2(Math.sin(S.lookY),Math.cos(S.lookY))*f;S.lookP*=f}S.lookP=clamp(S.lookP,-.5,.6);
-    truck.body.updateWorldMatrix(true,false);const[ex,ey,ez]=truck.eye;eyeV.set(ex,ey,ez).applyMatrix4(truck.body.matrixWorld);cam.position.copy(eyeV);cam.up.set(0,1,0).applyQuaternion(truck.root.quaternion);const y=S.lookY,p=S.lookP+.045;want.set(ex+Math.sin(y)*Math.cos(p)*9,ey-Math.sin(p)*9,ez+Math.cos(y)*Math.cos(p)*9).applyMatrix4(truck.body.matrixWorld);cam.lookAt(want);cam.fov=cam.aspect<1?84:70}
-  {const g=Math.min(1,(S.wind||0)/70)*(S.cam===2?.25:1),t=S.t;cam.position.x+=g*(.10*Math.sin(t*1.7)+.05*Math.sin(t*4.1+1));cam.position.y+=g*.05*Math.sin(t*2.9+2)}
-  if(S.shake>.01){S.shake*=Math.exp(-dt*9);cam.position.y+=Math.sin(S.t*95)*.035*S.shake;cam.position.x+=Math.sin(S.t*71)*.02*S.shake}
+    truck.body.updateWorldMatrix(true,false);const[ex,ey,ez]=truck.eye;{const h=P?P.head:[0,0,0];const k=v=>.09*Math.tanh(v*50);/* small shakes are drawn 4.5 times bigger so you can see them; big ones level off */eyeV.set(ex+k(h[0]),ey+k(h[1]),ez+k(h[2]))}eyeV.applyMatrix4(truck.body.matrixWorld);cam.position.copy(eyeV);cam.up.set(0,1,0).applyQuaternion(truck.root.quaternion);const y=S.lookY,p=S.lookP+.045;want.set(ex+Math.sin(y)*Math.cos(p)*9,ey-Math.sin(p)*9,ez+Math.cos(y)*Math.cos(p)*9).applyMatrix4(truck.body.matrixWorld);cam.lookAt(want);cam.fov=cam.aspect<1?84:70}
+  if(S.cam<2){const g=Math.min(1,(S.wind||0)/70),t=S.t;cam.position.x+=g*(.10*Math.sin(t*1.7)+.05*Math.sin(t*4.1+1));cam.position.y+=g*.05*Math.sin(t*2.9+2)}
+  if(S.shake>.01){S.shake*=Math.exp(-dt*9);cam.position.y+=Math.sin(S.t*95)*.035*S.shake*(S.cam===2?.3:1);cam.position.x+=Math.sin(S.t*71)*.02*S.shake}
   cam.updateProjectionMatrix();
 }
 function soundTick(){
-  if(snd){const t=AC.currentTime,on=(S.mode==='drive'||S.mode==='leave')&&!S.paused,mv=on&&!S.paused&&(S.dropTo?S.drop<1:S.drop>0&&S.spk<=0)&&S.mode==='drive',v=Math.abs(S.spd);snd.eng(E.rpm,E.load,on?1:0,S.cam===2,E.start>.25?1:0,t);snd.wind.gain.setTargetAtTime(on?Math.min(.22,v*v*.00016+.012):0,t,.2);snd.road.gain.setTargetAtTime(on&&!S.air?Math.min(.5,v*(roadDist(S.x,S.z)>6.5?.02:.007)):0,t,.1);const tk=on&&S.mode==='drive'?power():0,tn=tk?tk*Math.pow(clamp(70/(Math.hypot(S.x-TW.x,S.z-TW.z)+20),.05,1),.75):0,gu=.85+.15*Math.sin(S.t*2.3)*Math.sin(S.t*.9);snd.tor.gain.setTargetAtTime(tn*2.2*gu,t,.25);snd.tor2.gain.setTargetAtTime(tn*.75*gu,t,.2);if(tk)snd.wind.gain.setTargetAtTime(Math.min(.45,v*v*.00016+.012+(S.wind||0)*.007),t,.2);
+  if(snd){const t=AC.currentTime,on=(S.mode==='drive'||S.mode==='leave')&&!S.paused;tivSound(t,on&&!CMP);const mv=on&&!S.paused&&(S.dropTo?S.drop<1:S.drop>0&&S.spk<=0)&&S.mode==='drive',v=Math.abs(S.spd);snd.eng(E.rpm,E.load,on?1:0,S.cam===2,E.start>.25?1:0,t);snd.wind.gain.setTargetAtTime(on?Math.min(.22,v*v*.00016+.012):0,t,.2);snd.road.gain.setTargetAtTime(on&&!S.air?Math.min(.5,v*(roadDist(S.x,S.z)>6.5?.02:.007)):0,t,.1);const tk=on&&S.mode==='drive'?power():0,tn=tk?tk*Math.pow(clamp(70/(Math.hypot(S.x-TW.x,S.z-TW.z)+20),.05,1),.75):0,gu=.85+.15*Math.sin(S.t*2.3)*Math.sin(S.t*.9);snd.tor.gain.setTargetAtTime(tn*2.2*gu,t,.25);snd.tor2.gain.setTargetAtTime(tn*.75*gu,t,.2);if(tk)snd.wind.gain.setTargetAtTime(Math.min(.45,v*v*.00016+.012+(S.wind||0)*.007),t,.2);
     const m=truck.motor;if(S.dropTo)clip('air',mv?m?'mdn':'dn':'',S.drop,dropTime(),m?.95:1.1);else clip('air',mv?m?'mup':'up':'',1-S.drop,2.8,.6);
-    const sp=on&&S.mode==='drive'&&S.spk>0;if(S.dropTo)clip('spk',sp&&S.spk<1?'out':'',S.spk,SPK,.95);else clip('spk',sp?'in':'',1-S.spk*SPKIN/SPK,SPK,.6)}
+    const sp=on&&S.mode==='drive'&&S.spk>0;if(S.dropTo)clip('spk',sp&&S.spk<1?'out':'',S.spk,SPK,truck.claws?.5:.95);else clip('spk',sp?'in':'',1-S.spk*SPKIN/SPK,SPK,.6)}
 }
 function drawWorld(dt){
   S.night+=(S.nightTo-S.night)*Math.min(1,dt*2.2);const n=S.night;U.night.value=n;U.hor.value.lerpColors(DAY.hor,NIGHT.hor,n);U.zen.value.lerpColors(DAY.zen,NIGHT.zen,n);U.sunC.value.lerpColors(DAY.sun,NIGHT.sun,n);scene.fog.color.copy(U.hor.value);
@@ -1571,7 +1637,7 @@ function tick(now){
   soundTick();if(S.mode!=='drive'){garageTick(dt);if(S.mode!=='drive'){camera(dt);renderer.render(gar,cam);return}}
   if(!P)return;
   camera(dt);drawWorld(dt);
-  if(S.mode==='drive')$('mph').textContent=Math.round(Math.abs(S.spd)*2.237);$('gear').textContent=S.flip?'ROLLED OVER':S.air?'AIRBORNE':P.up<.6?'TIPPING':truck.air&&!(P.kit&&S.drop>=1&&S.dropTo)&&(S.dropTo||S.drop>0)?S.dropTo?S.drop<1?'AIRBAGS EMPTYING':'AIRBAGS DOWN':'AIRBAGS FILLING':S.dropTo?S.spk>=1?'ANCHORED':S.drop<1?'ARMOUR DROPPING':!P.kit?'LOWERED':truck.claws?'CLAWS':'SPIKES':S.drop>0?'RAISING':S.spd<-.3?'REVERSE':roadDist(S.x,S.z)>6.5?'OFF-ROAD':'ROAD';
+  if(S.mode==='drive')$('mph').textContent=Math.round(Math.abs(S.spd)*2.237);$('gear').textContent=S.flip?'ROLLED OVER':S.air?'AIRBORNE':P.up<.6?'TIPPING':truck.air&&!(P.kit&&S.drop>=1&&S.dropTo)&&(S.dropTo||S.drop>0)?S.dropTo?S.drop<1?'AIRBAGS EMPTYING':'AIRBAGS DOWN':'AIRBAGS FILLING':S.dropTo?S.spk>=1?'ANCHORED':S.drop<1?truck.claws?'FRONT LOWERING':'ARMOUR DROPPING':!P.kit?'LOWERED':truck.claws?'CLAWS':'SPIKES':S.drop>0?'RAISING':S.spd<-.3?'REVERSE':roadDist(S.x,S.z)>6.5?'OFF-ROAD':'ROAD';
   dash(P);telemetry(P,dt);
 }
 await step('Checking the radar',.74);
