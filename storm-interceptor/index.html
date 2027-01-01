@@ -332,7 +332,7 @@ function buildDominator(){
    const w=new THREE.Group();w.position.set(.56,1.42,1.03);w.rotation.x=-.42;body.add(w);add(new THREE.TorusGeometry(.19,.017,10,36),mat.trim,w);add(rbox(.12,.1,.05,.03,.015),mat.dash,w);for(const a of[0,2.4,-2.4]){const o=add(new THREE.BoxGeometry(.03,.15,.015),mat.trim,w);o.position.set(Math.sin(a+Math.PI)*.1,Math.cos(a+Math.PI)*.1,0);o.rotation.z=-a}bar(V(.56,1.4,1.08),V(.56,1.3,1.3),.03,mat.trim);
    box(.4,.32,1.3,mat.dash,0,1.04,.3);bar(V(0,1.97,.98),V(0,1.84,.95),.008,mat.trim,6);add(rbox(.3,.085,.04,.03,.01),mat.trim).position.set(0,1.82,.94)}
   return Object.assign(finish({AX:[2.02,-1.52],wx:[1.2,1.08],wr:.44,ride:.25,spikes:[1.36,[1.05,-.85]],beam:[.97,1,3.3],rail:[.45,.64,5.7]}),
-    {name:'Dominator 3',hw:1.6,hl:3.55,cl:[3.5,1.68],eye:[.52,1.735,.62],acc:6.4,top:46,offTop:31,grip:1,far:1,blobS:[1,1]});
+    {name:'Dominator 3',motor:true,hw:1.6,hl:3.55,cl:[3.5,1.68],eye:[.52,1.735,.62],acc:6.4,top:46,offTop:31,grip:1,far:1,blobS:[1,1]});
 }
 // ───────────────────────── DOMINATOR 1 ─────────────────────────
 // Every number is solved from 11 video frames (175 marked corners, typical error 1.3 px). Metres, +z nose, +x the wind-vane side.
@@ -625,7 +625,7 @@ function buildDominator2(){
   for(const x of[.4,-.4])for(const z of[.1,-.78]){const g=new THREE.Group();g.position.set(x,-.1,z);g.scale.setScalar(.84);body.add(g);const a=add(rbox(.54,.5,.16,.09,.05),mat.seat,g);a.rotation.x=-Math.PI/2+.08;a.position.set(0,1.06,.05);const b=add(rbox(.52,.62,.15,.11,.05),mat.seat,g);b.rotation.x=-.2;b.position.set(0,1.4,-.25);const h=add(rbox(.27,.18,.11,.07,.04),mat.seat,g);h.rotation.x=-.12;h.position.set(0,1.8,-.33)}
   {const d=add(rbox(1.6,.26,.4,.09,.05),mat.dash);d.position.set(0,1.1,.95);const w=new THREE.Group();w.position.set(.4,1.19,.64);w.rotation.x=-.42;body.add(w);add(new THREE.TorusGeometry(.18,.016,10,36),mat.trim,w);add(rbox(.12,.1,.05,.03,.015),mat.dash,w);for(const a of[0,2.4,-2.4]){const q=add(new THREE.BoxGeometry(.03,.14,.015),mat.trim,w);q.position.set(Math.sin(a+Math.PI)*.095,Math.cos(a+Math.PI)*.095,0);q.rotation.z=-a}}
   const T=finish({AX:[1.64,-1.35],wx:[.88,.9],wr:.41,ride:.22,beam:[.5,.7,2.95],rail:[.4,.5,5],rivet:.72});truckLights(T,kit,glowH.map(([p,n])=>[Q(p),n]),glowT.map(([p,n])=>[Q(p),n]),rev);
-  return Object.assign(T,{name:'Dominator 2',air:true,hw:1.22,hl:3.0,cl:[3,1.2],eye:[.4,1.45,.1],acc:7,top:48,offTop:33,grip:1.08,prop,far:.9,blobS:[.76,.82]});
+  return Object.assign(T,{name:'Dominator 2',motor:true,air:true,hw:1.22,hl:3.0,cl:[3,1.2],eye:[.4,1.45,.1],acc:7,top:48,offTop:33,grip:1.08,prop,far:.9,blobS:[.76,.82]});
 }
 // ───────────────────────── DOMINATOR FORE ─────────────────────────
 // The owner's own Subaru Forester model (packed mesh in #foremesh: hidden faces removed, sorted by material), painted and fitted out from the photos.
@@ -939,9 +939,9 @@ let AC,snd;function audio(){if(AC){AC.resume?.();return}try{AC=new(window.AudioC
   const comp=AC.createDynamicsCompressor();comp.threshold.value=-14;comp.ratio.value=4;comp.connect(g);const eng=engineGraph(AC,comp);
   const b=AC.createBuffer(1,AC.sampleRate*2,AC.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;const noise=(f,t)=>{const s=AC.createBufferSource();s.buffer=b;s.loop=true;const F=AC.createBiquadFilter();F.type=t;F.frequency.value=f;const q=AC.createGain();q.gain.value=0;s.connect(F);F.connect(q);q.connect(g);s.start();return q};
   snd={g,eng,wind:noise(520,'bandpass'),road:noise(190,'lowpass'),b};loadAir(AC)}catch{AC=null}}
-// the owner's recordings: a real air dump for the suspension (backwards and softer while the bags fill) and an electric motor for the spikes
+// the owner's recordings: a real air dump for the suspension (backwards and softer while the bags fill) and an electric motor for the spikes. Trucks with motor:true use the motor for their suspension too
 function loadAir(A){const get=(id,f)=>{const t=atob($(id).textContent.trim()),u=new Uint8Array(t.length);for(let i=0;i<t.length;i++)u[i]=t.charCodeAt(i);A.decodeAudioData(u.buffer,f,()=>{})};snd.clip={};snd.now={};
-  get('airsnd',b=>{const r=A.createBuffer(1,b.length,b.sampleRate),d=b.getChannelData(0),e=r.getChannelData(0);for(let i=0;i<d.length;i++)e[i]=d[d.length-1-i];snd.clip.dn=b;snd.clip.up=r});get('spksnd',b=>snd.clip.out=snd.clip.in=b)}
+  get('airsnd',b=>{const r=A.createBuffer(1,b.length,b.sampleRate),d=b.getChannelData(0),e=r.getChannelData(0);for(let i=0;i<d.length;i++)e[i]=d[d.length-1-i];snd.clip.dn=b;snd.clip.up=r});get('spksnd',b=>snd.clip.out=snd.clip.in=snd.clip.mdn=snd.clip.mup=b)}
 // play clip k on channel c from fraction `at` so that the whole clip would last `len` seconds; '' stops it
 function clip(c,k,at,len,v){const o=snd.now[c]||{k:''};if(o.k===k||k&&!snd.clip[k])return;const t=AC.currentTime;if(o.s){o.q.gain.setTargetAtTime(0,t,.05);o.s.stop(t+.35)}const n=snd.now[c]={k};if(!k)return;
   const s=n.s=AC.createBufferSource(),q=n.q=AC.createGain(),b=snd.clip[k];s.buffer=b;s.playbackRate.value=b.duration/len;q.gain.value=0;q.gain.setTargetAtTime(v,t,.015);s.connect(q);q.connect(snd.g);s.start(t,Math.min(.98,Math.max(0,at))*b.duration)}
@@ -1063,7 +1063,7 @@ function camera(dt){
   cam.updateProjectionMatrix();
 }
 function soundTick(){
-  if(snd){const t=AC.currentTime,on=(S.mode==='drive'||S.mode==='leave')&&!S.paused,mv=on&&!S.paused&&(S.dropTo?S.drop<1:S.drop>0&&S.spk<=0)&&S.mode==='drive',v=Math.abs(S.spd);snd.eng(E.rpm,E.load,on?1:0,S.cam===2,E.start>.25?1:0,t);snd.wind.gain.setTargetAtTime(on?Math.min(.22,v*v*.00016+.012):0,t,.2);snd.road.gain.setTargetAtTime(on&&!S.air?Math.min(.5,v*(roadDist(S.x,S.z)>6.5?.02:.007)):0,t,.1);if(S.dropTo)clip('air',mv?'dn':'',S.drop,dropTime(),1.1);else clip('air',mv?'up':'',1-S.drop,2.8,.6);
+  if(snd){const t=AC.currentTime,on=(S.mode==='drive'||S.mode==='leave')&&!S.paused,mv=on&&!S.paused&&(S.dropTo?S.drop<1:S.drop>0&&S.spk<=0)&&S.mode==='drive',v=Math.abs(S.spd);snd.eng(E.rpm,E.load,on?1:0,S.cam===2,E.start>.25?1:0,t);snd.wind.gain.setTargetAtTime(on?Math.min(.22,v*v*.00016+.012):0,t,.2);snd.road.gain.setTargetAtTime(on&&!S.air?Math.min(.5,v*(roadDist(S.x,S.z)>6.5?.02:.007)):0,t,.1);const m=truck.motor;if(S.dropTo)clip('air',mv?m?'mdn':'dn':'',S.drop,dropTime(),m?.95:1.1);else clip('air',mv?m?'mup':'up':'',1-S.drop,2.8,.6);
     const sp=on&&S.mode==='drive'&&S.spk>0;if(S.dropTo)clip('spk',sp&&S.spk<1?'out':'',S.spk,SPK,.95);else clip('spk',sp?'in':'',1-S.spk*SPKIN/SPK,SPK,.6)}
 }
 function tick(now){
